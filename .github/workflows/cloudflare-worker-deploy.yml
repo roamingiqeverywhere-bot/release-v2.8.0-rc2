@@ -1,0 +1,74 @@
+name: Deploy Cloudflare Worker Gateway
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: "Worker environment to deploy"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - production
+          - preview
+
+jobs:
+  validate-and-deploy-worker:
+    name: Validate & Deploy RoamingIQ Worker
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run Worker Unit Tests
+        run: node --experimental-strip-types --test worker.test.mjs
+
+      - name: Validate Secret & Upstream Configuration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ROAMINGIQ_UPSTREAM_API_BASE: ${{ vars.ROAMINGIQ_UPSTREAM_API_BASE }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ERROR: Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID GitHub Actions secrets."
+            exit 1
+          fi
+          if [ -z "$ROAMINGIQ_UPSTREAM_API_BASE" ]; then
+            echo "WARNING: vars.ROAMINGIQ_UPSTREAM_API_BASE is unset; deployed Worker health will report degraded_missing_upstream (HTTP 503) until configured."
+          else
+            case "$ROAMINGIQ_UPSTREAM_API_BASE" in
+              *[[:space:]]*)
+                echo "ERROR: ROAMINGIQ_UPSTREAM_API_BASE must not contain whitespace."
+                exit 1
+                ;;
+              https://*) ;;
+              *)
+                echo "ERROR: ROAMINGIQ_UPSTREAM_API_BASE must be a valid https:// origin URL (never an API key or token)."
+                exit 1
+                ;;
+            esac
+          fi
+
+      - name: Deploy Worker via Wrangler
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ROAMINGIQ_UPSTREAM_API_BASE: ${{ vars.ROAMINGIQ_UPSTREAM_API_BASE }}
+        run: |
+          ENV_ARGS=()
+          if [ "${{ inputs.target_environment }}" = "preview" ]; then
+            ENV_ARGS+=(--env preview)
+          fi
+          if [ -n "$ROAMINGIQ_UPSTREAM_API_BASE" ]; then
+            npx --yes wrangler@3 deploy "${ENV_ARGS[@]}" --var "UPSTREAM_API_BASE:$ROAMINGIQ_UPSTREAM_API_BASE"
+          else
+            npx --yes wrangler@3 deploy "${ENV_ARGS[@]}"
+          fi

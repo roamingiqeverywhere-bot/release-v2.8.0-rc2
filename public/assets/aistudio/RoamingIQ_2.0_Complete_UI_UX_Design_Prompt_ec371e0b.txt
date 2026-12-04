@@ -1,0 +1,576 @@
+PROJECT: RoamingIQ 2.0
+TASK: COMPLETE UI/UX REDESIGN, BRANDING, SCREEN INVENTORY,
+USER JOURNEYS, NAVIGATION AND FUNCTIONALITY PLANNING
+
+IMPORTANT:
+The current application is incomplete from a UI/UX perspective.
+
+The login page and registration page are missing.
+The official RoamingIQ.in branding and logo are missing.
+The application does not yet have a sufficiently detailed, complete
+user experience for every service, page, button and workflow.
+
+I do not want you to immediately start adding random features.
+
+FIRST, study the entire existing application, identify its current
+screens, navigation, data models, repositories, authentication,
+Firebase integration, booking workflows, operator features and admin
+features.
+
+THEN create a complete UI/UX design specification for RoamingIQ 2.0.
+
+Do not delete working functionality.
+Do not replace working Firebase integration with fake local data.
+Do not create a separate demonstration application.
+Work within the existing Android Kotlin and Jetpack Compose project.
+
+==================================================
+1. BRAND IDENTITY
+==================================================
+
+Official brand: RoamingIQ.in
+Application name: RoamingIQ 2.0
+Brand promise: Travel Smarter. Explore More.
+
+Create a professional travel identity using:
+- Deep navy headings and navigation.
+- Warm cream or light neutral backgrounds.
+- Deep teal or forest green for secondary actions and positive states.
+- Restrained warm orange for important highlights and calls to action.
+- White cards with subtle elevation.
+- High-quality destination imagery.
+- Consistent typography, spacing, icons, borders and corner radii.
+
+Do not make every screen orange. Avoid generic template designs,
+excessive gradients, unnecessary animations and clutter.
+
+LOGO REQUIREMENTS:
+Create an original RoamingIQ brand mark suitable for an Android app.
+The logo should communicate travel, discovery, navigation or exploration.
+
+Create:
+1. Primary RoamingIQ.in logo with symbol and wordmark.
+2. Compact app icon.
+3. Splash-screen logo.
+4. Login and registration branding.
+5. Customer application branding.
+6. Consistent branding for operator and admin portals.
+
+Use scalable assets where practical and store them in proper project
+resources. Do not use an unrelated logo or an emoji as the official logo.
+Wire the logo into the actual Android UI; merely describing it is insufficient.
+
+==================================================
+2. SEPARATE THE THREE EXPERIENCES
+==================================================
+
+A. CUSTOMER APPLICATION: travellers discover, plan, book and manage trips.
+B. OPERATOR PORTAL: approved bus and accommodation providers manage inventory.
+C. ADMIN PORTAL: the RoamingIQ team manages customers, operators, inventory,
+bookings, payments, commissions, settlements, content and operations.
+
+These experiences must have separate navigation, dashboards, permissions
+and workflows. Do not put operator management buttons in customer
+bottom navigation or expose the admin dashboard to ordinary customers.
+
+Operator access must depend on verified account permissions and approval.
+Administrative access must be protected by server-enforced authorization,
+not merely by hiding buttons.
+
+For the first release, support:
+- Bus bookings.
+- Hotels, hostels, resorts, villas and other accommodation.
+- Activities and experiences where supported.
+- Packages and assisted trip bookings.
+- AI-assisted itinerary planning.
+- Custom trip requests.
+
+Do not introduce train or flight booking into this release.
+
+==================================================
+3. AUTHENTICATION AND ONBOARDING
+==================================================
+
+Login and sign-up screens are mandatory.
+
+Design:
+1. Splash screen.
+2. Welcome/onboarding screen.
+3. Login.
+4. Customer registration.
+5. Forgot password.
+6. Reset password flow.
+7. Email verification if required.
+8. Google Sign-In if correctly configured.
+9. Terms and privacy consent.
+10. Authentication loading and error states.
+11. Invalid form states.
+12. Logout confirmation.
+13. Session restoration/loading screen.
+
+LOGIN SCREEN:
+- RoamingIQ.in logo.
+- Welcome headline.
+- Email or supported login identifier.
+- Password with show/hide toggle.
+- Appropriate session behavior.
+- Forgot password.
+- Login button.
+- Google Sign-In only if operational.
+- Create account link.
+- Terms and privacy links.
+
+REGISTRATION SCREEN:
+- RoamingIQ.in branding.
+- Full name.
+- Email.
+- Mobile number where needed.
+- Password and confirm password.
+- Password visibility toggle.
+- Validation messages.
+- Terms and privacy acceptance.
+- Create account button.
+- Existing account login link.
+
+Do not silently accept invalid data. Use Firebase Authentication if the
+existing project is configured for it. Never store plain-text passwords
+in Firestore. If authentication fails, show a meaningful error and retry.
+
+AUTHENTICATION ROUTING:
+- Signed-out users see authentication screens when required.
+- Signed-in customers enter the customer experience.
+- Approved operators access the operator portal.
+- Pending operators see their application status.
+- Administrators are authorized separately.
+- Restore sessions appropriately.
+- Logout clears the authenticated session.
+
+Document the authentication and role-routing flow.
+
+==================================================
+4. CUSTOMER APPLICATION — SCREEN-BY-SCREEN DESIGN
+==================================================
+
+Design and document each screen individually.
+
+A. HOME
+Branded top bar, destination search, profile and notifications, travel
+inspiration, popular and recommended destinations, hotels and hostels,
+bus discovery, activities, packages, AI itinerary planner, custom trip
+request, recently viewed items where supported, and admin-managed banners.
+Use a clear visual hierarchy.
+
+B. EXPLORE
+Search, destination categories, city/region discovery, destination cards,
+filters, sorting, empty results, loading and error states.
+
+C. DESTINATION DETAILS
+Cover image, name, location, description, best time to visit, estimated
+budget clearly marked as an estimate, attractions, activities, suggested
+itinerary, accommodation, buses where supported, map/directions if
+configured, save/share actions and Plan a Trip.
+
+D. BUS DISCOVERY
+Source, destination, travel date, passenger count if supported, validation,
+search results, departure/arrival information, boarding/dropping points,
+bus type, amenities, seat availability only when backed by real inventory,
+operator details, fare breakdown, filters, sorting, empty results and
+API failure handling.
+
+E. BUS DETAILS AND BOOKING
+Bus details, date, boarding/dropping points, passenger information, seat
+selection only if actually supported, fare summary, fees, cancellation
+information, booking review, payment status and confirmation.
+
+Never confirm a booking merely because a customer tapped a button.
+Confirm only after the real booking workflow and required payment/operator
+confirmation have succeeded.
+
+F. ACCOMMODATION DISCOVERY
+Hotels, hostels, resorts, villas and other approved types. Include
+destination, check-in/out, guests, room/bed count where appropriate,
+filters, price range, property type, amenities, images, genuine ratings
+only when available, eligible properties and map view if implemented.
+
+G. ACCOMMODATION DETAILS
+Property gallery, name/location, description, amenities, room/bed options,
+check-in/out, house rules, cancellation policy, price breakdown, availability,
+operator details, support options and Reserve/Book action.
+
+H. ACCOMMODATION BOOKING
+Selected property and room/bed, guest details, dates, price summary,
+applicable taxes/fees, cancellation policy, payment, booking status and
+confirmation details.
+
+I. ACTIVITIES AND EXPERIENCES
+Discovery, categories, destination filters, activity details, duration,
+meeting point, price/inclusions, availability where supported and
+booking or assisted-enquiry flow.
+
+J. TRAVEL PACKAGES
+Discovery, duration, destination, inclusions/exclusions, price basis,
+group size, itinerary, available dates where supported, enquiry/booking
+flow and customer booking status.
+
+K. AI ITINERARY PLANNER
+Collect starting city, destination/region, dates, travellers, budget,
+travel style, interests, accommodation and transport preferences, plus
+optional accessibility requirements.
+
+Show a day-wise itinerary, morning/afternoon/evening plans, travel times
+where available, attractions, estimated expenses, accommodation and bus
+suggestions where supported. Support save, edit, regenerate a section,
+share and convert to a booking plan.
+
+Clearly distinguish suggestions and estimates from confirmed inventory.
+Never imply AI suggestions are confirmed bookings.
+
+L. CUSTOM TRIP REQUEST
+Collect destination, dates, duration, travellers, budget, transport,
+accommodation, activities and special requirements. Show summary,
+submission confirmation, request ID, status tracking, requests for
+additional information, team response and booking/invoice workflow
+when approved.
+
+M. BOOKINGS
+Separate upcoming, pending, confirmed, completed, cancelled, failed and
+refunded states where applicable. Show booking ID, provider, service,
+dates, amount, payment and booking status, cancellation information,
+invoice if available, and support/refund status.
+
+N. TRIPS
+Saved itineraries, upcoming/completed trips, trip details, day-wise plans,
+linked bookings, budget/expense features where implemented, share/export
+where implemented.
+
+O. PROFILE
+Customer information, edit profile, contact details, saved destinations
+and itineraries, booking history, notifications, support, privacy, terms
+and logout.
+
+P. NOTIFICATIONS
+Booking/payment/custom-request updates, operator notifications where
+supported, read/unread state and empty state.
+
+Q. HELP AND SUPPORT
+FAQs, contact support, booking-related requests, cancellation/refund help,
+request status and error handling.
+
+R. COMMUNITY
+If retained, include feed, posts/images, destination stories, comments
+and reactions where supported, reporting and moderation. Do not implement
+traveller-to-traveller direct messaging.
+
+Every customer screen must have a defined navigation destination and
+appropriate loading, empty, success and error states.
+
+==================================================
+5. OPERATOR PORTAL — SEPARATE EXPERIENCE
+==================================================
+
+Create a separate operator experience and navigation. Operators may only
+access records authorized for their account.
+
+Design:
+1. Operator access/login routing.
+2. Operator registration.
+3. Onboarding.
+4. Business information.
+5. Owner/contact information.
+6. Business type.
+7. Address/service locations.
+8. Required documentation upload.
+9. Bank/settlement details.
+10. Terms and operator agreement.
+11. Application submitted screen.
+12. Pending approval dashboard.
+13. Rejection/resubmission workflow.
+14. Approved operator dashboard.
+15. Inventory management.
+16. Bus management.
+17. Bus routes and schedules.
+18. Boarding/dropping points.
+19. Fare and capacity management.
+20. Accommodation/property management.
+21. Rooms/beds/inventory.
+22. Availability calendar.
+23. Pricing.
+24. Booking management and details.
+25. Authorized booking confirmation/rejection.
+26. Relevant customer booking information.
+27. Cancellation management.
+28. Refund coordination.
+29. Earnings dashboard.
+30. Commission breakdown.
+31. Settlement ledger.
+32. Pending/paid settlements.
+33. Settlement details.
+34. Reports.
+35. Business profile.
+36. Staff/access management where supported.
+37. Notifications.
+38. Support/disputes.
+39. Account settings.
+40. Logout.
+
+OPERATOR DASHBOARD:
+Today's and upcoming bookings, pending actions, inventory status,
+revenue summary, platform commission, net payable amount, settlement
+status and important alerts.
+
+Financial calculations must use persisted booking, payment and settlement
+records. Never display fake earnings as real earnings.
+
+Operators must not approve themselves, change their own approval status
+or commission, access other operators' private data, or mark settlements
+paid without authorized reconciliation.
+
+==================================================
+6. ADMIN PORTAL — SEPARATE EXPERIENCE
+==================================================
+
+Create a protected admin dashboard and dedicated admin navigation.
+Do not mix it into the customer home screen.
+
+Design:
+1. Admin authentication/authorization.
+2. Dashboard.
+3. Customer management/details.
+4. Operator applications and verification.
+5. Operator approval/rejection.
+6. Operator details and suspension/reactivation.
+7. Bus inventory and route management.
+8. Accommodation/property/room management.
+9. Activity management.
+10. Package management.
+11. Destination management.
+12. Itinerary content management.
+13. Homepage banner management.
+14. Community moderation.
+15. Image/media management.
+16. Booking management/details.
+17. Payment records and failed payments.
+18. Refund requests.
+19. Commission configuration.
+20. Operator settlement management.
+21. Settlement reconciliation.
+22. Invoices and financial reports.
+23. Custom trip requests.
+24. Support tickets.
+25. Reviews and reported content.
+26. Notifications and announcements.
+27. Coupons/promotions if supported.
+28. Application settings.
+29. Audit logs.
+30. Role/permission management.
+31. Integration/service health.
+32. Data import/export where supported.
+
+ADMIN DASHBOARD:
+Total customers, pending operator applications, active operators,
+bookings by status, payment exceptions, pending refunds, pending
+settlements, custom trip requests awaiting action, inventory needing
+review and recent administrative activity.
+
+Metrics must come from actual data. Mark unavailable/not configured
+metrics honestly rather than fabricating values.
+
+Use server-enforced authorization. A hardcoded email, local Boolean,
+or hidden button is not sufficient admin security. Backend services
+must independently verify permissions.
+
+==================================================
+7. COMMON UI COMPONENTS
+==================================================
+
+Define a reusable design system:
+- Color palette, typography and spacing scales.
+- Card styles.
+- Primary/secondary buttons.
+- Text fields and search fields.
+- Dropdowns and date pickers.
+- Price displays and status badges.
+- Navigation bars and tabs.
+- Dialogs and confirmation dialogs.
+- Bottom sheets.
+- Loading/skeleton states.
+- Empty, error and success states.
+- Image placeholders and retry controls.
+- Form validation.
+- Accessibility and touch-target rules.
+
+Use consistent components throughout. Support common Android phone sizes
+and system font scaling. Use accessible contrast and readable typography.
+
+Avoid dead buttons. Every visible button needs a documented action and
+destination, or a clearly defined disabled reason.
+
+==================================================
+8. NAVIGATION AND COMPLETE USER FLOWS
+==================================================
+
+Document exact user journeys.
+
+FLOW A: CUSTOMER REGISTRATION
+Splash -> Welcome -> Register -> Validation -> Authentication ->
+Profile setup if required -> Customer Home.
+
+FLOW B: CUSTOMER LOGIN
+Splash -> Session check -> Login -> Authentication ->
+Correct role-based destination.
+
+FLOW C: BUS BOOKING
+Home -> Bus Search -> Results -> Bus Details -> Passenger Information ->
+Booking Review -> Payment -> Verified Payment Result -> Booking Status.
+
+FLOW D: ACCOMMODATION BOOKING
+Home/Explore -> Search -> Results -> Property Details ->
+Room/Bed Selection -> Guest Details -> Booking Review -> Payment ->
+Verified Booking Result.
+
+FLOW E: AI TRIP PLANNING
+Home -> Trip Preferences -> AI Generation -> Itinerary Review ->
+Edit/Save -> Add Services -> Booking Workflow.
+
+FLOW F: CUSTOM TRIP REQUEST
+Home -> Custom Trip Form -> Review -> Submit -> Request ID ->
+Request Tracking -> Team Response -> Booking/Invoice if approved.
+
+FLOW G: OPERATOR ONBOARDING
+Operator Entry -> Registration -> Business Details -> Documentation ->
+Submit -> Pending Review -> Admin Decision -> Approved Dashboard.
+
+FLOW H: OPERATOR BOOKING MANAGEMENT
+Operator Dashboard -> Bookings -> Booking Details -> Authorized Action ->
+Persisted Status -> Customer Update.
+
+FLOW I: OPERATOR SETTLEMENT
+Operator Earnings -> Settlement Ledger -> Settlement Details ->
+Payment/Reconciliation Status.
+
+FLOW J: ADMIN OPERATOR APPROVAL
+Admin Authorization -> Applications -> Application Details -> Verification
+-> Approve/Reject -> Persist Decision -> Notify Operator.
+
+FLOW K: ADMIN SETTLEMENT
+Admin Dashboard -> Settlements -> Reconcile Actual Payment ->
+Record Authorized Settlement -> Audit Log -> Updated Operator Ledger.
+
+FLOW L: LOGOUT/SESSION RESTORATION
+Session Check -> Role Resolution -> Correct Destination ->
+Logout -> Session Cleared -> Authentication Screen.
+
+Add any other flows discovered during the audit.
+
+For each flow document entry point, screens, actions, validation,
+data read/write, success/failure results, retry behavior, authorization
+and destination after completion.
+
+==================================================
+9. IMPORTANT SCREEN STATES
+==================================================
+
+For each data-driven screen, design:
+1. Initial loading.
+2. Skeleton loading.
+3. Populated success.
+4. Empty state.
+5. No search results.
+6. Network unavailable.
+7. API failure.
+8. Authentication expired.
+9. Permission denied.
+10. Validation error.
+11. Submission in progress.
+12. Submission success.
+13. Submission failure.
+14. Duplicate submission protection.
+15. Offline/stale data state where relevant.
+
+Never show successful booking, payment, login, settlement or operator
+approval when the actual operation failed.
+
+==================================================
+10. IMPLEMENTATION RULES FOR THIS STAGE
+==================================================
+
+Prioritize UI/UX design and application mapping.
+
+Do not make sweeping backend/database changes before auditing the
+current architecture.
+
+First inspect the current project and produce:
+A. Current screen inventory.
+B. Missing screen inventory.
+C. Navigation audit.
+D. Brand/logo implementation plan.
+E. Customer journey map.
+F. Operator journey map.
+G. Admin journey map.
+H. Button/action inventory.
+I. Reusable component inventory.
+J. Existing backend/Firebase dependencies.
+K. Missing integration inventory.
+L. Screen-by-screen implementation plan.
+
+Reuse existing Compose screens where sensible. Do not silently remove
+or rename routes. Identify migration risks before changing navigation.
+
+Create a screen-to-route mapping so every planned screen has a defined
+place in the app. If possible, create a UI gallery or preview for major
+screens before wiring every workflow.
+
+Use representative sample content only for visual previews and keep
+it separate from production records. Do not claim a preview is a
+completed backend integration.
+
+==================================================
+11. REQUIRED DELIVERABLES
+==================================================
+
+Provide:
+1. Complete current-state audit.
+2. Complete target screen inventory.
+3. Proposed app navigation architecture.
+4. Customer screen design specification.
+5. Operator screen design specification.
+6. Admin screen design specification.
+7. Authentication and role-routing design.
+8. Branding and logo assets.
+9. Color and typography system.
+10. Complete service-flow diagrams.
+11. Button/action matrix.
+12. Missing-feature/integration report.
+13. Prioritized implementation roadmap.
+14. Testing plan.
+15. Existing functionality that must be preserved.
+
+Priority order:
+P0: Brand/logo, splash, login, registration, role routing.
+P1: Customer home, navigation, explore and profile.
+P2: Bus discovery and complete booking flow.
+P3: Accommodation discovery and complete booking flow.
+P4: AI itinerary planner and custom trip request.
+P5: Operator onboarding, inventory and booking management.
+P6: Admin portal and financial operations.
+P7: Community, notifications, support and polish.
+
+Do not report a feature complete merely because its screen is drawn.
+
+For every feature distinguish:
+- Designed.
+- Implemented.
+- Connected to real data.
+- Functionally tested.
+- Verified on an actual Android device.
+
+FIRST RESPONSE:
+Audit the existing project and present the current state, missing screens
+and proposed UI architecture. Do not immediately make uncontrolled
+changes to the application.
+
+Then prepare the UI design in a structured, screen-by-screen sequence
+so it can be reviewed before full implementation.
+
+The objective is a coherent, production-oriented RoamingIQ 2.0 app,
+not a collection of disconnected screens.

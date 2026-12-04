@@ -1,0 +1,434 @@
+import time
+from typing import List, Dict, Any, Optional
+try:
+    from fastapi import APIRouter, Body, Depends, Header, Query
+except ImportError:
+    class APIRouter:
+        def __init__(self, *args, **kwargs): pass
+        def post(self, *args, **kwargs): return lambda f: f
+        def get(self, *args, **kwargs): return lambda f: f
+        def put(self, *args, **kwargs): return lambda f: f
+        def patch(self, *args, **kwargs): return lambda f: f
+        def delete(self, *args, **kwargs): return lambda f: f
+    def Body(default=None): return default
+    def Depends(dependency=None): return dependency
+    def Header(default=None): return default
+    def Query(default=None, **kwargs): return default
+
+try:
+    from pydantic import BaseModel
+except ImportError:
+    class BaseModel:
+        def __init__(self, **data):
+            for k, v in data.items():
+                setattr(self, k, v)
+
+from ...services.destination_service import destination_service
+from ...core.db import connect
+from ...core.auth import (
+    HTTPException,
+    get_current_user,
+    require_admin_key,
+    check_owner_or_admin,
+    decode_jwt_token,
+    log_security_event,
+)
+
+router = APIRouter(prefix="/destinations", tags=["Destinations & Subscriptions"])
+
+
+class SavedItemToggleRequest(BaseModel):
+    item_id: str
+    item_type: str  # DESTINATION, PACKAGE, ACTIVITY, STAY
+    title: Optional[str] = ""
+    subtitle: Optional[str] = ""
+    image_url: Optional[str] = ""
+    price_label: Optional[str] = ""
+
+
+def _is_admin_header(authorization: Optional[str]) -> bool:
+    if not authorization or not isinstance(authorization, str):
+        return False
+    token = authorization.replace("Bearer ", "").strip()
+    if not token:
+        return False
+    try:
+        claims = decode_jwt_token(token)
+        return str(claims.get("role") or "").upper() in ("ADMIN", "SUPERADMIN")
+    except Exception:
+        return False
+
+
+@router.get("")
+async def list_destinations_endpoint(
+    search: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    include_drafts: bool = Query(default=False),
+    page: Optional[int] = Query(default=None, ge=1),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    authorization: Optional[str] = Header(default=None),
+):
+    """
+    Returns DB-backed destinations.
+    Public callers only see PUBLISHED destinations; authenticated Admins may pass include_drafts=true.
+    Supports server-side search, category filtering, and pagination via page/limit or offset/limit.
+    """
+    allow_drafts = bool(include_drafts) and _is_admin_header(authorization)
+    effective_status = status if allow_drafts else None
+    effective_offset = ((page - 1) * limit) if page is not None else offset
+    items, _ = destination_service.list_destinations(
+        include_drafts=allow_drafts,
+        status=effective_status,
+        category=category,
+        search=search,
+        limit=limit,
+        offset=effective_offset,
+    )
+    return items
+
+
+@router.get("/catalog")
+async def list_destinations_catalog(
+    search: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    """Paginated Explore catalog with server-side search, category filtering, and total count."""
+    safe_page = max(1, int(page or 1))
+    safe_limit = max(1, min(int(limit or 20), 100))
+    offset = (safe_page - 1) * safe_limit
+    items, total = destination_service.list_destinations(
+        include_drafts=False,
+        category=category,
+        search=search,
+        limit=safe_limit,
+        offset=offset,
+    )
+    return {
+        "status": "SUCCESS",
+        "destinations": items,
+        "total": total,
+        "page": safe_page,
+        "limit": safe_limit,
+        "has_more": (offset + len(items)) < total,
+    }
+
+
+@router.post("/admin/seed-india", dependencies=[Depends(require_admin_key)])
+async def admin_seed_india_destinations(
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    """Admin-only endpoint to seed the 30 popular India destinations idempotently."""
+    from ...scripts.seed_destinations import seed_30_india_destinations
+    count = seed_30_india_destinations()
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    log_security_event(
+        "DESTINATIONS_SEEDED",
+        actor_id,
+        "ADMIN",
+        "SUCCESS",
+        f"Seeded {count} curated India destinations",
+    )
+    return {"status": "SUCCESS", "seeded_count": count}
+
+
+@router.get("/admin/list", dependencies=[Depends(require_admin_key)])
+async def admin_list_destinations(
+    search: Optional[str] = Query(default=None),
+    category: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    items, total = destination_service.list_destinations(
+        include_drafts=True,
+        status=status,
+        category=category,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
+    return {
+        "status": "SUCCESS",
+        "destinations": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.post("", dependencies=[Depends(require_admin_key)])
+async def create_or_upsert_destination_endpoint(
+    payload: Dict[str, Any] = Body(...),
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    try:
+        saved = destination_service.upsert_destination(payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    log_security_event(
+        "DESTINATION_SAVED",
+        actor_id,
+        "ADMIN",
+        "SUCCESS",
+        f"Saved destination {saved['id']} ({saved['name']}, status={saved['status']})",
+        target_resource_id=saved["id"],
+    )
+    return {"status": "SUCCESS", "destination": saved}
+
+
+@router.get("/saved/me")
+async def get_my_saved_items(current_user: Dict[str, Any] = Depends(get_current_user)):
+    uid = current_user.get("user_id")
+    with connect() as c:
+        rows = c.execute(
+            "SELECT * FROM saved_items WHERE user_id=? ORDER BY created_at DESC",
+            (uid,),
+        ).fetchall()
+    return {"status": "SUCCESS", "items": [dict(r) for r in rows]}
+
+
+@router.post("/saved/toggle")
+async def toggle_saved_item(
+    body: SavedItemToggleRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    uid = current_user.get("user_id")
+    item_id = body.item_id.strip()
+    item_type = body.item_type.strip().upper()
+    if not item_id or not item_type:
+        raise HTTPException(status_code=422, detail="item_id and item_type are required")
+
+    with connect() as c:
+        existing = c.execute(
+            "SELECT 1 FROM saved_items WHERE user_id=? AND item_id=? AND item_type=?",
+            (uid, item_id, item_type),
+        ).fetchone()
+        if existing:
+            c.execute(
+                "DELETE FROM saved_items WHERE user_id=? AND item_id=? AND item_type=?",
+                (uid, item_id, item_type),
+            )
+            saved = False
+        else:
+            c.execute("""
+                INSERT OR REPLACE INTO saved_items (user_id, item_id, item_type, title, subtitle, image_url, price_label, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                uid,
+                item_id,
+                item_type,
+                body.title or "",
+                body.subtitle or "",
+                body.image_url or "",
+                body.price_label or "",
+                time.time(),
+            ))
+            saved = True
+        rows = c.execute(
+            "SELECT * FROM saved_items WHERE user_id=? ORDER BY created_at DESC",
+            (uid,),
+        ).fetchall()
+
+    return {
+        "status": "SUCCESS",
+        "saved": saved,
+        "item_id": item_id,
+        "item_type": item_type,
+        "items": [dict(r) for r in rows],
+    }
+
+
+@router.get("/allowance/{user_id}")
+async def get_user_allowance(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    if isinstance(current_user, dict):
+        check_owner_or_admin(user_id, current_user)
+    with connect() as c:
+        unlocked_rows = c.execute("SELECT destination_id FROM user_unlocks WHERE user_id=?", (user_id,)).fetchall()
+        unlocked_destinations = [r["destination_id"] for r in unlocked_rows]
+        unlocked_count = len(unlocked_destinations)
+        sub = c.execute("SELECT * FROM user_subscriptions WHERE user_id=? AND status='ACTIVE' AND expires_at > ?", (user_id, time.time())).fetchone()
+        has_active_sub = bool(sub)
+
+    free_limit = 50
+    remaining_free = max(0, free_limit - unlocked_count)
+
+    return {
+        "user_id": user_id,
+        "free_limit": free_limit,
+        "unlocked_count": unlocked_count,
+        "remaining_free": remaining_free,
+        "unlocked_destinations": unlocked_destinations,
+        "has_active_subscription": has_active_sub,
+        "subscription_details": dict(sub) if sub else None
+    }
+
+
+@router.post("/unlock")
+async def unlock_destination(
+    payload: Dict[str, Any] = Body(...),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    caller_uid = current_user.get("user_id") if isinstance(current_user, dict) else None
+    user_id = (payload.get("user_id") or caller_uid or "").strip()
+    destination_id = (payload.get("destination_id") or "").strip()
+    if not user_id or not destination_id:
+        raise HTTPException(status_code=400, detail="user_id and destination_id are required")
+    if isinstance(current_user, dict):
+        check_owner_or_admin(user_id, current_user)
+
+    with connect() as c:
+        already = c.execute("SELECT 1 FROM user_unlocks WHERE user_id=? AND destination_id=?", (user_id, destination_id)).fetchone()
+        if already:
+            return {"status": "SUCCESS", "message": "Destination already unlocked.", "unlocked": True}
+
+        unlocked_count = c.execute("SELECT COUNT(*) FROM user_unlocks WHERE user_id=?", (user_id,)).fetchone()[0]
+        sub = c.execute("SELECT * FROM user_subscriptions WHERE user_id=? AND status='ACTIVE' AND expires_at > ?", (user_id, time.time())).fetchone()
+        has_active_sub = bool(sub)
+
+        if unlocked_count >= 50 and not has_active_sub:
+            raise HTTPException(status_code=403, detail="Free 50 itinerary unlock limit reached. Active subscription required for further unlocks.")
+
+        c.execute("INSERT OR IGNORE INTO user_unlocks (user_id, destination_id, unlocked_at) VALUES (?, ?, ?)", (user_id, destination_id, time.time()))
+
+    return {
+        "status": "SUCCESS",
+        "message": f"Successfully unlocked destination {destination_id}",
+        "unlocked": True,
+        "remaining_free": max(0, 50 - (unlocked_count + 1))
+    }
+
+
+@router.get("/subscriptions/status/{user_id}")
+async def get_subscription_status(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    if isinstance(current_user, dict):
+        check_owner_or_admin(user_id, current_user)
+    with connect() as c:
+        sub = c.execute("SELECT * FROM user_subscriptions WHERE user_id=? AND status='ACTIVE' AND expires_at > ?", (user_id, time.time())).fetchone()
+        return {
+            "user_id": user_id,
+            "has_active_subscription": bool(sub),
+            "subscription": dict(sub) if sub else None
+        }
+
+
+@router.post("/subscriptions/purchase", dependencies=[Depends(require_admin_key)])
+async def purchase_subscription(payload: Dict[str, Any] = Body(...)):
+    user_id = payload.get("user_id")
+    plan_id = payload.get("plan_id", "monthly_unlimited")
+    duration_days = int(payload.get("duration_days", 30))
+    if not user_id:
+        raise HTTPException(status_code=400, detail="user_id is required")
+
+    expires_at = time.time() + (duration_days * 86400)
+    with connect() as c:
+        c.execute("""
+            INSERT OR REPLACE INTO user_subscriptions (user_id, plan_id, status, expires_at, created_at)
+            VALUES (?, ?, 'ACTIVE', ?, ?)
+        """, (user_id, plan_id, expires_at, time.time()))
+
+    return {
+        "status": "SUCCESS",
+        "user_id": user_id,
+        "plan_id": plan_id,
+        "expires_at": expires_at,
+        "message": f"Successfully activated plan {plan_id} for {duration_days} days."
+    }
+
+
+@router.get("/{dest_id}/preview", dependencies=[Depends(require_admin_key)])
+async def preview_destination_endpoint(dest_id: str):
+    dest = destination_service.get_by_id_or_slug(dest_id, include_drafts=True)
+    if not dest:
+        raise HTTPException(status_code=404, detail="Destination not found")
+    deps = destination_service.check_dependencies(dest["id"])
+    return {"status": "SUCCESS", "preview": dest, "linked_counts": deps}
+
+
+@router.patch("/{dest_id}/status", dependencies=[Depends(require_admin_key)])
+async def update_destination_status_endpoint(
+    dest_id: str,
+    payload: Dict[str, Any] = Body(...),
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    new_status = str(payload.get("status") or "").strip().upper()
+    try:
+        updated = destination_service.set_status(dest_id, new_status)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Destination not found")
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    log_security_event(
+        "DESTINATION_STATUS_CHANGED",
+        actor_id,
+        "ADMIN",
+        "SUCCESS",
+        f"Destination {updated['id']} set to {updated['status']}",
+        target_resource_id=updated["id"],
+    )
+    return {"status": "SUCCESS", "destination": updated}
+
+
+@router.delete("/{dest_id}", dependencies=[Depends(require_admin_key)])
+async def delete_destination_endpoint(
+    dest_id: str,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    deleted, deps = destination_service.delete_destination(dest_id)
+    if not deleted and deps:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot delete destination '{dest_id}': linked records exist ({deps}). Unpublish or detach linked records first.",
+        )
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Destination not found")
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    log_security_event(
+        "DESTINATION_DELETED",
+        actor_id,
+        "ADMIN",
+        "SUCCESS",
+        f"Deleted destination {dest_id}",
+        target_resource_id=dest_id,
+    )
+    return {"status": "SUCCESS", "deleted_id": dest_id}
+
+
+@router.get("/{name}")
+async def get_destination_endpoint(name: str):
+    return destination_service.get_destination(name)
+
+
+@router.put("/{dest_id}", dependencies=[Depends(require_admin_key)])
+async def update_destination_endpoint(
+    dest_id: str,
+    updated_data: Dict[str, Any],
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    try:
+        updated = destination_service.update_destination(dest_id, updated_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Destination entry not found.")
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    log_security_event(
+        "DESTINATION_UPDATED",
+        actor_id,
+        "ADMIN",
+        "SUCCESS",
+        f"Updated destination {updated['id']}",
+        target_resource_id=updated["id"],
+    )
+    return {"status": "SUCCESS", "destination": updated, "message": f"Updated destination {dest_id}"}

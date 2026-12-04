@@ -1,0 +1,162 @@
+import os
+import tempfile
+import unittest
+from backend.app.core.config import settings
+from backend.app.services.bus_route_service import bus_route_service, normalize_city_identifier
+
+_temp_dir = None
+_orig_db_path = settings.DATABASE_PATH
+
+def setUpModule():
+    global _temp_dir
+    _temp_dir = tempfile.TemporaryDirectory()
+    settings.DATABASE_PATH = os.path.join(_temp_dir.name, "bus_test.db")
+    bus_route_service.ensure_tables()
+    bus_route_service.seed_private_bus_database()
+
+def tearDownModule():
+    global _temp_dir
+    settings.DATABASE_PATH = _orig_db_path
+    if _temp_dir:
+        _temp_dir.cleanup()
+
+class TestPrivateBusRoutes(unittest.TestCase):
+    def setUp(self):
+        bus_route_service.seed_private_bus_database()
+
+    def test_city_normalization(self):
+        # Test alias normalization for Chhatrapati Sambhajinagar / Aurangabad
+        norm_aur = normalize_city_identifier("Aurangabad")
+        norm_sam = normalize_city_identifier("Sambhajinagar")
+        norm_chh = normalize_city_identifier("Chhatrapati Sambhajinagar")
+        self.assertIsNotNone(norm_aur)
+        self.assertIsNotNone(norm_sam)
+        self.assertEqual(norm_aur[0], "loc_sambhajinagar")
+        self.assertEqual(norm_sam[0], "loc_sambhajinagar")
+        self.assertEqual(norm_chh[0], "loc_sambhajinagar")
+
+        # Test Beed aliases
+        norm_beed = normalize_city_identifier("Beed")
+        norm_bid = normalize_city_identifier("Bid")
+        self.assertEqual(norm_beed[0], "loc_beed")
+        self.assertEqual(norm_bid[0], "loc_beed")
+
+    def test_target_1_beed_to_pune(self):
+        results = bus_route_service.search_private_buses("Beed", "Pune")
+        self.assertGreaterEqual(len(results), 5)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("Sangitam Travels", operators)
+        self.assertIn("Yuvraaj Luxury Bus", operators)
+        self.assertIn("Sapna Travels", operators)
+        self.assertIn("Azeem Tours & Travels", operators)
+        self.assertIn("India Travels", operators)
+        # Check fare range
+        sangitam = next(b for b in results if b["operator_name"] == "Sangitam Travels")
+        self.assertEqual(sangitam["min_fare_inr"], 649)
+        self.assertEqual(sangitam["max_fare_inr"], 750)
+        self.assertEqual(sangitam["typical_capacity"], "21 seats")
+
+    def test_target_2_beed_to_mumbai(self):
+        results = bus_route_service.search_private_buses("Beed", "Mumbai")
+        self.assertGreaterEqual(len(results), 4)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("RS Yadav Smart Bus", operators)
+        self.assertIn("Sahara Gold Travels", operators)
+        self.assertIn("Maharaja Tours & Travels", operators)
+        self.assertIn("Sapna Travels", operators)
+
+    def test_target_3_beed_to_nashik(self):
+        results = bus_route_service.search_private_buses("Beed", "Nashik")
+        self.assertGreaterEqual(len(results), 3)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("Nisarg Travels", operators)
+        self.assertIn("S.R. Travels", operators)
+        self.assertIn("Humsafar Travels", operators)
+
+    def test_target_4_beed_to_kolhapur(self):
+        results = bus_route_service.search_private_buses("Beed", "Kolhapur")
+        self.assertGreaterEqual(len(results), 3)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("Classic Bus & Transport", operators)
+        self.assertIn("Sangitam Travels", operators)
+        self.assertIn("Golden Tours & Travels", operators)
+
+    def test_target_5_pune_to_goa(self):
+        results = bus_route_service.search_private_buses("Pune", "Goa")
+        self.assertGreaterEqual(len(results), 5)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("IntrCity SmartBus", operators)
+        self.assertIn("Purple Bus", operators)
+        self.assertIn("Kaveri Travels", operators)
+        self.assertIn("Falcon Travels", operators)
+        self.assertTrue(any("VRL" in op for op in operators))
+
+    def test_target_6_pune_to_mumbai(self):
+        results = bus_route_service.search_private_buses("Pune", "Mumbai")
+        self.assertGreaterEqual(len(results), 5)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("Purple Bus", operators)
+        self.assertIn("IntrCity SmartBus", operators)
+        self.assertIn("Neeta Tours & Travels", operators)
+        self.assertTrue(any("Cityflo" in op for op in operators))
+        self.assertTrue(any("VRL" in op for op in operators))
+        # Check fare range starting at 189
+        lowest = min(b["min_fare_inr"] for b in results)
+        self.assertEqual(lowest, 189)
+
+    def test_target_7_pune_to_nagpur(self):
+        results = bus_route_service.search_private_buses("Pune", "Nagpur")
+        self.assertGreaterEqual(len(results), 4)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("Prasanna Purple", operators)
+        self.assertIn("Kaveri Travels", operators)
+        self.assertIn("Shatabdi Travels", operators)
+        self.assertIn("Mahalaxmi Travels", operators)
+
+    def test_target_8_pune_to_hyderabad(self):
+        results = bus_route_service.search_private_buses("Pune", "Hyderabad")
+        self.assertGreaterEqual(len(results), 4)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("IntrCity SmartBus", operators)
+        self.assertIn("Orange Travels", operators)
+        self.assertIn("Kaveri Travels", operators)
+        self.assertTrue(any("SRS" in op for op in operators))
+
+    def test_target_9_pune_to_ahmedabad(self):
+        results = bus_route_service.search_private_buses("Pune", "Ahmedabad")
+        self.assertGreaterEqual(len(results), 4)
+        operators = [b["operator_name"] for b in results]
+        self.assertIn("Prasanna Purple", operators)
+        self.assertIn("IntrCity SmartBus", operators)
+        self.assertIn("Kaveri Travels", operators)
+        self.assertTrue(any("Shrinath" in op for op in operators))
+
+    def test_target_10_unsupported_route_and_no_fabricated_reverse(self):
+        # Beed to Goa does not exist in dataset
+        results = bus_route_service.search_private_buses("Beed", "Goa")
+        self.assertEqual(len(results), 0, "Unsupported route must return empty list, not mock data")
+
+        # Pune to Beed: Dataset only has Beed -> Pune, Pune -> Beed does not exist
+        # Direction matters: reverse route must NOT be fabricated!
+        reverse_results = bus_route_service.search_private_buses("Pune", "Beed")
+        self.assertEqual(len(reverse_results), 0, "Reverse route must not be automatically assumed")
+
+    def test_no_msrtc_buses(self):
+        summary = bus_route_service.get_all_routes_summary()
+        for r in summary:
+            schedules = bus_route_service.get_schedules_for_route(r["id"])
+            for s in schedules:
+                self.assertNotIn("MSRTC", s["operator_name"].upper())
+                self.assertNotIn("ST BUS", s["operator_name"].upper())
+                self.assertNotIn("SHIVSHAHI", s["operator_name"].upper())
+
+    def test_route_summary_and_operator_counts(self):
+        summary = bus_route_service.get_all_routes_summary()
+        self.assertGreaterEqual(len(summary), 22) # 9 from Beed + 13 from Pune = 22 routes
+        beed_pune = next(r for r in summary if r["origin_city_id"] == "loc_beed" and r["destination_city_id"] == "loc_pune")
+        self.assertEqual(beed_pune["operator_count"], 5)
+        pune_mumbai = next(r for r in summary if r["origin_city_id"] == "loc_pune" and r["destination_city_id"] == "loc_mumbai")
+        self.assertEqual(pune_mumbai["operator_count"], 5)
+
+if __name__ == '__main__':
+    unittest.main()

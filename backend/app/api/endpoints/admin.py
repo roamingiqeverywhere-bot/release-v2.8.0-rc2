@@ -1,0 +1,1409 @@
+import time
+try:
+    from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+except ImportError:
+    class APIRouter:
+        def __init__(self, *args, **kwargs): pass
+        def post(self, *args, **kwargs): return lambda f: f
+        def get(self, *args, **kwargs): return lambda f: f
+        def put(self, *args, **kwargs): return lambda f: f
+        def delete(self, *args, **kwargs): return lambda f: f
+    class HTTPException(Exception):
+        def __init__(self, status_code: int, detail: str = ""):
+            super().__init__(detail)
+            self.status_code = status_code
+            self.detail = detail
+    def Header(default=None): return default
+    def Depends(dependency=None): return dependency
+    def Query(default=None, **kwargs): return default
+    class Response:
+        def __init__(self, content="", media_type="", status_code=200, headers=None, **kwargs):
+            self.content = content
+            self.media_type = media_type
+            self.status_code = status_code
+            self.headers = headers or {}
+            self.body = content.encode("utf-8") if isinstance(content, str) else (content or b"")
+
+try:
+    from pydantic import BaseModel
+except ImportError:
+    class BaseModel:
+        def __init__(self, **data):
+            for k, v in data.items():
+                setattr(self, k, v)
+        def dict(self):
+            return self.__dict__
+
+import csv
+import io
+import re
+import uuid
+from typing import Dict, Any, Optional, List
+from ...core.config import settings
+from ...core.cache import cache
+from ...core.rate_limiter import rate_limiter
+from ...core.auth import require_admin_key, log_security_event, hash_password, resolve_operator_type
+from ...core.db import connect, connect_write_tx, lock_row_clause, get_database_status, is_database_ready
+from ...services.firestore_sync import firestore_sync
+
+router = APIRouter(prefix="/admin", tags=["Admin Portal & Platform Management"])
+
+class StatusUpdateRequest(BaseModel):
+    status: str # ACTIVE, SUSPENDED, APPROVED, REJECTED
+    reason: Optional[str] = ""
+
+class AdminAllotCoinsRequest(BaseModel):
+    coins_delta: int
+    reason: Optional[str] = "Admin allotment"
+
+class AdminAllotWalletRequest(BaseModel):
+    amount_inr: float
+    reason: Optional[str] = "Admin promotional credit"
+
+class AdminCreateOperatorRequest(BaseModel):
+    business_name: str
+    category: str
+    contact_name: str
+    contact_email: str
+    password: str
+    operator_type: Optional[str] = ""
+
+@router.get("/status")
+async def get_admin_status(
+    admin_auth: Dict[str, Any] = Depends(require_admin_key)
+):
+    return {
+        "status": "OPERATIONAL",
+        "environment": settings.ENVIRONMENT,
+        "provider_status": {
+            "gemini_api_configured": bool(settings.GEMINI_API_KEY),
+            "active_model": settings.GEMINI_MODEL,
+            "fallback_mode": "DETERMINISTIC_HYBRID_ACTIVE" if not settings.GEMINI_API_KEY else "READY"
+        },
+        "database": get_database_status(),
+        "firestore_mirror": firestore_sync.get_status(),
+        "cache_stats": cache.stats(),
+        "prompt_version": settings.PROMPT_VERSION,
+        "rate_limit_per_minute": settings.RATE_LIMIT_PER_MINUTE
+    }
+
+@router.get("/bookings", dependencies=[Depends(require_admin_key)])
+async def list_admin_bookings(limit: int = 100, offset: int = 0):
+    safe_limit = max(1, min(limit, 500))
+    safe_offset = max(0, offset)
+    with connect() as c:
+        rows = c.execute(
+            "SELECT * FROM bookings ORDER BY created_at DESC LIMIT ? OFFSET ?",
+            (safe_limit, safe_offset),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+@router.get("/users", dependencies=[Depends(require_admin_key)])
+async def list_users():
+    with connect() as c:
+        sql = """
+            SELECT u.id, u.email, u.full_name, u.phone, u.role, u.status, u.created_at,
+                   COALESCE(u.username, '') AS username,
+                   COALESCE(u.travel_style, 'Backpacker') AS travel_style,
+                   COALESCE(u.home_city, '') AS home_city,
+                   COALESCE(u.preferred_season, 'All Season') AS preferred_season,
+                   COALESCE(u.is_verified, 0) AS is_verified,
+                   COALESCE(w.balance_inr, 0.0) AS wallet_balance_inr,
+                   COALESCE(w.reward_coins, 0) AS reward_coins,
+                   COALESCE(w.total_km_explored, 0) AS total_km_explored,
+                   COALESCE(b_count.trips_count, 0) AS trips_count
+            FROM users u
+            LEFT JOIN user_wallets w ON u.id = w.user_id
+            LEFT JOIN (
+                SELECT user_id, COUNT(*) AS trips_count
+                FROM bookings
+                WHERE status IN ('CONFIRMED', 'PAID')
+                GROUP BY user_id
+            ) b_count ON u.id = b_count.user_id
+            ORDER BY u.created_at DESC
+        """
+        rows = c.execute(sql).fetchall()
+    return [dict(r) for r in rows]
+
+@router.post("/users/{user_id}/status", dependencies=[Depends(require_admin_key)])
+async def update_user_status(user_id: str, body: StatusUpdateRequest):
+    target_status = body.status.upper()
+    if target_status not in ("ACTIVE", "SUSPENDED"):
+        raise HTTPException(status_code=422, detail="User status must be ACTIVE or SUSPENDED")
+
+    with connect() as c:
+        user = c.execute("SELECT id, email, status FROM users WHERE id=?", (user_id,)).fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        c.execute("UPDATE users SET status=? WHERE id=?", (target_status, user_id))
+
+    log_security_event("USER_STATUS_CHANGED", "admin", "ADMIN", "SUCCESS", f"User {user_id} status changed to {target_status}", target_resource_id=user_id)
+    return {"status": "SUCCESS", "user_id": user_id, "new_status": target_status}
+
+@router.post("/users/{user_id}/verify", dependencies=[Depends(require_admin_key)])
+async def admin_toggle_user_verify(
+    user_id: str,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    actor_id = admin_auth.get("sub") or "admin"
+    with connect() as c:
+        user = c.execute("SELECT id, is_verified FROM users WHERE id=?", (user_id,)).fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+        current_verified = int(user["is_verified"] or 0)
+        new_verified = 0 if current_verified == 1 else 1
+        c.execute("UPDATE users SET is_verified=? WHERE id=?", (new_verified, user_id))
+    log_security_event("USER_VERIFIED_TOGGLED", actor_id, "ADMIN", "SUCCESS", f"User {user_id} is_verified set to {new_verified}", target_resource_id=user_id)
+    return {"status": "SUCCESS", "user_id": user_id, "is_verified": bool(new_verified)}
+
+@router.post("/users/{user_id}/allot-coins", dependencies=[Depends(require_admin_key)])
+async def admin_allot_coins(
+    user_id: str,
+    body: AdminAllotCoinsRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    delta = body.coins_delta
+    reason = (body.reason or "Admin allotment").strip()
+    actor_id = admin_auth.get("sub") or "admin"
+    now = time.time()
+    with connect_write_tx() as c:
+        row_lock = lock_row_clause(c)
+        user = c.execute(f"SELECT id, email FROM users WHERE id=?{row_lock}", (user_id,)).fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        w = c.execute(f"SELECT * FROM user_wallets WHERE user_id=?{row_lock}", (user_id,)).fetchone()
+        cur_coins = int(w["reward_coins"]) if w else 0
+        new_coins = max(0, cur_coins + delta)
+
+        if w:
+            c.execute("UPDATE user_wallets SET reward_coins=?, updated_at=? WHERE user_id=?", (new_coins, now, user_id))
+        else:
+            c.execute("""
+                INSERT INTO user_wallets (user_id, balance_inr, reward_coins, linked_upi_id, member_tier, total_km_explored, visited_places_json, updated_at)
+                VALUES (?, 0.0, ?, '', 'Explorer', 0, '[]', ?)
+            """, (user_id, new_coins, now))
+
+        tx_id = f"wtx_{uuid.uuid4().hex[:10]}"
+        action_type = "CREDIT" if delta >= 0 else "DEBIT"
+        c.execute("""
+            INSERT INTO wallet_transactions (id, user_id, amount_inr, coins_delta, transaction_type, category, description, reference_id, created_at)
+            VALUES (?, ?, 0.0, ?, ?, 'ADMIN_COIN_ALLOTMENT', ?, ?, ?)
+        """, (tx_id, user_id, delta, action_type, f"Admin coin adjustment: {reason}", actor_id, now))
+
+    log_security_event("ADMIN_COINS_ALLOTTED", actor_id, "ADMIN", "SUCCESS", f"Allotted {delta:+d} coins to {user_id}: {reason}", target_resource_id=user_id)
+    return {"status": "SUCCESS", "user_id": user_id, "previous_coins": cur_coins, "new_coins": new_coins, "delta": delta}
+
+@router.post("/users/{user_id}/allot-wallet", dependencies=[Depends(require_admin_key)])
+async def admin_allot_wallet(
+    user_id: str,
+    body: AdminAllotWalletRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    amount = float(body.amount_inr)
+    reason = (body.reason or "Admin promotional credit").strip()
+    actor_id = admin_auth.get("sub") or "admin"
+    now = time.time()
+    with connect_write_tx() as c:
+        row_lock = lock_row_clause(c)
+        user = c.execute(f"SELECT id, email FROM users WHERE id=?{row_lock}", (user_id,)).fetchone()
+        if not user:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        w = c.execute(f"SELECT * FROM user_wallets WHERE user_id=?{row_lock}", (user_id,)).fetchone()
+        cur_bal = float(w["balance_inr"]) if w else 0.0
+        new_bal = round(max(0.0, cur_bal + amount), 2)
+
+        if w:
+            c.execute("UPDATE user_wallets SET balance_inr=?, updated_at=? WHERE user_id=?", (new_bal, now, user_id))
+        else:
+            c.execute("""
+                INSERT INTO user_wallets (user_id, balance_inr, reward_coins, linked_upi_id, member_tier, total_km_explored, visited_places_json, updated_at)
+                VALUES (?, ?, 0, '', 'Explorer', 0, '[]', ?)
+            """, (user_id, new_bal, now))
+
+        tx_id = f"wtx_{uuid.uuid4().hex[:10]}"
+        action_type = "CREDIT" if amount >= 0 else "DEBIT"
+        c.execute("""
+            INSERT INTO wallet_transactions (id, user_id, amount_inr, coins_delta, transaction_type, category, description, reference_id, created_at)
+            VALUES (?, ?, ?, 0, ?, 'ADMIN_PROMO_CREDIT', ?, ?, ?)
+        """, (tx_id, user_id, amount, action_type, f"Admin wallet adjustment: {reason}", actor_id, now))
+
+    log_security_event("ADMIN_WALLET_ALLOTTED", actor_id, "ADMIN", "SUCCESS", f"Allotted Rs.{amount:+.2f} to {user_id}: {reason}", target_resource_id=user_id)
+    return {"status": "SUCCESS", "user_id": user_id, "previous_balance_inr": cur_bal, "new_balance_inr": new_bal, "delta_inr": amount}
+
+@router.get("/operators", dependencies=[Depends(require_admin_key)])
+async def list_operators():
+    with connect() as c:
+        rows = c.execute("""
+            SELECT id, business_name, category,
+                   COALESCE(operator_type, 'STAYS_PROVIDER') AS operator_type,
+                   contact_name, contact_email, status, created_at
+            FROM operators
+            ORDER BY created_at DESC
+        """).fetchall()
+    return [dict(r) for r in rows]
+
+@router.post("/operators", dependencies=[Depends(require_admin_key)])
+async def admin_create_operator(
+    body: AdminCreateOperatorRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    email = body.contact_email.strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(status_code=422, detail="Invalid contact email format")
+    if len(body.password) < 6:
+        raise HTTPException(status_code=422, detail="Password must be at least 6 characters")
+    if not body.business_name.strip() or not body.contact_name.strip():
+        raise HTTPException(status_code=422, detail="Business name and contact name are required")
+
+    op_type = resolve_operator_type(body.category, body.operator_type)
+    op_id = f"op_{uuid.uuid4().hex[:10]}"
+    p_hash, salt = hash_password(body.password)
+    now = time.time()
+    actor_id = admin_auth.get("sub") or "admin"
+
+    with connect() as c:
+        existing = c.execute("SELECT id FROM operators WHERE LOWER(contact_email)=?", (email,)).fetchone()
+        if existing:
+            raise HTTPException(status_code=409, detail="An operator with this email already exists")
+
+        c.execute("""
+            INSERT INTO operators (id, business_name, category, operator_type, contact_name, contact_email, password_hash, salt, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?)
+        """, (
+            op_id,
+            body.business_name.strip(),
+            body.category.strip(),
+            op_type,
+            body.contact_name.strip(),
+            email,
+            p_hash,
+            salt,
+            now,
+        ))
+
+    log_security_event("ADMIN_CREATED_OPERATOR", actor_id, "ADMIN", "SUCCESS", f"Created APPROVED operator {op_id} ({op_type}) for {email}", target_resource_id=op_id)
+    return {
+        "status": "APPROVED",
+        "operator_id": op_id,
+        "business_name": body.business_name.strip(),
+        "category": body.category.strip(),
+        "operator_type": op_type,
+        "contact_name": body.contact_name.strip(),
+        "contact_email": email,
+        "created_at": now,
+    }
+
+@router.post("/operators/{operator_id}/status", dependencies=[Depends(require_admin_key)])
+async def update_operator_status(operator_id: str, body: StatusUpdateRequest):
+    target_status = body.status.upper()
+    if target_status not in ("APPROVED", "SUBMITTED", "SUSPENDED", "REJECTED"):
+        raise HTTPException(status_code=422, detail="Operator status must be APPROVED, SUBMITTED, SUSPENDED, or REJECTED")
+
+    with connect() as c:
+        op = c.execute("SELECT id, business_name, status FROM operators WHERE id=?", (operator_id,)).fetchone()
+        if not op:
+            raise HTTPException(status_code=404, detail="Operator not found")
+        c.execute("UPDATE operators SET status=? WHERE id=?", (target_status, operator_id))
+
+    log_security_event("OPERATOR_STATUS_CHANGED", "admin", "ADMIN", "SUCCESS", f"Operator {operator_id} status set to {target_status}", target_resource_id=operator_id)
+    return {"status": "SUCCESS", "operator_id": operator_id, "new_status": target_status}
+
+@router.get("/security-logs", dependencies=[Depends(require_admin_key)])
+async def get_security_audit_logs():
+    with connect() as c:
+        rows = c.execute("SELECT * FROM security_audit_logs ORDER BY id DESC LIMIT 200").fetchall()
+    return [dict(r) for r in rows]
+
+@router.get("/reports", dependencies=[Depends(require_admin_key)])
+async def get_business_reports(
+    start_date: Optional[float] = None,
+    end_date: Optional[float] = None,
+):
+    """
+    Returns authoritative, non-fabricated platform and financial statistics
+    calculated strictly from real database records and settled ledger entries.
+    Supports optional epoch-timestamp date filters (start_date, end_date).
+    """
+    now = time.time()
+    booking_where = []
+    booking_params: List[Any] = []
+    if start_date is not None:
+        booking_where.append("created_at >= ?")
+        booking_params.append(float(start_date))
+    if end_date is not None:
+        booking_where.append("created_at <= ?")
+        booking_params.append(float(end_date))
+    bw_and = (" AND " + " AND ".join(booking_where)) if booking_where else ""
+    bw_only = (" WHERE " + " AND ".join(booking_where)) if booking_where else ""
+
+    def _safe_count(c, sql: str, params: tuple = ()) -> int:
+        try:
+            row = c.execute(sql, params).fetchone()
+            return int(row[0] or 0) if row else 0
+        except Exception:
+            return 0
+
+    with connect() as c:
+        total_users = _safe_count(c, "SELECT COUNT(*) n FROM users")
+        total_ops = _safe_count(c, "SELECT COUNT(*) n FROM operators WHERE status='APPROVED'")
+        pending_ops = _safe_count(c, "SELECT COUNT(*) n FROM operators WHERE status='SUBMITTED'")
+        total_bookings = _safe_count(c, f"SELECT COUNT(*) n FROM bookings{bw_only}", tuple(booking_params))
+        confirmed_bookings = _safe_count(
+            c,
+            f"SELECT COUNT(*) n FROM bookings WHERE status IN ('CONFIRMED', 'PAID'){bw_and}",
+            tuple(booking_params),
+        )
+        pending_bookings = _safe_count(
+            c,
+            f"SELECT COUNT(*) n FROM bookings WHERE status IN ('REQUESTED', 'PENDING_OPERATOR_CONFIRMATION', 'ACCEPTED', 'PAYMENT_PENDING', 'AWAITING_UPI_VERIFICATION'){bw_and}",
+            tuple(booking_params),
+        )
+        cancelled_bookings = _safe_count(
+            c,
+            f"SELECT COUNT(*) n FROM bookings WHERE status IN ('CANCELLED', 'REJECTED', 'REFUNDED'){bw_and}",
+            tuple(booking_params),
+        )
+
+        revenue_row = c.execute(
+            f"SELECT SUM(amount_paid_inr) s FROM bookings WHERE status IN ('CONFIRMED', 'PAID'){bw_and}",
+            tuple(booking_params),
+        ).fetchone()
+        gross_gmv = int(revenue_row["s"]) if revenue_row and revenue_row["s"] else 0
+
+        ledger_where = []
+        ledger_params: List[Any] = []
+        if start_date is not None:
+            ledger_where.append("created_at >= ?")
+            ledger_params.append(float(start_date))
+        if end_date is not None:
+            ledger_where.append("created_at <= ?")
+            ledger_params.append(float(end_date))
+        lw_and = (" AND " + " AND ".join(ledger_where)) if ledger_where else ""
+        ledger_row = c.execute(
+            f"SELECT SUM(amount_inr) s FROM financial_ledger WHERE transaction_type='CREDIT'{lw_and}",
+            tuple(ledger_params),
+        ).fetchone()
+        verified_ledger_credits = int(ledger_row["s"]) if ledger_row and ledger_row["s"] else 0
+
+        pending_upi = _safe_count(
+            c,
+            "SELECT COUNT(*) n FROM direct_upi_transactions WHERE status IN ('AWAITING_UPI_VERIFICATION', 'AWAITING_VERIFICATION')",
+        )
+        total_destinations = _safe_count(c, "SELECT COUNT(*) n FROM destinations WHERE status != 'ARCHIVED'")
+        published_destinations = _safe_count(c, "SELECT COUNT(*) n FROM destinations WHERE status='PUBLISHED' AND is_published=1")
+        total_packages = _safe_count(c, "SELECT COUNT(*) n FROM packages WHERE status != 'ARCHIVED'")
+        total_itineraries = _safe_count(c, "SELECT COUNT(*) n FROM itineraries WHERE status != 'ARCHIVED'")
+        total_activities = _safe_count(c, "SELECT COUNT(*) n FROM activities WHERE status != 'ARCHIVED'")
+        total_stays = _safe_count(c, "SELECT COUNT(*) n FROM stays WHERE status != 'DELETED'")
+        pending_stays = _safe_count(c, "SELECT COUNT(*) n FROM stays WHERE approval_status='PENDING_APPROVAL' OR status='PENDING_APPROVAL'")
+        total_transport = _safe_count(c, "SELECT COUNT(*) n FROM private_bus_schedules")
+        pending_transport = _safe_count(c, "SELECT COUNT(*) n FROM private_bus_schedules WHERE approval_status='PENDING_APPROVAL'")
+        pending_media = _safe_count(c, "SELECT COUNT(*) n FROM media_assets WHERE approval_status='PENDING_APPROVAL'")
+        active_memberships = max(
+            _safe_count(c, "SELECT COUNT(*) n FROM user_subscriptions WHERE status='ACTIVE' AND expires_at > ?", (now,)),
+            _safe_count(c, "SELECT COUNT(*) n FROM membership_entitlements WHERE status='ACTIVE'"),
+        )
+        total_knowledge_docs = _safe_count(c, "SELECT COUNT(*) n FROM knowledge_documents")
+        open_support = _safe_count(c, "SELECT COUNT(*) n FROM support_threads WHERE status IN ('OPEN', 'IN_PROGRESS')")
+        pending_reports = _safe_count(c, "SELECT COUNT(*) n FROM content_reports WHERE status='PENDING'")
+
+        status_breakdown = c.execute(
+            f"SELECT status, COUNT(*) count FROM bookings{bw_only} GROUP BY status",
+            tuple(booking_params),
+        ).fetchall()
+
+        try:
+            recent_rows = c.execute(
+                "SELECT id, timestamp, event_type, user_id, actor_role, status, details FROM security_audit_logs ORDER BY id DESC LIMIT 15"
+            ).fetchall()
+            recent_activities = [dict(r) for r in recent_rows]
+        except Exception:
+            recent_activities = []
+
+    pending_approvals_total = pending_ops + pending_upi + pending_stays + pending_transport + pending_media
+
+    return {
+        "total_registered_users": total_users,
+        "active_verified_operators": total_ops,
+        "pending_operators_count": pending_ops,
+        "destinations_count": total_destinations,
+        "published_destinations_count": published_destinations,
+        "itineraries_count": total_itineraries,
+        "stays_count": total_stays,
+        "transport_schedules_count": total_transport,
+        "active_memberships_count": active_memberships,
+        "knowledge_documents_count": total_knowledge_docs,
+        "pending_approvals_count": pending_approvals_total,
+        "pending_stays_approval_count": pending_stays,
+        "pending_transport_approval_count": pending_transport,
+        "pending_media_approval_count": pending_media,
+        "total_bookings_count": total_bookings,
+        "confirmed_bookings_count": confirmed_bookings,
+        "pending_bookings_count": pending_bookings,
+        "cancelled_bookings_count": cancelled_bookings,
+        "gross_booking_volume_inr": gross_gmv,
+        "verified_ledger_credits_inr": verified_ledger_credits,
+        "estimated_platform_revenue_inr": int(verified_ledger_credits * 0.10),
+        "pending_upi_reconciliation_count": pending_upi,
+        "total_packages_count": total_packages,
+        "total_activities_count": total_activities,
+        "open_support_threads_count": open_support,
+        "pending_moderation_reports_count": pending_reports,
+        "booking_status_distribution": {r["status"]: r["count"] for r in status_breakdown},
+        "recent_activities": recent_activities,
+        "filters": {"start_date": start_date, "end_date": end_date},
+    }
+
+
+@router.get("/reports/export", dependencies=[Depends(require_admin_key)])
+async def export_business_reports(
+    format: str = "csv",
+    start_date: Optional[float] = None,
+    end_date: Optional[float] = None,
+):
+    rep = await get_business_reports(start_date=start_date, end_date=end_date)
+    if (format or "csv").lower() == "csv":
+        output = io.StringIO()
+        writer = csv.writer(output)
+        writer.writerow(["metric", "value"])
+        for k, v in rep.items():
+            if not isinstance(v, (dict, list)):
+                writer.writerow([k, v])
+            elif isinstance(v, dict):
+                for sub_k, sub_v in v.items():
+                    writer.writerow([f"{k}_{sub_k}", sub_v])
+        csv_str = output.getvalue()
+        return {
+            "status": "SUCCESS",
+            "format": "csv",
+            "content": csv_str,
+            "filename": f"roamingiq_business_report_{int(time.time())}.csv",
+        }
+    else:
+        from ...services.excel_service import build_xlsx_bytes
+        rows = []
+        for k, v in rep.items():
+            if not isinstance(v, (dict, list)):
+                rows.append([str(k), str(v)])
+        xlsx_bytes = build_xlsx_bytes("BusinessReports", ["Metric", "Value"], rows)
+        return {
+            "status": "SUCCESS",
+            "format": "xlsx",
+            "size_bytes": len(xlsx_bytes),
+            "filename": f"roamingiq_business_report_{int(time.time())}.xlsx",
+        }
+
+
+
+import json
+import uuid
+
+
+class MembershipPlanUpdateRequest(BaseModel):
+    title: str
+    price_inr: int
+    duration_days: int
+    credits: int
+    description: str
+    features: List[str] = []
+    is_active: bool = True
+
+
+class CommunityModerationRequest(BaseModel):
+    action: str  # APPROVE, HIDE, DELETE, DISMISS_REPORT
+    reason: Optional[str] = ""
+
+
+class BroadcastNotificationRequest(BaseModel):
+    title: str
+    body: str
+    category: Optional[str] = "SYSTEM"
+    target_user_id: Optional[str] = None
+
+
+@router.get("/membership-stats", dependencies=[Depends(require_admin_key)])
+async def get_admin_membership_stats():
+    now = time.time()
+    with connect() as c:
+        plans_rows = c.execute("SELECT * FROM membership_plans ORDER BY price_inr ASC").fetchall()
+        plans = []
+        for r in plans_rows:
+            d = dict(r)
+            try:
+                d["features"] = json.loads(d.pop("features_json", "[]") or "[]")
+            except Exception:
+                d["features"] = []
+            d["is_active"] = bool(d.get("is_active", 1))
+            plans.append(d)
+
+        active_subs = c.execute(
+            "SELECT COUNT(*) n FROM user_subscriptions WHERE status='ACTIVE' AND expires_at > ?",
+            (now,),
+        ).fetchone()["n"]
+        entitlements_count = c.execute(
+            "SELECT COUNT(*) n FROM membership_entitlements WHERE status='ACTIVE'"
+        ).fetchone()["n"]
+        total_unlocks = c.execute("SELECT COUNT(*) n FROM user_unlocks").fetchone()["n"]
+        audit_rows = c.execute("SELECT * FROM membership_audit_logs ORDER BY timestamp DESC LIMIT 100").fetchall()
+        sub_rows = c.execute("SELECT * FROM user_subscriptions ORDER BY created_at DESC LIMIT 100").fetchall()
+        wallet_rows = c.execute("SELECT * FROM trip_credit_wallets ORDER BY updated_at DESC LIMIT 100").fetchall()
+        free_row = c.execute("SELECT value_json FROM platform_settings WHERE key='free_itineraries'").fetchone()
+
+    free_ids: List[str] = []
+    if free_row and free_row["value_json"]:
+        try:
+            free_ids = json.loads(free_row["value_json"])
+        except Exception:
+            free_ids = []
+
+    return {
+        "status": "SUCCESS",
+        "plans": plans,
+        "active_subscribers_count": max(active_subs, entitlements_count),
+        "total_destination_unlocks": total_unlocks,
+        "free_itinerary_ids": free_ids,
+        "subscribers": [dict(r) for r in sub_rows],
+        "credit_wallets": [dict(r) for r in wallet_rows],
+        "audit_logs": [dict(r) for r in audit_rows],
+    }
+
+
+@router.put("/membership-plans/{plan_id}", dependencies=[Depends(require_admin_key)])
+async def update_membership_plan_endpoint(
+    plan_id: str,
+    body: MembershipPlanUpdateRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    if body.price_inr < 0 or body.duration_days < 1 or body.credits < 0:
+        raise HTTPException(status_code=422, detail="Invalid membership plan parameters")
+
+    actor_id = admin_auth.get("sub") or "admin"
+    now = time.time()
+    with connect() as c:
+        c.execute("""
+            INSERT OR REPLACE INTO membership_plans (
+                plan_id, title, price_inr, duration_days, credits, description, features_json, is_active, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            plan_id,
+            body.title.strip(),
+            body.price_inr,
+            body.duration_days,
+            body.credits,
+            body.description.strip(),
+            json.dumps(body.features),
+            1 if body.is_active else 0,
+            now,
+        ))
+        log_id = f"mal_{uuid.uuid4().hex[:10]}"
+        c.execute("""
+            INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp)
+            VALUES (?, ?, 'PLAN_UPDATED', ?, ?)
+        """, (
+            log_id,
+            actor_id,
+            f"Updated plan {plan_id} ({body.title}) to ₹{body.price_inr} / {body.duration_days}d / {body.credits} credits",
+            now,
+        ))
+        row = c.execute("SELECT * FROM membership_plans WHERE plan_id=?", (plan_id,)).fetchone()
+        d = dict(row)
+        try:
+            d["features"] = json.loads(d.pop("features_json", "[]") or "[]")
+        except Exception:
+            d["features"] = []
+        d["is_active"] = bool(d.get("is_active", 1))
+
+    log_security_event("MEMBERSHIP_PLAN_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Updated membership plan {plan_id}", target_resource_id=plan_id)
+    return {"status": "SUCCESS", "plan": d}
+
+
+@router.get("/community/reports", dependencies=[Depends(require_admin_key)])
+async def list_community_moderation_queue():
+    with connect() as c:
+        report_rows = c.execute("SELECT * FROM content_reports ORDER BY created_at DESC LIMIT 200").fetchall()
+        post_rows = c.execute(
+            "SELECT * FROM community_posts WHERE is_reported=1 OR status != 'ACTIVE' ORDER BY created_at DESC LIMIT 200"
+        ).fetchall()
+        all_posts = c.execute(
+            "SELECT * FROM community_posts ORDER BY is_reported DESC, created_at DESC LIMIT 100"
+        ).fetchall()
+
+    def _fmt_post(r):
+        d = dict(r)
+        try:
+            d["media_urls"] = json.loads(d.pop("media_urls_json", "[]") or "[]")
+        except Exception:
+            d["media_urls"] = []
+        try:
+            d["hashtags"] = json.loads(d.pop("hashtags_json", "[]") or "[]")
+        except Exception:
+            d["hashtags"] = []
+        d["is_verified_traveller"] = bool(d.get("is_verified_traveller", 0))
+        d["is_reported"] = bool(d.get("is_reported", 0))
+        return d
+
+    return {
+        "status": "SUCCESS",
+        "reports": [dict(r) for r in report_rows],
+        "flagged_posts": [_fmt_post(r) for r in post_rows],
+        "posts": [_fmt_post(r) for r in all_posts],
+    }
+
+
+@router.post("/community/posts/{post_id}/moderate", dependencies=[Depends(require_admin_key)])
+async def moderate_community_post(
+    post_id: str,
+    body: CommunityModerationRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    raw_action = (body.action or "").strip().upper()
+    action_aliases = {
+        "DISMISS": "DISMISS_REPORT",
+        "REMOVE": "HIDE",
+    }
+    action = action_aliases.get(raw_action, raw_action)
+    if action not in ("APPROVE", "HIDE", "DELETE", "DISMISS_REPORT", "WARN"):
+        raise HTTPException(
+            status_code=422,
+            detail="Action must be APPROVE, HIDE, DELETE, DISMISS_REPORT, or WARN",
+        )
+
+    actor_id = admin_auth.get("sub") or admin_auth.get("user_id") or "admin"
+    post_author_id = ""
+    with connect() as c:
+        post = c.execute("SELECT id, user_id, status FROM community_posts WHERE id=?", (post_id,)).fetchone()
+        if not post:
+            raise HTTPException(status_code=404, detail="Community post not found")
+        post_author_id = post["user_id"] or ""
+
+        if action in ("APPROVE", "DISMISS_REPORT"):
+            new_status = "ACTIVE"
+            c.execute("UPDATE community_posts SET status='ACTIVE', is_reported=0 WHERE id=?", (post_id,))
+            c.execute("UPDATE content_reports SET status='RESOLVED' WHERE target_id=?", (post_id,))
+        elif action == "WARN":
+            new_status = "WARNED"
+            c.execute("UPDATE community_posts SET status='ACTIVE', is_reported=0 WHERE id=?", (post_id,))
+            c.execute("UPDATE content_reports SET status='WARNED' WHERE target_id=?", (post_id,))
+        elif action == "HIDE":
+            new_status = "HIDDEN"
+            c.execute("UPDATE community_posts SET status='HIDDEN', is_reported=0 WHERE id=?", (post_id,))
+            c.execute("UPDATE content_reports SET status='ACTIONED' WHERE target_id=?", (post_id,))
+        else:
+            new_status = "DELETED"
+            c.execute("DELETE FROM community_posts WHERE id=?", (post_id,))
+            c.execute("DELETE FROM post_likes WHERE post_id=?", (post_id,))
+            c.execute("DELETE FROM post_comments WHERE post_id=?", (post_id,))
+            c.execute("UPDATE content_reports SET status='ACTIONED' WHERE target_id=?", (post_id,))
+
+    if action == "WARN" and post_author_id:
+        try:
+            from ...services.fcm_service import fcm_service
+            fcm_service.send_notification(
+                user_id=post_author_id,
+                title="Community Guidelines Notice",
+                body=body.reason or "A moderation warning has been issued for your community post.",
+                category="MODERATION",
+            )
+        except Exception:
+            pass
+
+    log_security_event(
+        "COMMUNITY_POST_MODERATED",
+        actor_id,
+        "ADMIN",
+        "SUCCESS",
+        f"Post {post_id} moderated with action {action} (reason={body.reason or ''})",
+        target_resource_id=post_id,
+    )
+    return {"status": "SUCCESS", "post_id": post_id, "action": action, "new_status": new_status}
+
+
+@router.post("/notifications/broadcast", dependencies=[Depends(require_admin_key)])
+async def broadcast_admin_notification(
+    body: BroadcastNotificationRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    from ...services.fcm_service import fcm_service
+    actor_id = admin_auth.get("sub") or "admin"
+    if body.target_user_id and body.target_user_id.strip():
+        res = fcm_service.send_notification(
+            user_id=body.target_user_id.strip(),
+            title=body.title.strip(),
+            body=body.body.strip(),
+            category=body.category or "SYSTEM",
+        )
+        return {"status": "SUCCESS", "dispatched_count": 1, "last_notification": res}
+
+    with connect() as c:
+        users = c.execute("SELECT id FROM users WHERE status='ACTIVE'").fetchall()
+    count = 0
+    for u in users:
+        fcm_service.send_notification(
+            user_id=u["id"],
+            title=body.title.strip(),
+            body=body.body.strip(),
+            category=body.category or "SYSTEM",
+        )
+        count += 1
+    log_security_event("ADMIN_NOTIFICATION_BROADCAST", actor_id, "ADMIN", "SUCCESS", f"Broadcast '{body.title}' to {count} users")
+    return {"status": "SUCCESS", "dispatched_count": count}
+
+
+@router.get("/usage", dependencies=[Depends(require_admin_key)])
+async def admin_usage():
+    with connect() as c:
+        total = c.execute("SELECT COUNT(*) n FROM usage_events").fetchone()["n"]
+        hits = c.execute("SELECT COUNT(*) n FROM usage_events WHERE cache_hit=1").fetchone()["n"]
+        rows = c.execute(
+            "SELECT created_at, route, cache_hit, model, status, duration_ms FROM usage_events ORDER BY id DESC LIMIT 100"
+        ).fetchall()
+    return {
+        "total_events": total,
+        "cache_hits": hits,
+        "cache_hit_rate": round(hits / total, 4) if total else 0,
+        "recent": [dict(x) for x in rows]
+    }
+
+@router.post("/cache/clear", dependencies=[Depends(require_admin_key)])
+async def clear_cache_endpoint():
+    with connect() as c:
+        c.execute("DELETE FROM research_cache")
+    cleared = cache.clear()
+    rate_limiter.reset()
+    return {"ok": True, "status": "SUCCESS", "message": "Research cache cleared", "cleared_entries": cleared}
+
+
+@router.post("/usage/reset", dependencies=[Depends(require_admin_key)])
+async def reset_ai_usage_endpoint(admin_auth: Dict[str, Any] = Depends(require_admin_key)):
+    actor_id = admin_auth.get("sub") or "admin"
+    rate_limiter.reset()
+    with connect() as c:
+        c.execute("DELETE FROM request_windows")
+    log_security_event("AI_QUOTA_RESET", actor_id, "ADMIN", "SUCCESS", "AI rate limiter and request windows reset")
+    return {"status": "SUCCESS", "message": "AI request quotas reset"}
+
+
+class PlatformSettingsRequest(BaseModel):
+    commission_rate: int = 10
+    cancellation_window_hours: int = 24
+    supported_cities: List[str] = ["Pune", "Mumbai", "Goa", "Dapoli", "Alibaug", "Mahabaleshwar"]
+    service_fee_percentage: float = 0.0
+
+
+@router.get("/settings", dependencies=[Depends(require_admin_key)])
+async def get_platform_settings():
+    defaults = {
+        "commission_rate": 10,
+        "cancellation_window_hours": 24,
+        "supported_cities": ["Pune", "Mumbai", "Goa", "Dapoli", "Alibaug", "Mahabaleshwar"],
+        "service_fee_percentage": 0.0,
+    }
+    with connect() as c:
+        row = c.execute("SELECT value_json, updated_at FROM platform_settings WHERE key='global'").fetchone()
+    if row and row["value_json"]:
+        try:
+            stored = json.loads(row["value_json"])
+            defaults.update(stored)
+            defaults["updated_at"] = row["updated_at"]
+        except Exception:
+            pass
+    return {"status": "SUCCESS", "settings": defaults}
+
+
+@router.put("/settings", dependencies=[Depends(require_admin_key)])
+async def update_platform_settings(
+    body: PlatformSettingsRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    if body.commission_rate < 0 or body.commission_rate > 50:
+        raise HTTPException(status_code=422, detail="Commission rate must be between 0% and 50%")
+    if body.cancellation_window_hours < 0:
+        raise HTTPException(status_code=422, detail="Cancellation window must be non-negative")
+
+    actor_id = admin_auth.get("sub") or "admin"
+    now = time.time()
+    payload = {
+        "commission_rate": body.commission_rate,
+        "cancellation_window_hours": body.cancellation_window_hours,
+        "supported_cities": body.supported_cities,
+        "service_fee_percentage": body.service_fee_percentage,
+    }
+    with connect() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+            ("global", json.dumps(payload), now),
+        )
+    log_security_event(
+        "PLATFORM_SETTINGS_UPDATED",
+        actor_id,
+        "ADMIN",
+        "SUCCESS",
+        f"Updated commission_rate={body.commission_rate}%, cancellation_window={body.cancellation_window_hours}h",
+    )
+    return {"status": "SUCCESS", "settings": payload, "message": "Platform policy settings saved"}
+
+
+class FreeItinerariesUpdateRequest(BaseModel):
+    destination_ids: List[str]
+
+
+@router.put("/free-itineraries", dependencies=[Depends(require_admin_key)])
+async def update_free_itineraries(
+    body: FreeItinerariesUpdateRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    clean_ids = list(dict.fromkeys([d.strip() for d in body.destination_ids if d and d.strip()]))
+    if len(clean_ids) > 50:
+        raise HTTPException(status_code=422, detail="Free itinerary allowance cannot exceed 50 destinations")
+
+    actor_id = admin_auth.get("sub") or "admin"
+    now = time.time()
+    with connect() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+            ("free_itineraries", json.dumps(clean_ids), now),
+        )
+        c.execute(
+            "INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp) VALUES (?, ?, 'FREE_ITINERARIES_UPDATED', ?, ?)",
+            (f"mal_{uuid.uuid4().hex[:10]}", actor_id, f"Updated free itinerary count to {len(clean_ids)}/50", now),
+        )
+    log_security_event("FREE_ITINERARIES_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Set {len(clean_ids)} free itineraries")
+    return {"status": "SUCCESS", "destination_ids": clean_ids, "count": len(clean_ids)}
+
+
+class AdminGrantMembershipRequest(BaseModel):
+    user_id: str
+    plan_id: str
+    reason: str = "Promotional grant"
+
+
+@router.post("/memberships/grant", dependencies=[Depends(require_admin_key)])
+async def admin_grant_membership(
+    body: AdminGrantMembershipRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    uid = (body.user_id or "").strip()
+    pid = (body.plan_id or "").strip()
+    if not uid or not pid:
+        raise HTTPException(status_code=422, detail="user_id and plan_id are required")
+
+    actor_id = admin_auth.get("sub") or "admin"
+    now = time.time()
+    with connect() as c:
+        plan_row = c.execute("SELECT * FROM membership_plans WHERE plan_id=?", (pid,)).fetchone()
+        duration_days = int(plan_row["duration_days"]) if plan_row else 30
+        credits = int(plan_row["credits"]) if plan_row else 3
+        expires_at = now + (duration_days * 86400)
+        c.execute(
+            "INSERT OR REPLACE INTO user_subscriptions (user_id, plan_id, status, expires_at, created_at) VALUES (?, ?, 'ACTIVE', ?, ?)",
+            (uid, pid, expires_at, now),
+        )
+        ent_id = f"ent_promo_{uuid.uuid4().hex[:8]}"
+        c.execute(
+            "INSERT OR REPLACE INTO membership_entitlements (id, user_id, plan_id, booking_id, status, granted_by, granted_at) VALUES (?, ?, ?, ?, 'ACTIVE', ?, ?)",
+            (ent_id, uid, pid, f"PROMO-{ent_id}", actor_id, now),
+        )
+        wallet = c.execute("SELECT * FROM trip_credit_wallets WHERE user_id=?", (uid,)).fetchone()
+        existing_granted = int(wallet["total_credits_granted"]) if wallet else 0
+        used_c = int(wallet["used_credits"]) if wallet else 0
+        c.execute(
+            "INSERT OR REPLACE INTO trip_credit_wallets (user_id, total_credits_granted, used_credits, updated_at) VALUES (?, ?, ?, ?)",
+            (uid, existing_granted + credits, used_c, now),
+        )
+        c.execute(
+            "INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp) VALUES (?, ?, 'MEMBERSHIP_PROMO_GRANTED', ?, ?)",
+            (f"mal_{uuid.uuid4().hex[:10]}", actor_id, f"Granted {pid} to {uid}: {body.reason}", now),
+        )
+    log_security_event("ADMIN_MEMBERSHIP_GRANTED", actor_id, "ADMIN", "SUCCESS", f"Granted {pid} to {uid}", target_resource_id=uid)
+    return {"status": "SUCCESS", "user_id": uid, "plan_id": pid, "expires_at": expires_at}
+
+
+class AdminCancelMembershipRequest(BaseModel):
+    reason: str = "Admin manual cancellation"
+
+
+@router.post("/memberships/{user_id}/cancel", dependencies=[Depends(require_admin_key)])
+async def admin_cancel_membership(
+    user_id: str,
+    body: AdminCancelMembershipRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    uid = user_id.strip()
+    actor_id = admin_auth.get("sub") or "admin"
+    now = time.time()
+    with connect() as c:
+        c.execute("UPDATE user_subscriptions SET status='CANCELLED' WHERE user_id=?", (uid,))
+        c.execute("UPDATE membership_entitlements SET status='CANCELLED' WHERE user_id=? AND status='ACTIVE'", (uid,))
+        c.execute(
+            "INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp) VALUES (?, ?, 'MEMBERSHIP_CANCELLED', ?, ?)",
+            (f"mal_{uuid.uuid4().hex[:10]}", actor_id, f"Cancelled membership for {uid}: {body.reason}", now),
+        )
+    log_security_event("ADMIN_MEMBERSHIP_CANCELLED", actor_id, "ADMIN", "SUCCESS", f"Cancelled membership for {uid}", target_resource_id=uid)
+    return {"status": "SUCCESS", "user_id": uid, "new_status": "CANCELLED"}
+
+
+class AdminCreditAdjustRequest(BaseModel):
+    user_id: str
+    adjustment: int
+    reason: str
+
+
+@router.post("/credits/adjust", dependencies=[Depends(require_admin_key)])
+async def admin_adjust_credits(
+    body: AdminCreditAdjustRequest,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    uid = (body.user_id or "").strip()
+    reason = (body.reason or "").strip()
+    if not uid or body.adjustment == 0 or not reason:
+        raise HTTPException(status_code=422, detail="user_id, non-zero adjustment, and reason are required")
+
+    actor_id = admin_auth.get("sub") or "admin"
+    now = time.time()
+    with connect() as c:
+        wallet = c.execute("SELECT * FROM trip_credit_wallets WHERE user_id=?", (uid,)).fetchone()
+        granted = int(wallet["total_credits_granted"]) if wallet else 0
+        used = int(wallet["used_credits"]) if wallet else 0
+        if body.adjustment > 0:
+            granted += body.adjustment
+        else:
+            deduct = abs(body.adjustment)
+            available = granted - used
+            if available < deduct:
+                raise HTTPException(status_code=400, detail=f"Insufficient credit balance ({available} available)")
+            used += deduct
+        c.execute(
+            "INSERT OR REPLACE INTO trip_credit_wallets (user_id, total_credits_granted, used_credits, updated_at) VALUES (?, ?, ?, ?)",
+            (uid, granted, used, now),
+        )
+        c.execute(
+            "INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp) VALUES (?, ?, 'TRIP_CREDITS_ADJUSTED', ?, ?)",
+            (f"mal_{uuid.uuid4().hex[:10]}", actor_id, f"Adjusted credits ({body.adjustment:+d}) for {uid}: {reason}", now),
+        )
+    log_security_event("ADMIN_CREDITS_ADJUSTED", actor_id, "ADMIN", "SUCCESS", f"Adjusted credits {body.adjustment} for {uid}", target_resource_id=uid)
+    return {
+        "status": "SUCCESS",
+        "user_id": uid,
+        "total_credits_granted": granted,
+        "used_credits": used,
+        "available_credits": granted - used,
+    }
+
+
+@router.get("/credits/ledger", dependencies=[Depends(require_admin_key)])
+async def get_admin_credits_ledger(
+    user_id: Optional[str] = None,
+    limit: int = 100,
+):
+    """
+    Returns persisted trip credit wallets and membership/credit audit ledger entries (Fixes F6).
+    """
+    safe_limit = max(1, min(limit, 500))
+    with connect() as c:
+        if user_id and user_id.strip():
+            uid = user_id.strip()
+            wallet_rows = c.execute(
+                """
+                SELECT w.user_id, w.total_credits_granted, w.used_credits, w.updated_at,
+                       u.email, u.full_name
+                FROM trip_credit_wallets w
+                LEFT JOIN users u ON u.id = w.user_id
+                WHERE w.user_id = ?
+                ORDER BY w.updated_at DESC
+                """,
+                (uid,),
+            ).fetchall()
+            log_rows = c.execute(
+                """
+                SELECT * FROM membership_audit_logs
+                WHERE details LIKE ?
+                ORDER BY timestamp DESC LIMIT ?
+                """,
+                (f"%{uid}%", safe_limit),
+            ).fetchall()
+        else:
+            wallet_rows = c.execute(
+                """
+                SELECT w.user_id, w.total_credits_granted, w.used_credits, w.updated_at,
+                       u.email, u.full_name
+                FROM trip_credit_wallets w
+                LEFT JOIN users u ON u.id = w.user_id
+                ORDER BY w.updated_at DESC LIMIT ?
+                """,
+                (safe_limit,),
+            ).fetchall()
+            log_rows = c.execute(
+                "SELECT * FROM membership_audit_logs ORDER BY timestamp DESC LIMIT ?",
+                (safe_limit,),
+            ).fetchall()
+
+    wallets = []
+    for r in wallet_rows:
+        d = dict(r)
+        granted = int(d.get("total_credits_granted") or 0)
+        used = int(d.get("used_credits") or 0)
+        d["available_credits"] = max(0, granted - used)
+        wallets.append(d)
+
+    return {
+        "status": "SUCCESS",
+        "wallets": wallets,
+        "audit_logs": [dict(r) for r in log_rows],
+    }
+
+
+DEFAULT_BRANDING_CONFIG: Dict[str, Any] = {
+    "brand_name": "RoamingIQ",
+    "tagline": "Travel Smarter. Explore More.",
+    "supporting_tagline": "Verified Indian travel planning & bookings",
+    "main_logo_url": "",
+    "splash_logo_url": "",
+    "splash_background_url": "",
+    "login_logo_url": "",
+    "login_background_url": "",
+    "primary_color_hex": "#F28C28",
+    "secondary_color_hex": "#2DD4BF",
+    "background_color_hex": "#172B3A",
+    "card_color_hex": "#1E3547",
+    "hero_title": "Plan Your Next Journey",
+    "hero_subtitle": "Published destinations, curated packages, and real-time itineraries.",
+    "hero_banner_url": "",
+    "home_banners": [],
+    "homepage_sections": ["destinations", "packages", "itineraries", "activities", "stays", "transport"],
+    "contact_email": "support@roamingiq.in",
+    "contact_phone": "",
+}
+
+
+def _load_branding_from_db() -> Dict[str, Any]:
+    config = dict(DEFAULT_BRANDING_CONFIG)
+    with connect() as c:
+        row = c.execute("SELECT value_json, updated_at FROM platform_settings WHERE key='app_branding'").fetchone()
+    if row and row["value_json"]:
+        try:
+            stored = json.loads(row["value_json"])
+            if isinstance(stored, dict):
+                config.update(stored)
+                config["updated_at"] = row["updated_at"]
+        except Exception:
+            pass
+    return config
+
+
+@router.get("/branding/public")
+async def get_public_branding():
+    """Public read-only app branding & homepage config served from PostgreSQL."""
+    return {"status": "SUCCESS", "branding": _load_branding_from_db()}
+
+
+@router.get("/branding", dependencies=[Depends(require_admin_key)])
+async def get_admin_branding():
+    return {"status": "SUCCESS", "branding": _load_branding_from_db()}
+
+
+@router.put("/branding", dependencies=[Depends(require_admin_key)])
+async def update_admin_branding(
+    payload: Dict[str, Any],
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    merged = _load_branding_from_db()
+    allowed_keys = set(DEFAULT_BRANDING_CONFIG.keys())
+    for k, v in (payload or {}).items():
+        if k in allowed_keys:
+            merged[k] = v
+    now = time.time()
+    merged["updated_at"] = now
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    with connect() as c:
+        c.execute(
+            "INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+            ("app_branding", json.dumps(merged, ensure_ascii=False), now),
+        )
+    cache.clear()
+    log_security_event("APP_BRANDING_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Updated branding for {merged.get('brand_name')}")
+    return {"status": "SUCCESS", "branding": merged}
+
+
+@router.post("/stays/{stay_id}/approval", dependencies=[Depends(require_admin_key)])
+async def approve_or_reject_operator_stay(
+    stay_id: str,
+    payload: Dict[str, Any],
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    decision = str(payload.get("decision") or payload.get("status") or "").strip().upper()
+    if decision not in ("APPROVED", "REJECTED", "PUBLISHED", "DRAFT"):
+        raise HTTPException(status_code=422, detail="decision must be APPROVED, REJECTED, PUBLISHED, or DRAFT")
+    approval_status = "APPROVED" if decision in ("APPROVED", "PUBLISHED") else ("REJECTED" if decision == "REJECTED" else "PENDING_APPROVAL")
+    pub_status = "PUBLISHED" if decision in ("APPROVED", "PUBLISHED") else ("REJECTED" if decision == "REJECTED" else "DRAFT")
+    now = time.time()
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    with connect() as c:
+        row = c.execute("SELECT id, name FROM stays WHERE id=?", (stay_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Stay property not found")
+        c.execute(
+            "UPDATE stays SET approval_status=?, status=?, updated_at=? WHERE id=?",
+            (approval_status, pub_status, now, stay_id),
+        )
+    cache.clear()
+    log_security_event("STAY_APPROVAL_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Stay {stay_id} -> {approval_status}/{pub_status}", target_resource_id=stay_id)
+    return {"status": "SUCCESS", "stay_id": stay_id, "approval_status": approval_status, "publication_status": pub_status}
+
+
+@router.post("/buses/{schedule_id}/approval", dependencies=[Depends(require_admin_key)])
+async def approve_or_reject_operator_bus_schedule(
+    schedule_id: str,
+    payload: Dict[str, Any],
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    decision = str(payload.get("decision") or payload.get("status") or "").strip().upper()
+    if decision not in ("APPROVED", "REJECTED"):
+        raise HTTPException(status_code=422, detail="decision must be APPROVED or REJECTED")
+    is_active = 1 if decision == "APPROVED" else 0
+    verification_status = "ADMIN_APPROVED" if decision == "APPROVED" else "REJECTED"
+    now = time.time()
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    with connect() as c:
+        row = c.execute("SELECT id FROM private_bus_schedules WHERE id=?", (schedule_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Transport schedule not found")
+        c.execute(
+            "UPDATE private_bus_schedules SET approval_status=?, verification_status=?, is_active=?, updated_at=? WHERE id=?",
+            (decision, verification_status, is_active, now, schedule_id),
+        )
+    cache.clear()
+    log_security_event("BUS_SCHEDULE_APPROVAL_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Schedule {schedule_id} -> {decision}", target_resource_id=schedule_id)
+    return {"status": "SUCCESS", "schedule_id": schedule_id, "approval_status": decision, "is_active": bool(is_active)}
+
+
+@router.get("/monitoring/summary", dependencies=[Depends(require_admin_key)])
+async def admin_monitoring_summary():
+    start_t = time.time()
+    db_ready = is_database_ready()
+    latency_ms = round((time.time() - start_t) * 1000, 2)
+    db_status = get_database_status()
+    now = time.time()
+    with connect() as c:
+        total_bookings = c.execute("SELECT COUNT(*) FROM bookings").fetchone()[0]
+        pending_payments = c.execute(
+            "SELECT COUNT(*) FROM direct_upi_transactions WHERE UPPER(verification_status) IN ('PENDING_VERIFICATION', 'MANUAL_REVIEW', 'INITIATED')"
+        ).fetchone()[0]
+        failed_payments = c.execute(
+            "SELECT COUNT(*) FROM direct_upi_transactions WHERE UPPER(verification_status) IN ('FAILED', 'CANCELLED', 'EXPIRED')"
+        ).fetchone()[0]
+        unverified_bookings = c.execute(
+            "SELECT COUNT(*) FROM bookings WHERE UPPER(status) IN ('AWAITING_UPI_VERIFICATION', 'PAYMENT_PENDING', 'PAYMENT_FAILED')"
+        ).fetchone()[0]
+        active_alerts = c.execute(
+            "SELECT COUNT(*) FROM system_alerts WHERE UPPER(status) != 'RESOLVED'"
+        ).fetchone()[0]
+    return {
+        "status": "SUCCESS",
+        "service_status": "OPERATIONAL" if db_ready else "DEGRADED",
+        "api_health": "HEALTHY",
+        "database_status": db_status,
+        "database_latency_ms": latency_ms,
+        "application_version": "2.6.0",
+        "metrics": {
+            "total_bookings": int(total_bookings),
+            "pending_payments": int(pending_payments),
+            "failed_payments": int(failed_payments),
+            "unverified_bookings": int(unverified_bookings),
+            "active_system_alerts": int(active_alerts),
+        },
+        "firestore_mirror": firestore_sync.get_status(),
+        "last_successful_health_check": now,
+        "timestamp": now,
+    }
+
+
+@router.get("/intelligence/analytics", dependencies=[Depends(require_admin_key)])
+async def admin_business_intelligence(
+    start_date: Optional[float] = Query(None),
+    end_date: Optional[float] = Query(None),
+):
+    now = time.time()
+    s_date = start_date if start_date is not None else (now - 30 * 86400)
+    e_date = end_date if end_date is not None else now
+    with connect() as c:
+        rev_rows = c.execute(
+            "SELECT amount_paid_inr, status, created_at, category, item_title FROM bookings WHERE created_at BETWEEN ? AND ?",
+            (s_date, e_date),
+        ).fetchall()
+        total_verified_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"))
+        day_start = now - 86400
+        week_start = now - 7 * 86400
+        month_start = now - 30 * 86400
+        today_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if r["created_at"] >= day_start and str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"))
+        week_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if r["created_at"] >= week_start and str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"))
+        month_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if r["created_at"] >= month_start and str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"))
+        pending_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if str(r["status"]).upper() in ("PAYMENT_PENDING", "AWAITING_UPI_VERIFICATION", "REFUND_PENDING"))
+
+        total_bks = len(rev_rows)
+        confirmed_bks = sum(1 for r in rev_rows if str(r["status"]).upper() in ("CONFIRMED", "PAID", "ACCEPTED", "COMPLETED"))
+        pending_bks = sum(1 for r in rev_rows if str(r["status"]).upper() in ("PAYMENT_PENDING", "AWAITING_UPI_VERIFICATION", "REFUND_PENDING"))
+        cancelled_bks = sum(1 for r in rev_rows if str(r["status"]).upper() == "CANCELLED")
+        conversion_rate = round((confirmed_bks / total_bks * 100), 2) if total_bks > 0 else 0.0
+
+        cust_rows = c.execute("SELECT id, created_at FROM users WHERE role='CUSTOMER' AND created_at BETWEEN ? AND ?", (s_date, e_date)).fetchall()
+        total_customers = len(cust_rows)
+        new_registrations = sum(1 for r in cust_rows if r["created_at"] >= week_start)
+
+        op_rows = c.execute("SELECT id, business_name, status FROM operators").fetchall()
+        operators_summary = []
+        for op in op_rows:
+            op_id = op["id"]
+            op_bks = c.execute("SELECT status, amount_paid_inr FROM bookings WHERE operator_id=?", (op_id,)).fetchall()
+            operators_summary.append({
+                "operator_id": op_id,
+                "business_name": op["business_name"],
+                "status": op["status"],
+                "total_bookings": len(op_bks),
+                "confirmed_bookings": sum(1 for b in op_bks if str(b["status"]).upper() in ("CONFIRMED", "PAID", "ACCEPTED", "COMPLETED")),
+            })
+
+        package_rev: Dict[str, int] = {}
+        package_counts: Dict[str, int] = {}
+        for r in rev_rows:
+            title = r["item_title"] or "General Service"
+            amt = int(r["amount_paid_inr"] or 0)
+            if str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"):
+                package_rev[title] = package_rev.get(title, 0) + amt
+            package_counts[title] = package_counts.get(title, 0) + 1
+        top_packages = sorted(
+            [{"package_title": k, "bookings_count": v, "revenue_inr": package_rev.get(k, 0)} for k, v in package_counts.items()],
+            key=lambda x: x["revenue_inr"],
+            reverse=True,
+        )[:10]
+
+    return {
+        "status": "SUCCESS",
+        "date_range": {"start_date": s_date, "end_date": e_date},
+        "revenue_analytics": {
+            "total_verified_revenue_inr": total_verified_rev,
+            "today_verified_revenue_inr": today_rev,
+            "this_week_verified_revenue_inr": week_rev,
+            "this_month_verified_revenue_inr": month_rev,
+            "pending_unverified_revenue_inr": pending_rev,
+        },
+        "booking_analytics": {
+            "total_bookings": total_bks,
+            "confirmed_bookings": confirmed_bks,
+            "pending_bookings": pending_bks,
+            "cancelled_bookings": cancelled_bks,
+            "booking_conversion_rate_percent": conversion_rate,
+        },
+        "customer_analytics": {
+            "total_registered_customers": total_customers,
+            "new_registrations_last_7_days": new_registrations,
+        },
+        "operator_analytics": operators_summary,
+        "package_destination_analytics": top_packages,
+    }
+
+
+@router.get("/alerts", dependencies=[Depends(require_admin_key)])
+async def list_system_alerts(status: Optional[str] = None):
+    with connect() as c:
+        if status and status.strip().upper() != "ALL":
+            rows = c.execute("SELECT * FROM system_alerts WHERE UPPER(status)=? ORDER BY created_at DESC LIMIT 100", (status.strip().upper(),)).fetchall()
+        else:
+            rows = c.execute("SELECT * FROM system_alerts ORDER BY created_at DESC LIMIT 100").fetchall()
+    return {"status": "SUCCESS", "alerts": [dict(r) for r in rows]}
+
+
+@router.post("/alerts/{alert_id}/resolve", dependencies=[Depends(require_admin_key)])
+async def resolve_system_alert(
+    alert_id: str,
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    now = time.time()
+    admin_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    with connect() as c:
+        row = c.execute("SELECT * FROM system_alerts WHERE id=?", (alert_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="System alert not found")
+        c.execute("UPDATE system_alerts SET status='RESOLVED', resolved_at=?, resolved_by=? WHERE id=?", (now, admin_id, alert_id))
+        updated = dict(c.execute("SELECT * FROM system_alerts WHERE id=?", (alert_id,)).fetchone())
+    log_security_event("SYSTEM_ALERT_RESOLVED", admin_id, "ADMIN", "SUCCESS", f"Resolved alert {alert_id}", target_resource_id=alert_id)
+    return {"status": "SUCCESS", "alert": updated}
+
+
+def _sanitize_csv_field(val: Any) -> str:
+    s = str(val if val is not None else "")
+    if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+        s = "'" + s
+    return s
+
+
+@router.get("/reports/csv/export", dependencies=[Depends(require_admin_key)])
+async def export_csv_report(
+    report_type: str = Query("bookings", regex="^(bookings|payments|revenue|customers|operators|packages)$"),
+    start_date: Optional[float] = Query(None),
+    end_date: Optional[float] = Query(None),
+):
+    now = time.time()
+    s_date = start_date if start_date is not None else (now - 30 * 86400)
+    e_date = end_date if end_date is not None else now
+    output = io.StringIO()
+    writer = csv.writer(output)
+    with connect() as c:
+        if report_type == "bookings":
+            writer.writerow(["Booking ID", "User ID", "Item Title", "Category", "Amount (INR)", "Status", "Date", "Reference Number", "Guest Name", "Payment Mode", "Created At"])
+            rows = c.execute("SELECT * FROM bookings WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC", (s_date, e_date)).fetchall()
+            for r in rows:
+                d = dict(r)
+                writer.writerow([
+                    _sanitize_csv_field(d.get("id")),
+                    _sanitize_csv_field(d.get("user_id")),
+                    _sanitize_csv_field(d.get("item_title")),
+                    _sanitize_csv_field(d.get("category")),
+                    _sanitize_csv_field(d.get("amount_paid_inr")),
+                    _sanitize_csv_field(d.get("status")),
+                    _sanitize_csv_field(d.get("date")),
+                    _sanitize_csv_field(d.get("reference_number")),
+                    _sanitize_csv_field(d.get("guest_name")),
+                    _sanitize_csv_field(d.get("payment_mode")),
+                    _sanitize_csv_field(d.get("created_at")),
+                ])
+        elif report_type == "payments":
+            writer.writerow(["Payment ID", "Booking ID", "User ID", "Customer Name", "UPI ID", "Amount (INR)", "Status", "Verification Status", "UPI Txn ID", "UTR", "Created At"])
+            rows = c.execute("SELECT * FROM direct_upi_transactions WHERE created_at BETWEEN ? AND ? ORDER BY created_at DESC", (s_date, e_date)).fetchall()
+            for r in rows:
+                d = dict(r)
+                writer.writerow([
+                    _sanitize_csv_field(d.get("id")),
+                    _sanitize_csv_field(d.get("booking_id")),
+                    _sanitize_csv_field(d.get("user_id")),
+                    _sanitize_csv_field(d.get("customer_name")),
+                    _sanitize_csv_field(d.get("upi_id")),
+                    _sanitize_csv_field(d.get("amount_inr")),
+                    _sanitize_csv_field(d.get("status")),
+                    _sanitize_csv_field(d.get("verification_status")),
+                    _sanitize_csv_field(d.get("upi_txn_id")),
+                    _sanitize_csv_field(d.get("reference_number")),
+                    _sanitize_csv_field(d.get("created_at")),
+                ])
+        else:
+            writer.writerow(["ID", "Name / Title", "Status", "Created At"])
+            rows = c.execute("SELECT id, business_name as title, status, created_at FROM operators ORDER BY created_at DESC").fetchall()
+            for r in rows:
+                d = dict(r)
+                writer.writerow([
+                    _sanitize_csv_field(d.get("id")),
+                    _sanitize_csv_field(d.get("title")),
+                    _sanitize_csv_field(d.get("status")),
+                    _sanitize_csv_field(d.get("created_at")),
+                ])
+    csv_data = output.getvalue()
+    filename = f"roamingiq_{report_type}_report_{int(now)}.csv"
+    return Response(
+        content=csv_data,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
+
+
+

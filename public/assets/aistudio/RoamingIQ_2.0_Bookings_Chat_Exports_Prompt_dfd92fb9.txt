@@ -1,0 +1,211 @@
+ROAMINGIQ 2.0 — BOOKING MANAGEMENT, CUSTOMER SUPPORT CHAT & COMPLETE DATA EXPORT
+STRICT IMPLEMENTATION PROMPT FOR GOOGLE AI STUDIO / GEMINI
+
+IMPORTANT CONTEXT
+The existing RoamingIQ 2.0 project is a Kotlin + Jetpack Compose Android application. The application ID is com.roamingiq.app.v2. Firebase Authentication, Firestore, and Firebase Storage have been reported as configured, but every integration must be verified against the actual project. Preserve the existing project and architecture. Do not create a new application or replace real workflows with mock data.
+
+The current application has critical gaps:
+- I cannot reliably manage bookings; booking records are not fully editable.
+- When a customer requests a package or asks for help, there is no complete customer-to-admin chat workflow.
+- I need to see customer chats and reply directly from the Admin Portal.
+- I need to export records from all important admin sections.
+- Previous reports claimed features were implemented, but actual end-to-end behaviour has not been demonstrated.
+
+Do not respond with a plan or another long implementation report only. Inspect the actual source, implement the missing functionality, build the app, run available tests, and clearly identify what was and was not verified.
+
+==================================================
+1. BOOKING MANAGEMENT — ADMIN PORTAL
+==================================================
+
+Create a functional Booking Management section in Admin Central CMS.
+
+Admin must be able to:
+- View and search all booking records.
+- Filter by booking type (bus, accommodation, travel package/activity), booking status, payment status, date range, customer, operator, destination, and booking reference.
+- Open a booking detail screen with all stored fields and an audit/history timeline.
+- Edit permitted booking details with validation.
+- Change status through explicit, valid transitions such as REQUESTED, PENDING_CONFIRMATION, CONFIRMED, REJECTED, CANCELLED, COMPLETED, and REFUND_PENDING/REFUNDED where applicable.
+- Add internal admin notes that customers and operators cannot see.
+- Add a cancellation reason and record who performed the action and when.
+- View customer information, selected listing/package, travel dates, passenger/guest details, quantities, price breakdown, platform commission, operator payable, and payment/refund references when available.
+- Generate and download/share an invoice or booking confirmation only when the record and payment/confirmation state justify it.
+- Open the linked customer-support conversation.
+- Export filtered results and full records, subject to permissions.
+
+Do not allow arbitrary edits to critical financial values or silently rewrite payment history. If price, commission, refund, or settlement changes are permitted, record the previous value, new value, actor, timestamp, and reason. Prefer adjustment/ledger entries rather than overwriting financial history.
+
+Customer cancellation and admin cancellation must update the appropriate booking status. Inventory/seat/room availability must be restored only when valid for that booking and must not be restored twice. Use transactions or equivalent concurrency protection and idempotency where supported.
+
+A booking request is not a confirmed booking. A payment initiated is not a successful payment. Never invent payment success, refunds, live inventory, or supplier confirmation. Clearly distinguish DEMO, CURATED, ASSISTED_ONLY, SANDBOX, and LIVE records.
+
+==================================================
+2. CUSTOMER PACKAGE REQUEST → SUPPORT CONVERSATION
+==================================================
+
+When a customer requests a customised package, itinerary, group trip, or help, create a real support/request record and a conversation thread.
+
+Customer flow:
+1. Customer opens a package or trip-planning page.
+2. Customer taps a clear action such as “Request a Custom Package” or “Chat with RoamingIQ Help Center”.
+3. Show a form to capture the necessary details, such as destination, dates or flexible dates, number of travellers, budget, trip duration, preferred experiences, and the customer's message. Allow partial details where appropriate.
+4. On submission, save the request to the configured persistent data source and create/link a conversation thread.
+5. Show the request reference and conversation status to the customer.
+6. The customer can reopen the thread, send follow-up messages, and see the replies and status updates.
+7. The customer can see whether the request is OPEN, WAITING_FOR_ADMIN, WAITING_FOR_CUSTOMER, IN_PROGRESS, RESOLVED, or CLOSED.
+
+Avoid asking customers to repeat details already present in their request or profile.
+
+==================================================
+3. ADMIN CENTRAL SUPPORT INBOX — TWO-WAY CHAT
+==================================================
+
+Build a working Support Inbox in Admin Central CMS. This must not be a decorative inbox populated with hard-coded examples.
+
+Admin capabilities:
+- See all support conversations the signed-in admin is authorised to access.
+- Search/filter by customer, request reference, booking reference, category, assigned admin, unread status, and conversation status.
+- Open a thread and see the complete chronological message history.
+- Reply to the customer from inside the admin panel.
+- See new customer messages and admin replies through a reliable refresh/subscription mechanism supported by the actual backend.
+- See unread counts, last-message preview, timestamps, customer details, request details, and linked booking/package.
+- Mark conversations read, assign or reassign an agent if roles support it, add private internal notes, and change conversation status.
+- Resolve or reopen a conversation while retaining its history.
+- Open the related customer profile and booking/request record.
+- Export conversations and message history according to permissions.
+- Display clear loading, empty, error, retry, and offline states.
+
+Customer messages and admin replies must be persisted. Do not use local-only in-memory lists as if they were a real chat service. If Firebase Firestore is the configured source, use a consistent data model and verify the Firestore rules. Use server timestamps where available, stable message IDs, sender identity/role, thread ID, message body, created timestamp, read status, and message type. Avoid duplicate messages on retries.
+
+Do not expose private internal notes to customers. Do not permit customers to impersonate admins, read other customers' conversations, or change ownership/roles. Enforce access in Firestore/backend security rules, not only by hiding UI controls. Admin privileges must come from trusted authentication/claims or another secure server-enforced mechanism, not a client-editable role field.
+
+If real-time listeners are unavailable in the current environment, implement a safe refresh strategy and explicitly state the limitation. Do not claim real-time operation unless it has been tested.
+
+==================================================
+4. CUSTOMER SUPPORT NOTIFICATIONS
+==================================================
+
+Within the app, show a visible support/chat entry point and unread-message indicator. Notify the customer in-app when an admin replies, and notify admins of new customer messages using the supported infrastructure. Do not claim push notifications work unless the required Firebase Cloud Messaging configuration and actual device test have passed. If push setup is incomplete, implement in-app unread indicators and document the remaining setup.
+
+==================================================
+5. EXPORT DATA FROM EVERY ADMIN SECTION
+==================================================
+
+Add a consistent Export action to every applicable Admin Central CMS section, including:
+- Customers and profiles
+- Operators and onboarding/verification
+- Properties, hotels, hostels, resorts, villas, rooms/units, amenities, and policies
+- Buses, routes, boarding/drop points, schedules, seat inventory, and operator details
+- Destinations and attractions
+- Travel packages, itineraries, inclusions, exclusions, and categories
+- Bookings and booking status history
+- Support requests, conversations, and message history
+- Payments, refunds, commissions, operator payable ledger, and settlements
+- Invoices and booking references
+- Audit logs and platform settings where appropriate
+
+Requirements:
+- Support CSV export for all relevant tabular data.
+- Support XLSX export where practical and compatible with the current project.
+- Provide PDF reports for suitable summaries, booking reports, invoices, or operational reports where implemented.
+- Allow exporting the current filtered/search result set and, where authorised, all records in the section.
+- Include column headers, consistent date/time format, currency in INR where applicable, record IDs/references, and status fields.
+- Properly escape CSV fields containing commas, quotes, or line breaks.
+- Handle large result sets with pagination/batching rather than silently truncating records.
+- Provide an understandable filename, for example roamingiq_bookings_YYYY-MM-DD.csv.
+- On Android, use a reliable file-save/share mechanism, such as the Storage Access Framework or an appropriate Android share flow. Do not merely write to an inaccessible internal folder and claim the user can download it.
+- Show success or a clear error and the actual destination/share sheet.
+- Protect sensitive data: export only fields the current role is authorised to see. Do not include passwords, tokens, secrets, or unnecessary personal information. Record sensitive admin exports in the audit trail where appropriate.
+
+Provide an Export button for each relevant section, not just one export button on the dashboard. If a format is unsupported for a particular dataset, explain it and provide CSV as the fallback.
+
+==================================================
+6. PERSISTENCE, AUDIT AND DATA CONSISTENCY
+==================================================
+
+Use the existing repository/data-layer pattern and the configured persistent source. Avoid separate hard-coded arrays or duplicate repositories that disagree.
+
+For each booking edit, support message, status transition, export, and sensitive admin action:
+- Persist the change.
+- Record actor ID/role and timestamp where appropriate.
+- Handle loading, validation, permission-denied, network, and server errors.
+- Avoid optimistic success messages unless failure can be rolled back and displayed correctly.
+- Preserve existing records and migrations; do not wipe the user's data.
+- Make retries safe and prevent duplicate bookings, messages, refunds, and inventory restoration.
+
+==================================================
+7. TESTING — REQUIRED, NOT JUST CODE GENERATION
+==================================================
+
+Add or update automated tests for:
+1. Admin can load, filter, open, and edit a permitted booking.
+2. Invalid booking status transitions are rejected.
+3. Customer cannot edit another customer's booking.
+4. Operator cannot access another operator's records.
+5. Admin-only actions are enforced by security rules/backend.
+6. Customer package request creates a persistent request and conversation.
+7. Customer message appears in the admin inbox.
+8. Admin reply persists and appears to the correct customer.
+9. Internal notes are never visible to customers.
+10. Unread/read and conversation status behave correctly.
+11. CSV escaping works for commas, quotes, and line breaks.
+12. Export respects filters and access permissions.
+13. Export failures are surfaced clearly.
+14. Duplicate retries do not create duplicate messages or financial/inventory actions.
+15. Existing app functionality and navigation continue to work.
+
+Run the relevant build and tests. Report exact commands and results. Distinguish unit tests, integration tests, Firebase emulator tests, cloud tests, and physical-device tests. A compile success is not proof of a working workflow.
+
+==================================================
+8. REQUIRED END-TO-END DEMONSTRATION
+==================================================
+
+Verify this scenario using the actual configured data source:
+A. Customer submits a custom Goa package request.
+B. A support thread and request reference are created.
+C. Admin opens Support Inbox, sees the customer and request, and replies.
+D. Customer sees the reply in the correct conversation.
+E. Admin updates the request status and adds a private note.
+F. Customer cannot see the private note.
+G. Admin opens the linked booking (if one exists), edits a permitted field, and the change persists after reopening the record.
+H. Admin exports the relevant bookings and support conversations to a real accessible file.
+I. Reopen the app and confirm persistence.
+
+If Firebase or another external service is not configured or cannot be reached, identify the exact blocker and do not claim the scenario passed.
+
+==================================================
+9. IMPLEMENTATION RULES
+==================================================
+
+- Work in the existing RoamingIQ 2.0 project.
+- Do not remove existing functionality or rebuild the application from scratch.
+- Do not implement fake chats, fake bookings, fake exports, or mock success states.
+- Do not claim tests passed unless they were executed.
+- Do not claim Firebase Storage/Firestore or real-time chat works merely because code references those APIs.
+- Keep train and flight booking out of scope for this release; current transport focus is buses and accommodations.
+- Keep payment processing in sandbox/test until secure server-side payment creation, signature verification, webhook verification, and reconciliation are configured.
+- Do not expose secrets in source code, logs, exports, or reports.
+- If an important feature cannot be completed, implement the feasible portion and state exactly what remains.
+
+==================================================
+10. FINAL RESPONSE FORMAT
+==================================================
+
+After implementation, provide a concise verification table with these columns:
+Feature | Implemented | Test performed | Actual result | Remaining blocker
+
+Include separate entries for:
+- Booking editing/status workflow
+- Customer custom-package request
+- Customer-to-admin chat
+- Admin-to-customer reply
+- Conversation persistence and access control
+- Export CSV
+- Export XLSX (if implemented)
+- Export PDF (if implemented)
+- Security rules
+- Build and automated tests
+- Physical-device testing
+
+Also provide the actual downloadable APK/project artifact through the platform's real file/export mechanism if available. Do not provide an internal path as if it were a download link. If you cannot create a downloadable artifact, say so clearly.
+
+Start by inspecting the current source and data model, then implement and verify the workflows. Do not stop after producing this prompt's checklist or a report.

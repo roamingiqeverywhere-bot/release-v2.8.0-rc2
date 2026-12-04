@@ -1,0 +1,37 @@
+app: roamingiq
+services:
+  - name: backend
+    type: web
+    git:
+      repository_type: GITHUB
+      branch: main
+    docker:
+      dockerfile: backend/Dockerfile
+    ports:
+      - port: 8080
+        path: /
+    routes:
+      - path: /
+    regions:
+      - sin
+    instance_type: nano
+    health_checks:
+      - http:
+          port: 8080
+          path: /ready
+        initial_delay: 20
+        interval: 30
+        timeout: 10
+        healthy_threshold: 1
+        unhealthy_threshold: 3
+    env:
+      - key: PORT
+        value: "8080"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: ENVIRONMENT
+        value: "production"
+      - key: DIRECT_UPI_VPA
+        value: "wanve.akash.63-2@okhdfcbank"
+      - key: DIRECT_UPI_PAYEE_NAME
+        value: "Akash Wanve (RoamingIQ)"

@@ -1,0 +1,66 @@
+name: RoamingIQ Production Release APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-signed-release:
+    name: Build & Verify Signed Production Release APK (2.5.0)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Validate Required Release Signing Secrets (Fail Closed)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "ERROR: Missing required GitHub Actions secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD)."
+            exit 1
+          fi
+          KEYSTORE_FILE="${RUNNER_TEMP:-/tmp}/roamingiq-production-v2.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          echo "RELEASE_STORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=${RELEASE_KEY_ALIAS:-roamingiq_prod_v2}" >> "$GITHUB_ENV"
+
+      - name: Run Unit Tests & Assemble Release APK
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          EXPECTED_RELEASE_CERT_SHA256: ${{ secrets.EXPECTED_RELEASE_CERT_SHA256 || '7896963cc2095b4cbd5dfc4e10d9a6289927e6afee0913f662ddbd301d9a882e' }}
+          ROAMINGIQ_API_BASE_URL: ${{ vars.ROAMINGIQ_API_BASE_URL }}
+          GOOGLE_MAPS_API_KEY_RELEASE: ${{ secrets.GOOGLE_MAPS_API_KEY_RELEASE }}
+        run: |
+          gradle :app:testDebugUnitTest :app:assembleRelease --console=plain
+
+      - name: Verify Signed Release APK & Certificate
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          EXPECTED_RELEASE_CERT_SHA256: ${{ secrets.EXPECTED_RELEASE_CERT_SHA256 || '7896963cc2095b4cbd5dfc4e10d9a6289927e6afee0913f662ddbd301d9a882e' }}
+        run: |
+          python3 verify_production_signing.py app/build/outputs/apk/release/app-release.apk
+          shred -u "$RELEASE_STORE_FILE" || rm -f "$RELEASE_STORE_FILE"
+
+      - name: Upload Signed Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoamingIQ-2.7.1-release-signed
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 14
+          if-no-files-found: error

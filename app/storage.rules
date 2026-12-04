@@ -1,0 +1,92 @@
+rules_version = '2';
+
+// RoamingIQ 2.5.0 Hardened Firebase Storage Security Rules (Phase 2 STR-02)
+// - Removes the unauthenticated <10MB write hole on /branding_assets/** and /cms/branding/**.
+// - Enforces default-deny on all private operational paths (/private/**, /invoices/**, /kyc/**,
+//   /support_attachments/**, /operational_docs/**), which are accessed exclusively via the
+//   FastAPI backend using Firebase Admin SDK and time-limited V4 signed URLs after FastAPI JWT + RBAC.
+// - Preserves public read-only access for existing published branding/property assets.
+// - Final catch-all explicitly denies all unmatched paths.
+// NOTE: Local workspace rules file only — do NOT deploy to production without owner authorization.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('role', '') in ['ADMIN', 'SUPERADMIN']
+      );
+    }
+
+    function isValidPublicImage() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size < 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    // =========================================================================
+    // 1. PRIVATE OPERATIONAL STORAGE (Backend Admin SDK + V4 Signed URLs ONLY)
+    //    Client SDK direct reads and writes are unconditionally DENIED.
+    // =========================================================================
+    match /private/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    match /invoices/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    match /kyc/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    match /support_attachments/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    match /operational_docs/{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // 2. PUBLIC READ-ONLY BRANDING & LEGACY PROPERTY MEDIA
+    //    Unauthenticated writes are strictly prohibited.
+    // =========================================================================
+    match /branding_assets/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidPublicImage();
+    }
+
+    match /cms/branding/{category}/{allPaths=**} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidPublicImage();
+    }
+
+    match /properties/{propertyId}/images/{imageId} {
+      allow read: if true;
+      allow write: if isAdmin() && isValidPublicImage();
+    }
+
+    // Legacy operator-scoped folder (preserved for existing Firebase-admin/operator objects;
+    // unauthenticated access denied; strict ownership or admin required).
+    match /operators/{operatorId}/{allPaths=**} {
+      allow read: if isAuthenticated() && (request.auth.uid == operatorId || isAdmin());
+      allow write: if isAuthenticated()
+        && (request.auth.uid == operatorId || isAdmin())
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size < 15 * 1024 * 1024;
+    }
+
+    // =========================================================================
+    // 3. DEFAULT DENY CATCH-ALL
+    // =========================================================================
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

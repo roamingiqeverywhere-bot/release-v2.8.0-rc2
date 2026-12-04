@@ -1,0 +1,387 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isNonSimulatedDoc() {
+      return !('isSimulated' in request.resource.data && request.resource.data.isSimulated == true) &&
+             (!('environment' in request.resource.data) || request.resource.data.environment == 'production');
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        request.auth.token.admin == true ||
+        request.auth.uid == 'admin_user' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'ADMIN')
+      );
+    }
+
+    function isOperator() {
+      return isAuthenticated() && (
+        request.auth.token.operator == true ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'OPERATOR') ||
+        exists(/databases/$(database)/documents/operators/$(request.auth.uid))
+      );
+    }
+
+    // Users collection:
+    // Customers can read profiles (public travel community), create initial profile with role CUSTOMER,
+    // and update their own name/bio/avatar.
+    // Customers CANNOT modify their role, isAdmin flag, or operatorId.
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) &&
+                       request.resource.data.userId == userId &&
+                       (!('role' in request.resource.data) || request.resource.data.role == 'CUSTOMER') &&
+                       (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false);
+      allow update: if isAdmin() || (
+        isOwner(userId) &&
+        (!('role' in request.resource.data) || request.resource.data.role == resource.data.role) &&
+        (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == resource.data.isAdmin) &&
+        (!('operatorId' in request.resource.data) || request.resource.data.operatorId == resource.data.operatorId)
+      );
+      allow delete: if isAdmin();
+
+      match /bookmarks/{docId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+      match /meta/{docId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+      match /notifications/{notifId} {
+        allow read, update: if isOwner(userId) || isAdmin();
+        allow create, delete: if isAdmin();
+      }
+    }
+
+    // Packages: public catalog read, admin-only write
+    match /packages/{packageId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /departures/{depId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    // Activities: public catalog read, admin-only write
+    match /activities/{activityId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Destinations & Galleries: public read, admin-only write
+    match /destinations/{destId} {
+      allow read: if true;
+      allow write: if isAdmin();
+      match /gallery/{imageId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
+    }
+
+    // Properties: public read if published, operator/admin write
+    match /properties/{propertyId} {
+      allow read: if resource.data.publicationStatus == 'PUBLISHED' ||
+                     isAdmin() ||
+                     (isAuthenticated() && resource.data.assignedOperatorId == request.auth.uid);
+      allow create: if isAdmin() || (
+        isOperator() &&
+        request.resource.data.assignedOperatorId == request.auth.uid &&
+        request.resource.data.publicationStatus != 'PUBLISHED'
+      );
+      allow update: if isAdmin() || (
+        isOperator() &&
+        resource.data.assignedOperatorId == request.auth.uid &&
+        (request.resource.data.publicationStatus != 'PUBLISHED' || isAdmin())
+      );
+      allow delete: if isAdmin();
+
+      match /images/{imageId} {
+        allow read: if true;
+        allow write: if isAdmin() || (
+          isOperator() &&
+          get(/databases/$(database)/documents/properties/$(propertyId)).data.assignedOperatorId == request.auth.uid
+        );
+      }
+      match /roomTypes/{roomTypeId} {
+        allow read: if true;
+        allow write: if isAdmin() || (
+          isOperator() &&
+          get(/databases/$(database)/documents/properties/$(propertyId)).data.assignedOperatorId == request.auth.uid
+        );
+      }
+    }
+
+    // Bus Schedules: public read, operator/admin write
+    match /bus_schedules/{scheduleId} {
+      allow read: if true;
+      allow write: if isAdmin() || (
+        isOperator() &&
+        request.resource.data.operatorId == request.auth.uid
+      );
+    }
+
+    // Bookings collection:
+    // Read: owner, assigned operator, or admin
+    // Create: customer can create their own booking, but initial status CANNOT be PAID or CONFIRMED
+    // Update: customer can ONLY cancel. Admin or operator can update lifecycle, but only Admin can mark PAID
+    match /bookings/{bookingId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.operatorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+                       isNonSimulatedDoc() &&
+                       !bookingId.matches('^DEMO-.*') &&
+                       request.resource.data.userId == request.auth.uid &&
+                       request.resource.data.status in ['REQUESTED', 'PENDING_PAYMENT', 'AWAITING_UPI_VERIFICATION'] &&
+                       request.resource.data.status != 'PAID' &&
+                       request.resource.data.status != 'CONFIRMED';
+      allow update: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'CANCELLED' &&
+        request.resource.data.amountPaidInr == resource.data.amountPaidInr &&
+        request.resource.data.paymentMode == resource.data.paymentMode
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Booking Events audit trail
+    match /bookingEvents/{eventId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated();
+      allow update, delete: if false;
+    }
+
+    // Direct UPI Transactions:
+    // Customer can create a pending transaction record with status AWAITING_UPI_VERIFICATION.
+    // Customer CANNOT mark it PAID or verified.
+    match /upi_transactions/{txnId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+                       isNonSimulatedDoc() &&
+                       !txnId.matches('^DEMO-.*') &&
+                       request.resource.data.userId == request.auth.uid &&
+                       request.resource.data.status == 'AWAITING_UPI_VERIFICATION';
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Community Posts
+    match /community_posts/{postId} {
+      allow read: if true;
+      allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
+      allow update: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.authorId == request.auth.uid ||
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'commentsCount'])
+        )
+      );
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.authorId == request.auth.uid);
+
+      match /likes/{userId} {
+        allow read: if true;
+        allow write: if isOwner(userId);
+      }
+      match /comments/{commentId} {
+        allow read: if true;
+        allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
+        allow update, delete: if isAdmin() || (isAuthenticated() && resource.data.authorId == request.auth.uid);
+      }
+    }
+
+    // Direct Chat Conversations and Messages
+    match /conversations/{conversationId} {
+      allow read: if isAuthenticated() && (
+        request.auth.uid in resource.data.participantIds || isAdmin()
+      );
+      allow create: if isAuthenticated() && (
+        request.auth.uid in request.resource.data.participantIds
+      );
+      allow update: if isAuthenticated() && (
+        request.auth.uid in resource.data.participantIds
+      );
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() && (
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds || isAdmin()
+        );
+        allow create: if isAuthenticated() &&
+                         request.resource.data.senderId == request.auth.uid &&
+                         request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // Group Trip Community
+    match /group_trips/{tripId} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() && request.resource.data.senderId == request.auth.uid;
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // Support Tickets & Inquiries
+    match /support_tickets/{ticketId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin() || (
+        isAuthenticated() && resource.data.userId == request.auth.uid &&
+        request.resource.data.status == resource.data.status
+      );
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() && (
+          get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.userId == request.auth.uid || isAdmin()
+        );
+        allow create: if isAuthenticated() && (
+          request.resource.data.senderId == request.auth.uid &&
+          (get(/databases/$(database)/documents/support_tickets/$(ticketId)).data.userId == request.auth.uid || isAdmin())
+        );
+      }
+    }
+
+    // Custom Trip Requests
+    match /custom_requests/{requestId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid && request.resource.data.status == 'CANCELLED');
+      allow delete: if isAdmin();
+    }
+
+    // User Memberships
+    match /memberships/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow write: if isAdmin();
+    }
+
+    // Operators directory
+    match /operators/{operatorId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(operatorId);
+      allow update: if isAdmin() || (isOwner(operatorId) && request.resource.data.status == resource.data.status);
+      allow delete: if isAdmin();
+    }
+
+    // Settlements collection
+    match /settlements/{settlementId} {
+      allow read: if isAdmin() || (isAuthenticated() && resource.data.operatorId == request.auth.uid);
+      allow write: if isAdmin();
+    }
+
+    // Settings & Branding
+    match /platformSettings/{settingId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /settings/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /adminAuditLogs/{logId} {
+      allow read, write: if isAdmin();
+    }
+
+    // =========================================================================
+    // ISOLATED PREVIEW SANDBOX COLLECTIONS (Zero writes to production tables)
+    // =========================================================================
+    match /preview_users/{userId} {
+      allow read: if isAuthenticated();
+      allow create, update: if isOwner(userId) || isAdmin();
+      allow delete: if isAdmin();
+
+      match /bookmarks/{docId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+      match /meta/{docId} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    match /preview_bookings/{bookingId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid ||
+        resource.data.operatorId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+                       !bookingId.matches('^DEMO-.*') &&
+                       request.resource.data.userId == request.auth.uid &&
+                       request.resource.data.status in ['REQUESTED', 'PENDING_PAYMENT', 'AWAITING_UPI_VERIFICATION'] &&
+                       request.resource.data.status != 'PAID' &&
+                       request.resource.data.status != 'CONFIRMED';
+      allow update: if isAdmin() || (
+        isAuthenticated() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'CANCELLED'
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /preview_upi_transactions/{txnId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid || isAdmin()
+      );
+      allow create: if isAuthenticated() &&
+                       !txnId.matches('^DEMO-.*') &&
+                       request.resource.data.userId == request.auth.uid &&
+                       request.resource.data.status == 'AWAITING_UPI_VERIFICATION';
+      allow update, delete: if isAdmin();
+    }
+
+    match /preview_community_posts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && request.resource.data.authorId == request.auth.uid;
+      allow update, delete: if isAdmin() || (isAuthenticated() && resource.data.authorId == request.auth.uid);
+    }
+
+    match /preview_conversations/{conversationId} {
+      allow read, create, update: if isAuthenticated() && (
+        request.auth.uid in resource.data.participantIds ||
+        request.auth.uid in request.resource.data.participantIds ||
+        isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /preview_support_tickets/{ticketId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    match /preview_custom_requests/{requestId} {
+      allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid && request.resource.data.status == 'CANCELLED');
+      allow delete: if isAdmin();
+    }
+
+    match /preview_settings/{document=**} {
+      allow read: if isAuthenticated();
+      allow write: if isAdmin();
+    }
+  }
+}

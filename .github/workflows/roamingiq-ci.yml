@@ -1,0 +1,166 @@
+name: RoamingIQ CI
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  android-build:
+    name: Android Build & APK Delivery
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Locate Android Project Root
+        id: locate-project
+        run: |
+          SETTINGS_FILE=$(find . -name "settings.gradle.kts" -o -name "settings.gradle" | head -n 1)
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Could not locate settings.gradle or settings.gradle.kts"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "Found Android Gradle project at: $PROJECT_DIR"
+          echo "project_dir=$PROJECT_DIR" >> $GITHUB_OUTPUT
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '9.3.1'
+          build-root-directory: ${{ steps.locate-project.outputs.project_dir }}
+
+      - name: Accept Android SDK Licenses & Provision CI Debug Keystore
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+          CI_DEBUG_KEYSTORE="${RUNNER_TEMP:-/tmp}/debug.keystore"
+          if [ ! -f "$CI_DEBUG_KEYSTORE" ]; then
+            keytool -genkeypair -v \
+              -keystore "$CI_DEBUG_KEYSTORE" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          echo "DEBUG_KEYSTORE_PATH=$CI_DEBUG_KEYSTORE" >> "$GITHUB_ENV"
+
+      - name: Run Unit Tests & Build Debug APK
+        env:
+          ROAMINGIQ_API_BASE_URL: ${{ vars.ROAMINGIQ_API_BASE_URL }}
+          ROAMINGIQ_PREVIEW_API_BASE_URL: ${{ vars.ROAMINGIQ_PREVIEW_API_BASE_URL }}
+        run: |
+          PROJECT_DIR="${{ steps.locate-project.outputs.project_dir }}"
+          echo "Navigating to project directory: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+
+          WRAPPER=$(find . -maxdepth 2 -name "gradlew" | head -n 1)
+          if [ -n "$WRAPPER" ] && [ -f "$WRAPPER" ]; then
+            chmod +x "$WRAPPER"
+            echo "Found Gradle wrapper at $WRAPPER, testing and building..."
+            ./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
+          else
+            echo "No gradlew script found in $PROJECT_DIR; testing and building with installed Gradle..."
+            gradle :app:testDebugUnitTest :app:assembleDebug --console=plain
+          fi
+
+      - name: Verify APK Integrity and Package ID
+        run: |
+          PROJECT_DIR="${{ steps.locate-project.outputs.project_dir }}"
+          APK_PATH=$(find "$PROJECT_DIR" -type f -name "*.apk" -path "*/debug/*" | head -n 1)
+
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: Generated APK not found in $PROJECT_DIR"
+            find "$PROJECT_DIR" -name "*.apk" || true
+            exit 1
+          fi
+
+          FILE_SIZE=$(stat -c%s "$APK_PATH" 2>/dev/null || stat -f%z "$APK_PATH")
+          echo "Verified APK path: $APK_PATH"
+          echo "Verified APK size: $FILE_SIZE bytes"
+
+          if [ "$FILE_SIZE" -le 10000000 ]; then
+            echo "ERROR: Generated APK is unexpectedly small or empty ($FILE_SIZE bytes)"
+            exit 1
+          fi
+
+          APK_PATH="$APK_PATH" python3 - <<'EOF'
+          import os, zipfile, sys
+          apk = os.environ["APK_PATH"]
+          with zipfile.ZipFile(apk) as z:
+              manifest = z.read("AndroidManifest.xml")
+              target_pkg = "com.roamingiq.app.next"
+              if target_pkg.encode("utf-16le") not in manifest and target_pkg.encode("utf-8") not in manifest:
+                  print(f"ERROR: Target package ID {target_pkg} not found in AndroidManifest.xml!")
+                  sys.exit(1)
+              print(f"SUCCESS: Verified package ID {target_pkg} in binary AndroidManifest.xml")
+          EOF
+
+          mkdir -p build-deliverable
+          cp "$APK_PATH" build-deliverable/RoamingIQ-NEXT-DEBUG.apk
+          echo "Prepared deliverable: build-deliverable/RoamingIQ-NEXT-DEBUG.apk ($(stat -c%s build-deliverable/RoamingIQ-NEXT-DEBUG.apk) bytes)"
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoamingIQ-NEXT-DEBUG
+          path: build-deliverable/RoamingIQ-NEXT-DEBUG.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  backend-tests:
+    name: Backend & Worker Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Verify Preflight Dependencies
+        run: python -c "import fastapi, pydantic, multipart, sqlalchemy; print('FastAPI/Pydantic/Multipart/SQLAlchemy installed')"
+
+      - name: Prepare Test Database Environment & Validate Migrations
+        env:
+          PYTHONPATH: .:backend
+        run: |
+          mkdir -p data
+          python3 backend/scripts/init_clean_production_db.py
+          python3 backend/database/migrations/migrate.py --validate
+          ls -la data/
+
+      - name: Run Backend Unit Tests
+        env:
+          PYTHONPATH: .:backend
+        run: python3 -m unittest discover -s backend/tests -v
+
+      - name: Run Cloudflare Worker Tests
+        run: node --experimental-strip-types --test cloudflare/worker.test.mjs

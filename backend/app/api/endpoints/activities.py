@@ -1,0 +1,287 @@
+import json
+import time
+import uuid
+from typing import List, Optional, Dict, Any
+try:
+    from fastapi import APIRouter, Depends, Header
+except ImportError:
+    class APIRouter:
+        def __init__(self, *args, **kwargs): pass
+        def post(self, *args, **kwargs): return lambda f: f
+        def get(self, *args, **kwargs): return lambda f: f
+        def put(self, *args, **kwargs): return lambda f: f
+        def delete(self, *args, **kwargs): return lambda f: f
+    def Header(default=None): return default
+    def Depends(dependency=None): return dependency
+
+try:
+    from pydantic import BaseModel
+except ImportError:
+    class BaseModel:
+        def __init__(self, **data):
+            for k, v in data.items():
+                setattr(self, k, v)
+        def dict(self):
+            return self.__dict__
+
+from ...core.db import connect
+from ...core.auth import get_current_user, HTTPException
+from ...core.cache import cache
+
+router = APIRouter(prefix="/activities", tags=["Activities & Experiences"])
+
+class ActivityCreateRequest(BaseModel):
+    title: str
+    category: str
+    location: str
+    destination: str
+    duration: str
+    price_inr: int
+    discounted_price_inr: Optional[int] = 0
+    rating: Optional[float] = 4.8
+    difficulty: Optional[str] = "Easy"
+    image_url: str
+    gallery: List[str] = []
+    description: str
+    highlights: List[str] = []
+    inclusions: List[str] = []
+    is_group_booking: bool = True
+    is_standalone: bool = True
+    linked_package_id: Optional[str] = None
+    availability_type: str = "ADMIN_MANAGED"
+    available_slots: int = 15
+    schedules: List[str] = []
+    status: str = "PUBLISHED"
+
+class ActivityUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    category: Optional[str] = None
+    location: Optional[str] = None
+    destination: Optional[str] = None
+    duration: Optional[str] = None
+    price_inr: Optional[int] = None
+    discounted_price_inr: Optional[int] = None
+    rating: Optional[float] = None
+    difficulty: Optional[str] = None
+    image_url: Optional[str] = None
+    gallery: Optional[List[str]] = None
+    description: Optional[str] = None
+    highlights: Optional[List[str]] = None
+    inclusions: Optional[List[str]] = None
+    is_group_booking: Optional[bool] = None
+    is_standalone: Optional[bool] = None
+    linked_package_id: Optional[str] = None
+    availability_type: Optional[str] = None
+    available_slots: Optional[int] = None
+    schedules: Optional[List[str]] = None
+    status: Optional[str] = None
+
+@router.get("")
+async def list_activities(
+    category: Optional[str] = None,
+    destination: Optional[str] = None,
+    is_standalone: Optional[bool] = None,
+    search: Optional[str] = None,
+    include_all_status: bool = False,
+    limit: int = 100,
+    offset: int = 0,
+):
+    """Browse activities and experiences."""
+    limit = max(1, min(int(limit or 100), 500))
+    offset = max(0, int(offset or 0))
+    with connect() as c:
+        query = "SELECT * FROM activities WHERE 1=1"
+        if not include_all_status:
+            query += " AND status = 'PUBLISHED'"
+        params: List[Any] = []
+
+        if category and category != "All":
+            query += " AND category = ?"
+            params.append(category)
+
+        if destination and destination != "All":
+            query += " AND LOWER(destination) LIKE ?"
+            params.append(f"%{destination.lower()}%")
+
+        if is_standalone is not None:
+            query += " AND is_standalone = ?"
+            params.append(int(is_standalone))
+
+        if search:
+            query += " AND (LOWER(title) LIKE ? OR LOWER(location) LIKE ? OR LOWER(description) LIKE ?)"
+            s = f"%{search.lower()}%"
+            params.extend([s, s, s])
+
+        query += " ORDER BY rating DESC, created_at DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+        rows = c.execute(query, params).fetchall()
+
+        result = []
+        for r in rows:
+            d = dict(r)
+            result.append({
+                "id": d["id"],
+                "title": d["title"],
+                "category": d["category"],
+                "location": d["location"],
+                "destination": d["destination"],
+                "duration": d["duration"],
+                "price_inr": d["price_inr"],
+                "discounted_price_inr": d.get("discounted_price_inr") or 0,
+                "rating": d["rating"],
+                "difficulty": d["difficulty"],
+                "image_url": d["image_url"],
+                "gallery": json.loads(d.get("gallery_json") or "[]"),
+                "description": d["description"],
+                "highlights": json.loads(d.get("highlights_json") or "[]"),
+                "inclusions": json.loads(d.get("inclusions_json") or "[]"),
+                "is_group_booking": bool(d["is_group_booking"]),
+                "is_standalone": bool(d["is_standalone"]),
+                "linked_package_id": d.get("linked_package_id"),
+                "availability_type": d.get("availability_type", "ADMIN_MANAGED"),
+                "available_slots": d.get("available_slots", 15),
+                "schedules": json.loads(d.get("schedules_json") or "[]"),
+                "status": d.get("status", "PUBLISHED"),
+                "created_at": d["created_at"]
+            })
+
+        return {"activities": result, "total": len(result)}
+
+@router.get("/{activity_id}")
+async def get_activity(activity_id: str):
+    """Get single activity details."""
+    with connect() as c:
+        row = c.execute("SELECT * FROM activities WHERE id = ?", (activity_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Activity not found")
+        d = dict(row)
+        return {
+            "id": d["id"],
+            "title": d["title"],
+            "category": d["category"],
+            "location": d["location"],
+            "destination": d["destination"],
+            "duration": d["duration"],
+            "price_inr": d["price_inr"],
+            "discounted_price_inr": d.get("discounted_price_inr") or 0,
+            "rating": d["rating"],
+            "difficulty": d["difficulty"],
+            "image_url": d["image_url"],
+            "gallery": json.loads(d.get("gallery_json") or "[]"),
+            "description": d["description"],
+            "highlights": json.loads(d.get("highlights_json") or "[]"),
+            "inclusions": json.loads(d.get("inclusions_json") or "[]"),
+            "is_group_booking": bool(d["is_group_booking"]),
+            "is_standalone": bool(d["is_standalone"]),
+            "linked_package_id": d.get("linked_package_id"),
+            "availability_type": d.get("availability_type", "ADMIN_MANAGED"),
+            "available_slots": d.get("available_slots", 15),
+            "schedules": json.loads(d.get("schedules_json") or "[]"),
+            "status": d.get("status", "PUBLISHED"),
+            "created_at": d["created_at"]
+        }
+
+@router.post("", dependencies=[Depends(get_current_user)])
+async def create_activity(req: ActivityCreateRequest, current_user: dict = Depends(get_current_user)):
+    """Admin or Stays Provider creates a new activity listing."""
+    role = (current_user.get("role") or "").upper()
+    is_admin = role in ("ADMIN", "SUPERADMIN")
+    op_id = current_user.get("operator_id") or ""
+    op_type = current_user.get("operator_type") or ""
+    if not is_admin:
+        if role != "OPERATOR" or op_type != "STAYS_PROVIDER":
+            raise HTTPException(status_code=403, detail="Only Stays Providers and Administrators can manage activities.")
+
+    act_id = f"act_{uuid.uuid4().hex[:8]}"
+    now = time.time()
+
+    with connect() as c:
+        c.execute("""
+        INSERT INTO activities (
+            id, operator_id, title, category, location, destination, duration, price_inr,
+            discounted_price_inr, rating, difficulty, image_url, gallery_json,
+            description, highlights_json, inclusions_json, is_group_booking,
+            is_standalone, linked_package_id, availability_type, available_slots,
+            schedules_json, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            act_id, op_id, req.title, req.category, req.location, req.destination, req.duration,
+            req.price_inr, req.discounted_price_inr or 0, req.rating or 4.8, req.difficulty or "Easy",
+            req.image_url, json.dumps(req.gallery), req.description, json.dumps(req.highlights),
+            json.dumps(req.inclusions), int(req.is_group_booking), int(req.is_standalone),
+            req.linked_package_id, req.availability_type, req.available_slots,
+            json.dumps(req.schedules), req.status, now, now
+        ))
+        cache.clear()
+        return {"status": "SUCCESS", "activity_id": act_id, "message": "Activity created"}
+
+@router.put("/{activity_id}", dependencies=[Depends(get_current_user)])
+async def update_activity(activity_id: str, req: ActivityUpdateRequest, current_user: dict = Depends(get_current_user)):
+    """Admin or owning Stays Provider updates an activity."""
+    role = (current_user.get("role") or "").upper()
+    is_admin = role in ("ADMIN", "SUPERADMIN")
+    op_id = current_user.get("operator_id") or ""
+    op_type = current_user.get("operator_type") or ""
+
+    with connect() as c:
+        row = c.execute("SELECT * FROM activities WHERE id = ?", (activity_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Activity not found")
+
+        if not is_admin:
+            if role != "OPERATOR" or op_type != "STAYS_PROVIDER" or row["operator_id"] != op_id:
+                raise HTTPException(status_code=403, detail="Access denied: You do not own this activity.")
+
+        updates = []
+        params = []
+        if req.title is not None: updates.append("title = ?"); params.append(req.title)
+        if req.category is not None: updates.append("category = ?"); params.append(req.category)
+        if req.location is not None: updates.append("location = ?"); params.append(req.location)
+        if req.destination is not None: updates.append("destination = ?"); params.append(req.destination)
+        if req.duration is not None: updates.append("duration = ?"); params.append(req.duration)
+        if req.price_inr is not None: updates.append("price_inr = ?"); params.append(req.price_inr)
+        if req.discounted_price_inr is not None: updates.append("discounted_price_inr = ?"); params.append(req.discounted_price_inr)
+        if req.rating is not None: updates.append("rating = ?"); params.append(req.rating)
+        if req.difficulty is not None: updates.append("difficulty = ?"); params.append(req.difficulty)
+        if req.image_url is not None: updates.append("image_url = ?"); params.append(req.image_url)
+        if req.gallery is not None: updates.append("gallery_json = ?"); params.append(json.dumps(req.gallery))
+        if req.description is not None: updates.append("description = ?"); params.append(req.description)
+        if req.highlights is not None: updates.append("highlights_json = ?"); params.append(json.dumps(req.highlights))
+        if req.inclusions is not None: updates.append("inclusions_json = ?"); params.append(json.dumps(req.inclusions))
+        if req.is_group_booking is not None: updates.append("is_group_booking = ?"); params.append(int(req.is_group_booking))
+        if req.is_standalone is not None: updates.append("is_standalone = ?"); params.append(int(req.is_standalone))
+        if req.linked_package_id is not None: updates.append("linked_package_id = ?"); params.append(req.linked_package_id)
+        if req.availability_type is not None: updates.append("availability_type = ?"); params.append(req.availability_type)
+        if req.available_slots is not None: updates.append("available_slots = ?"); params.append(req.available_slots)
+        if req.schedules is not None: updates.append("schedules_json = ?"); params.append(json.dumps(req.schedules))
+        if req.status is not None: updates.append("status = ?"); params.append(req.status)
+
+        if updates:
+            updates.append("updated_at = ?")
+            params.append(time.time())
+            params.append(activity_id)
+            c.execute(f"UPDATE activities SET {', '.join(updates)} WHERE id = ?", params)
+            cache.clear()
+
+        return {"status": "SUCCESS", "message": "Activity updated successfully"}
+
+@router.delete("/{activity_id}", dependencies=[Depends(get_current_user)])
+async def delete_activity(activity_id: str, current_user: dict = Depends(get_current_user)):
+    """Admin or owning Stays Provider removes an activity."""
+    role = (current_user.get("role") or "").upper()
+    is_admin = role in ("ADMIN", "SUPERADMIN")
+    op_id = current_user.get("operator_id") or ""
+    op_type = current_user.get("operator_type") or ""
+
+    with connect() as c:
+        row = c.execute("SELECT * FROM activities WHERE id = ?", (activity_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Activity not found")
+
+        if not is_admin:
+            if role != "OPERATOR" or op_type != "STAYS_PROVIDER" or row["operator_id"] != op_id:
+                raise HTTPException(status_code=403, detail="Access denied: You do not own this activity.")
+
+        c.execute("DELETE FROM activities WHERE id = ?", (activity_id,))
+        cache.clear()
+        return {"status": "SUCCESS", "message": "Activity deleted"}

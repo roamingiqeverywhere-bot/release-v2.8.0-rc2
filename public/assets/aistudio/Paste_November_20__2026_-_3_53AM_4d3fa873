@@ -1,0 +1,1318 @@
+MASTER IMPLEMENTATION PROMPT — ROAMINGIQ FRESH START
+
+Complete Existing Application Upgrade | Production-Ready Architecture | Admin-Controlled Content | PostgreSQL | AI Knowledge System
+
+You are now acting as the principal software architect, senior Flutter developer, senior FastAPI/Python developer, PostgreSQL database architect, UI/UX designer, DevOps engineer and QA automation engineer for RoamingIQ.
+
+Your responsibility is to inspect, repair, upgrade and complete the EXISTING RoamingIQ application according to the attached document:
+
+RoamingIQ_Fresh_Start_Implementation_Blueprint.pdf
+
+This document is the primary functional and architectural specification. Follow its page-by-page requirements, implementation phases, database architecture, UI direction, administrative workflows and acceptance criteria.
+
+Do not simply explain how to implement the application. Work directly on the existing project source, modify the actual files, implement features, run tests and produce a complete updated source archive and Android APK.
+
+---
+
+1. PRIMARY OBJECTIVE
+
+Transform the existing RoamingIQ application into a clean, professional, production-oriented, fully database-driven travel platform.
+
+The application must have:
+
+1. Flutter Android application for travellers.
+2. Existing FastAPI backend.
+3. PostgreSQL/Neon as the structured business-data source of truth.
+4. Fully functional Admin CMS.
+5. Operator-specific application experience.
+6. Admin-controlled destination, attraction, itinerary and package content.
+7. AI trip planning using approved PostgreSQL knowledge.
+8. Real authentication and role-based authorization.
+9. Persistent media management using Cloudinary where configured.
+10. Proper booking, membership, wallet, expense and support workflows.
+
+The application must not depend on hardcoded sample destinations, fake bookings, demo users, fabricated statistics or locally embedded business content.
+
+The database may initially contain zero catalogue records. This is intentional.
+
+The application must still look professional and work correctly when the database is empty.
+
+Core principle: Admin creates the content. PostgreSQL stores it. FastAPI serves it. Flutter displays it. AI retrieves approved knowledge from it.
+
+2. CRITICAL INSTRUCTIONS — PRESERVE THE EXISTING APPLICATION
+
+Before changing anything:
+
+- Inspect the complete existing source repository.
+- Identify Flutter application structure.
+- Identify all Dart screens, widgets, models, repositories and API services.
+- Inspect FastAPI routers, schemas, services, SQLAlchemy models and migrations.
+- Inspect Admin CMS implementation.
+- Inspect operator functionality.
+- Inspect authentication and Firebase integration.
+- Inspect PostgreSQL/Neon integration.
+- Inspect Cloudinary integration.
+- Inspect AI/Gemini integration.
+- Inspect payment, booking, membership and wallet workflows.
+- Inspect AndroidManifest.xml, Gradle files, package ID and Firebase configuration.
+- Inspect existing tests and build configuration.
+
+Create an architecture inventory before editing.
+
+Do not replace the existing application with a newly generated simplified application.
+
+Preserve existing working code and workflows wherever possible.
+
+Do not remove a feature simply because it is difficult to repair.
+
+Do not introduce duplicate database tables, duplicate API routes or duplicate business logic when existing equivalents are available.
+
+Reuse existing models, APIs, authentication and integrations after verifying their correctness.
+
+If the source does not contain a feature described in the specification, implement it in the existing architectural style.
+
+3. PRODUCTION ENVIRONMENT CONFIGURATION
+
+Use the existing production configuration wherever verified.
+
+Known configuration:
+
+- Backend: FastAPI
+- Database: PostgreSQL / Neon
+- Backend hosting: Google Cloud Run
+- Region: asia-south1
+- Existing backend URL:
+
+https://roamingiq-backend-82441088428.asia-south1.run.app
+
+- Firebase project ID: gen-lang-client-0216358619
+- Android Firebase package registration previously created: com.roamingiq.app.v3
+- Existing Cloudinary integration: preserve if configured.
+- Existing Gemini integration: preserve if configured.
+
+Set the verified production backend URL as the default Flutter API base URL.
+
+Users must not need to manually enter a gateway URL.
+
+Remove Preview/Sandbox gateway configuration and demo-mode selection from the production user interface.
+
+Keep environment configuration manageable through secure build configuration.
+
+Do not place database passwords, API secrets, Cloudinary secrets, payment secrets or Gemini secrets inside Flutter assets or source-controlled configuration.
+
+Do not invent credentials.
+
+If a required secret is missing, identify the exact variable and explain where it must be configured.
+
+Do not change the production database connection or deploy backend changes automatically without separate approval.
+
+4. DATA RESET — EXTREMELY IMPORTANT
+
+We want a fresh catalogue, not a destroyed production database.
+
+Implement a safe clean-start mechanism.
+
+Potentially removable data after verification:
+
+- Demo destinations.
+- Dummy attractions.
+- Sample itineraries.
+- Dummy packages.
+- Fake banners.
+- Test-only inventory.
+- Dummy notifications.
+- Clearly identified development AI knowledge.
+- Test-only sample content.
+
+Never automatically delete:
+
+- Real user accounts.
+- Firebase UIDs.
+- Authentication mappings.
+- Real bookings.
+- Payments and UTRs.
+- Refunds and financial transactions.
+- Membership history.
+- Wallet transactions.
+- Operator identities.
+- KYC/verification records.
+- Settlement ledgers.
+- Admin audit logs.
+- Support conversations.
+- Real customer data.
+
+Mandatory process:
+
+1. Identify production and staging databases.
+2. Inspect database tables, foreign keys and dependencies.
+3. Generate a table inventory and row-count report.
+4. Classify records as REAL, DEMO, TEST or UNKNOWN.
+5. Generate a deletion preview.
+6. Identify records that can safely be removed.
+7. Require explicit approval before any production deletion.
+8. Use transactions and dependency-aware deletion.
+9. Verify retained records after cleanup.
+10. Disable production demo seed execution.
+
+NEVER execute:
+
+- DROP SCHEMA CASCADE.
+- TRUNCATE ALL.
+- Delete all users.
+- Delete all bookings.
+- Generic cascade cleanup.
+- Unreviewed production migrations.
+
+If classification is uncertain, preserve the record.
+
+The application should support an empty catalogue without requiring the database to be recreated.
+
+5. DESIGN SYSTEM — ROAMINGIQ
+
+Use the existing premium dark design direction.
+
+Brand identity:
+
+- Deep navy background.
+- Raised navy cards.
+- White primary text.
+- Blue-grey secondary text.
+- RoamingIQ warm orange primary CTA.
+- Teal supporting/status accent.
+- Premium travel photography.
+- Clean modern icons.
+- Subtle gradients.
+- Consistent rounded cards.
+- Professional spacing.
+- Responsive layouts.
+
+Avoid overcrowded screens, excessive gradients, tiny text, unnecessary decorative elements and inconsistent card dimensions.
+
+The interface must be optimized for Android mobile devices.
+
+All screens must have:
+
+- Loading state.
+- Empty state.
+- Error state.
+- Retry action where appropriate.
+- Success feedback.
+- Pull-to-refresh where useful.
+- Responsive scrolling.
+- Accessible text and controls.
+
+Use actual API data. Never populate empty screens with fabricated content.
+
+6. USER APPLICATION — COMPLETE SCREEN IMPLEMENTATION
+
+Implement and verify the following screens.
+
+6.1 Splash Screen
+
+- RoamingIQ logo.
+- Brand tagline: Travel Smarter. Explore More.
+- Load remote application configuration.
+- Load authentication state.
+- Load user role.
+- Navigate to the correct screen.
+
+Do not display fabricated loading progress.
+
+6.2 Authentication
+
+Support existing working authentication methods:
+
+- Google sign-in.
+- Mobile authentication.
+- Email authentication if already supported.
+- Registration.
+- Login.
+- OTP verification where applicable.
+- Password recovery.
+- Logout.
+
+Preserve existing Firebase users and their identity mappings.
+
+Synchronize Firebase identity with the backend user record.
+
+Never create a new user record on every login.
+
+6.3 Home
+
+The Home screen must be completely database-driven.
+
+Sections:
+
+- Admin-controlled banner.
+- Search destinations, packages and stays.
+- Featured destinations.
+- Featured itineraries.
+- Travel packages.
+- Group trips.
+- Customizable trips.
+- Mood-based recommendations when supported by real content.
+- AI Trip Planner.
+- Membership promotion.
+- Support access.
+
+Only show sections containing published, valid content.
+
+If there is no published content, show a polished empty state.
+
+6.4 Explore
+
+Implement:
+
+- Destination search.
+- Category filters.
+- State and region filters.
+- Destination cards.
+- Pagination.
+- Search aliases.
+- Featured and recently published destinations.
+
+Categories should be manageable through Admin CMS.
+
+6.5 Destination Details
+
+Display:
+
+- Destination name.
+- Cover image.
+- Image gallery.
+- Overview.
+- Description.
+- Region and state.
+- Attractions.
+- Travel tips.
+- Best season.
+- Suggested duration.
+- Linked itineraries.
+- Related packages.
+- Map/location information where available.
+
+Hide unsupported sections rather than displaying fake information.
+
+6.6 Attractions
+
+Display:
+
+- Attraction name.
+- Description.
+- Images.
+- Location.
+- Category.
+- Estimated visit duration.
+- Visiting notes.
+- Linked destination.
+
+All data must come from PostgreSQL through the backend.
+
+6.7 Packages
+
+Support:
+
+- Group trips.
+- Customizable trips.
+- Fixed departures.
+- Package details.
+- Pricing.
+- Duration.
+- Inclusions.
+- Exclusions.
+- Cancellation policy.
+- Departure date.
+- Real capacity.
+- Booking/enquiry mode.
+
+Distinguish clearly between:
+
+- Enquiry.
+- Assisted booking.
+- Confirmed online booking.
+
+Never show fictional available seats.
+
+6.8 AI Trip Planner
+
+Build a proper AI planning workflow.
+
+Inputs:
+
+- Destination or region.
+- Travel start date.
+- Travel end date.
+- Number of travellers.
+- Budget.
+- Travel preferences.
+- Travel mood.
+- Interests.
+- Transport preferences.
+
+The AI must retrieve relevant approved PostgreSQL knowledge.
+
+Generate:
+
+- Day-wise itinerary.
+- Places to visit.
+- Attraction details.
+- Suggested timings.
+- Estimated travel time where supported.
+- Estimated costs.
+- Accommodation suggestions where supported.
+- Travel tips.
+- Budget breakdown.
+
+Label estimated information clearly.
+
+Never claim that a booking, fare, seat, hotel room or live schedule is confirmed without authoritative provider data.
+
+Provide a useful fallback if the AI provider is unavailable.
+
+6.9 Generated Itinerary
+
+Display:
+
+- Day-wise itinerary.
+- Ordered locations.
+- Activity descriptions.
+- Estimated duration.
+- Estimated expenses.
+- Map links.
+- Travel notes.
+- Source/estimate labels.
+
+Allow saving and sharing only through verified existing workflows.
+
+6.10 My Trips
+
+Display:
+
+- Upcoming trips.
+- Ongoing trips.
+- Completed trips.
+- Cancelled trips.
+
+Only show records belonging to the authenticated user.
+
+6.11 Trip Expenses
+
+Preserve and improve existing expense functionality.
+
+Support:
+
+- Add expense.
+- Expense category.
+- Amount.
+- Paid by.
+- Participants.
+- Split calculations.
+- Total expenses.
+- Individual share.
+- Outstanding balances.
+- Expense report.
+- Export/share where Android FileProvider is configured correctly.
+
+Persist all entries through the backend.
+
+6.12 Membership and Credits
+
+Show:
+
+- Available membership plans.
+- Price.
+- Duration.
+- Benefits.
+- Active subscription.
+- Expiry.
+- Travel credits.
+- Wallet transaction history.
+
+Never hardcode prices or balances.
+
+6.13 Community
+
+Follow the previously approved product restriction:
+
+- Community must not be part of the active main navigation.
+- Display a professional Coming Soon screen if users access it.
+- Disable new community posting and media uploads.
+- Do not allow user-generated photo/video uploads.
+- Preserve historical records and backend data.
+- Do not delete community tables or records.
+
+6.14 Profile and Settings
+
+Implement:
+
+- Profile details.
+- Edit profile.
+- Saved destinations.
+- Saved itineraries.
+- Membership.
+- Travel credits.
+- Notifications.
+- Help and support.
+- Privacy.
+- Terms.
+- App settings.
+- Logout.
+
+6.15 Support
+
+Preserve the existing direct support functionality.
+
+Implement:
+
+- Create support thread.
+- Conversation history.
+- Text messages.
+- Read/unread status.
+- Refresh.
+- Error/retry handling.
+- Support notifications.
+
+Do not display private admin notes to users.
+
+6.16 Main Navigation
+
+Use a clean navigation structure:
+
+- Home.
+- Explore.
+- Plan.
+- My Trips.
+- Profile.
+
+Community must remain outside the active navigation and be marked Coming Soon.
+
+7. TRANSPORT AND STAYS
+
+Retain the existing backend and Admin/operator management infrastructure.
+
+However, apply these user-facing restrictions:
+
+- Bus booking: Coming Soon until the complete booking workflow is verified.
+- Stays booking: Coming Soon until the complete booking workflow is verified.
+- Do not claim instant booking without a working provider integration.
+- Do not display fake availability.
+- Preserve existing transport/stay data and admin controls.
+- Allow internal testing without exposing incomplete booking functionality to customers.
+
+Keep assisted booking features only where the existing workflow is genuinely functional.
+
+8. ADMIN CMS — COMPLETE MANAGEMENT SYSTEM
+
+Admin CMS is one of the most important parts of this project.
+
+It must be fully functional, responsive and database-backed.
+
+The Admin must be able to manage all content without releasing a new APK.
+
+Do not build a decorative dashboard with buttons that do nothing.
+
+Every form must save to PostgreSQL through authenticated FastAPI endpoints.
+
+8.1 Admin Login and Roles
+
+Support appropriate roles:
+
+- Super Admin.
+- Content Admin.
+- Travel Desk.
+- Finance.
+- Support.
+- Moderator.
+
+Enforce permissions in the backend.
+
+Hiding a button in Flutter is not authorization.
+
+8.2 Dashboard
+
+Display actual metrics:
+
+- Total users.
+- Active users.
+- Published destinations.
+- Draft destinations.
+- Attractions.
+- Itineraries.
+- Packages.
+- Bookings.
+- Payment exceptions.
+- Operators.
+- Support tickets.
+- Memberships.
+- Recent activity.
+
+All dashboard figures must be calculated from real database records.
+
+8.3 Content Management
+
+Create complete management modules for:
+
+1. Destinations.
+2. Attractions.
+3. Categories.
+4. Itineraries.
+5. Itinerary days.
+6. Itinerary activities.
+7. Travel packages.
+8. Group departures.
+9. Banners.
+10. Branding.
+11. Media library.
+12. Membership plans.
+13. AI knowledge.
+14. Announcements.
+
+Every module must support the applicable actions:
+
+- Add.
+- Edit.
+- View.
+- Search.
+- Filter.
+- Save Draft.
+- Preview.
+- Publish.
+- Unpublish.
+- Archive.
+- Delete with confirmation where safe.
+
+8.4 Destination Management
+
+Fields:
+
+- Destination name.
+- Slug.
+- Aliases.
+- State.
+- Region.
+- Country.
+- Description.
+- Overview.
+- Categories.
+- Coordinates.
+- Best season.
+- Suggested duration.
+- Travel tips.
+- Map reference.
+- Featured status.
+- Free/Paid access.
+- Cover image.
+- Gallery.
+- SEO metadata.
+- Publishing status.
+
+8.5 Attraction Management
+
+Fields:
+
+- Attraction name.
+- Destination.
+- Category.
+- Description.
+- Coordinates.
+- Visiting notes.
+- Estimated visit duration.
+- Images.
+- Verification source.
+- Last verified date.
+- Display order.
+- Status.
+
+8.6 Itinerary Builder
+
+Allow Admin to:
+
+- Create itinerary.
+- Select destination.
+- Configure number of days.
+- Add day-wise sections.
+- Add multiple attractions.
+- Reorder stops.
+- Add notes.
+- Add estimated timing.
+- Add estimated costs.
+- Add travel legs.
+- Attach images.
+- Set free/paid access.
+- Save draft.
+- Preview.
+- Publish.
+
+8.7 Package Builder
+
+Fields:
+
+- Package name.
+- Destination.
+- Linked itinerary.
+- Package type.
+- Description.
+- Duration.
+- Price.
+- Price basis.
+- Taxes and fees.
+- Inclusions.
+- Exclusions.
+- Departure dates.
+- Capacity.
+- Booking cutoff.
+- Cancellation terms.
+- Images.
+- Booking mode.
+- Publishing status.
+
+8.8 Media Library
+
+Preserve Cloudinary integration.
+
+Admin and explicitly authorized operator roles must be able to upload and manage permitted images.
+
+Support:
+
+- Upload.
+- Preview.
+- Replace.
+- Delete with reference checks.
+- Reorder.
+- Alt text.
+- Attribution.
+- Licence.
+- Dimensions.
+- File type and size validation.
+- Upload progress.
+- Retry.
+- Persistent asset URL.
+- PostgreSQL metadata.
+
+IMPORTANT:
+
+Do not disable Cloudinary globally.
+
+Do not permit ordinary users to upload images, videos or chat attachments.
+
+Do not allow user-generated media to consume paid Cloudinary resources.
+
+All media permission checks must be enforced server-side.
+
+8.9 Membership Management
+
+Admin can:
+
+- Create plans.
+- Edit plans.
+- Set prices.
+- Set duration.
+- Configure benefits.
+- Configure travel credits.
+- Activate/deactivate plans.
+- Manage effective dates.
+- View subscribers.
+- Grant promotional membership with a reason.
+- Cancel membership with authorization.
+
+Historical subscription records must remain unchanged when a plan definition is edited.
+
+8.10 Wallet and Credits
+
+Use a transaction ledger.
+
+Admin can grant or adjust credits only with:
+
+- User ID.
+- Amount.
+- Reason.
+- Admin identity.
+- Timestamp.
+- Audit record.
+
+Never simply overwrite a wallet balance.
+
+8.11 User and Operator Management
+
+Admin must be able to:
+
+- Search users.
+- View profiles.
+- View account status.
+- Inspect permitted booking information.
+- View membership.
+- View support history.
+- Search operators.
+- Approve/reject/suspend operators.
+- View operator verification status.
+- Review listings.
+
+All actions must be audited.
+
+8.12 Booking and Finance Operations
+
+Preserve the existing workflows.
+
+Display separate states for:
+
+- Booking.
+- Payment.
+- Refund.
+- Settlement.
+
+Never mark payments as verified without authoritative evidence.
+
+Preserve UTR, webhook and financial audit records.
+
+8.13 Support Inbox
+
+Implement:
+
+- Customer threads.
+- Operator support.
+- Message history.
+- Assignment.
+- Status management.
+- Customer-visible responses.
+- Private Admin notes.
+- Reopen.
+- Resolve.
+- Search and filters.
+
+Private notes must never be returned to customer-facing APIs.
+
+8.14 Branding and App Configuration
+
+Admin should control:
+
+- App banners.
+- Home section visibility.
+- Splash artwork.
+- Logo.
+- Announcements.
+- Section ordering.
+- Featured content.
+- Theme settings where supported.
+
+Publish changes through the backend.
+
+Users should see updated published content without installing a new APK.
+
+9. OPERATOR APPLICATION
+
+Preserve and repair existing operator functionality.
+
+Screens:
+
+1. Operator login.
+2. Onboarding.
+3. Verification.
+4. Dashboard.
+5. My listings.
+6. Package editor.
+7. Transport inventory.
+8. Stay inventory.
+9. Bookings.
+10. Availability.
+11. Earnings.
+12. Settlements.
+13. Messages and support.
+14. Profile and settings.
+
+Requirements:
+
+- Operator sees only their own records.
+- Backend enforces ownership.
+- Admin can approve/reject listings.
+- Inventory updates persist.
+- Booking status and payment status remain separate.
+- Prevent overbooking.
+- Operators cannot mark their own payouts as settled.
+- Handle pending, approved, rejected and suspended states.
+- Never display fabricated revenue or booking metrics.
+
+Keep operator permissions distinct from Admin permissions.
+
+10. POSTGRESQL DATABASE ARCHITECTURE
+
+PostgreSQL is the source of truth for all structured business records.
+
+Inspect the existing schema first.
+
+Reuse equivalent tables whenever possible.
+
+Do not create duplicate models unnecessarily.
+
+Verify these logical domains:
+
+- Identity and access.
+- Destinations.
+- Destination aliases.
+- Attractions.
+- Categories.
+- Destination media.
+- Itineraries.
+- Itinerary days.
+- Itinerary items.
+- Packages.
+- Departures.
+- Package inclusions.
+- Capacity.
+- Transport.
+- Operators.
+- Vehicles/routes/trips/seats.
+- Stays/properties/rooms.
+- Bookings.
+- Payments.
+- Refunds.
+- Commissions.
+- Settlements.
+- Membership plans.
+- Subscriptions.
+- Entitlements.
+- Wallet accounts.
+- Wallet transactions.
+- Media assets.
+- AI knowledge sources.
+- AI documents.
+- AI chunks.
+- AI ingestion jobs.
+- Retrieval logs.
+- Support threads.
+- Messages.
+- Moderation and audit records.
+
+For content records, support where appropriate:
+
+- Stable ID.
+- Created timestamp.
+- Updated timestamp.
+- Created by.
+- Updated by.
+- Status.
+- Published timestamp.
+- Version.
+- Source type.
+- Source reference.
+- Last verified timestamp.
+- Archive/soft-delete state.
+
+Implement:
+
+- Proper foreign keys.
+- Unique constraints.
+- Indexes.
+- Transactions.
+- Validation.
+- Pagination.
+- Migration discipline.
+- Referential integrity.
+
+Do not allow Flutter to connect directly to PostgreSQL.
+
+All database operations must go through authenticated FastAPI endpoints.
+
+11. AI KNOWLEDGE SYSTEM — POSTGRESQL-BASED RAG
+
+Implement a proper retrieval-augmented generation system.
+
+Important: Do not claim that inserting data into PostgreSQL automatically retrains Gemini or another foundation model.
+
+Implement the following workflow:
+
+1. Admin creates knowledge content.
+2. Content enters Draft.
+3. Admin reviews it.
+4. Admin publishes it.
+5. Backend generates normalized text.
+6. Backend splits it into searchable chunks.
+7. Backend creates embeddings if a supported provider/vector configuration exists.
+8. Ingestion status is recorded.
+9. AI retrieves approved relevant content.
+10. AI generates an answer using retrieved knowledge.
+11. Admin can test and evaluate responses.
+
+Knowledge sources should include:
+
+- Destination guides.
+- Attractions.
+- Itineraries.
+- Packages.
+- FAQs.
+- Travel policies.
+- Membership rules.
+- Booking rules.
+- Support information.
+- Verified travel tips.
+
+Do not ingest:
+
+- Private customer chats.
+- Personal identity documents.
+- Payment credentials.
+- Private support notes.
+- Unnecessary personal user data.
+
+Only approved and published content may be retrieved for ordinary users.
+
+When Admin edits or unpublishes content, update or invalidate its indexed knowledge.
+
+Build Admin AI screens:
+
+- Knowledge Library.
+- Add Knowledge.
+- Import Knowledge.
+- Ingestion Jobs.
+- Test Console.
+- Source Preview.
+- Retrieval Results.
+- Re-index.
+- Failed Job Retry.
+- Version History.
+
+Display the source records used by AI answers.
+
+Clearly distinguish verified facts from estimates.
+
+12. FASTAPI BACKEND REQUIREMENTS
+
+Audit all existing routers and services.
+
+Reuse existing endpoints whenever possible.
+
+Implement missing functionality using existing architectural patterns.
+
+Requirements:
+
+- JWT/Firebase token verification as appropriate.
+- Server-side role authorization.
+- Ownership checks.
+- Request validation.
+- Consistent errors.
+- Pagination.
+- Filtering.
+- Sorting.
+- Database transactions.
+- Safe retries for idempotent reads.
+- Idempotency for payments, bookings, imports and ingestion.
+- Logging.
+- Audit events.
+- Secure configuration.
+
+Every protected API must derive the user identity and role from verified authentication.
+
+Never trust client-supplied role values.
+
+Review all Flutter, Admin and Operator callers before changing API contracts.
+
+Do not introduce new route names if an equivalent working route already exists.
+
+13. FEATURE RESTRICTIONS AND PERMISSION RULES
+
+Apply these rules consistently in Flutter and FastAPI.
+
+Feature| User| Operator| Admin
+View published destinations| Yes| Yes| Yes
+Create destinations| No| No| Authorized roles
+Upload catalogue images| No| Own permitted listings if authorized| Yes
+Create itineraries| No| As permitted by existing workflow| Yes
+Publish packages| No| Approval required| Authorized roles
+Upload community media| No| No| No need to enable
+Chat attachments| Disabled| Disabled| Disabled
+Text support| Yes| Yes| Yes
+Manage users| No| No| Authorized roles
+Manage bookings| Own only| Own permitted bookings| Authorized roles
+Manage memberships| Own view| No| Authorized roles
+Manage AI knowledge| No| No| Authorized roles
+
+Community stays Coming Soon.
+
+Bus and stays booking stay Coming Soon until verified.
+
+Admin Cloudinary uploads must continue working.
+
+14. TESTING AND QUALITY ASSURANCE
+
+Do not report success based only on code compilation.
+
+Run the appropriate tests.
+
+Flutter
+
+- flutter pub get
+- flutter analyze
+- flutter test
+- Android debug build.
+- Android release build where signing configuration permits.
+- API integration checks.
+- Empty-state tests.
+- Authentication tests.
+- Role-navigation tests.
+- Android FileProvider export tests.
+
+Backend
+
+- Python compilation.
+- Backend unit tests.
+- API tests.
+- Authentication tests.
+- Role authorization tests.
+- Database tests.
+- Migration tests.
+- Ownership tests.
+- Booking integrity tests.
+- Payment and wallet transaction tests.
+- Support privacy tests.
+- AI retrieval tests.
+
+Database
+
+Test:
+
+- Fresh database migration.
+- Upgrade from existing schema.
+- Foreign key integrity.
+- Unique constraints.
+- Rollback.
+- Transaction safety.
+- Seed guard.
+- Preservation of real data.
+
+End-to-end scenarios
+
+1. Admin logs in.
+2. Admin creates a destination.
+3. Admin uploads destination images.
+4. Admin adds attractions.
+5. Admin creates an itinerary.
+6. Admin creates a package.
+7. Admin publishes content.
+8. Content appears in the user app.
+9. User opens destination details.
+10. User generates an AI itinerary.
+11. AI retrieves approved database knowledge.
+12. User saves an itinerary.
+13. User creates an expense.
+14. Admin updates content.
+15. User sees updated content without APK release.
+16. Operator creates a listing.
+17. Admin approves it.
+18. Operator sees their own inventory.
+19. Unauthorized users cannot access another user's records.
+20. Admin support replies appear to the correct customer.
+
+Every test must report PASS, FAIL, PARTIAL or BLOCKED.
+
+Do not hide failures.
+
+15. IMPLEMENTATION PHASES
+
+Work in this order.
+
+Phase 0 — Existing Source Audit
+
+- Inspect the repository.
+- Create architecture map.
+- List all screens, APIs, models and database tables.
+- Identify existing features.
+- Identify broken features.
+- Identify missing features.
+- Produce PASS/FAIL/PARTIAL/BLOCKED matrix.
+
+Phase 1 — Environment and Backup
+
+- Verify staging versus production.
+- Verify database configuration.
+- Confirm backup/restore process.
+- Do not change production records.
+
+Phase 2 — Data Classification
+
+- Identify demo, test, real and unknown records.
+- Prepare deletion manifest.
+- Generate dry-run report.
+- Wait for approval before production deletion.
+
+Phase 3 — Database Integrity
+
+- Reuse existing schema.
+- Implement only necessary migrations.
+- Add indexes and constraints.
+- Test fresh and upgrade migrations.
+- Disable production demo seeding.
+
+Phase 4 — Admin CMS First
+
+Complete:
+
+- Dashboard.
+- Destinations.
+- Attractions.
+- Media.
+- Itineraries.
+- Packages.
+- Memberships.
+- Users/operators.
+- AI knowledge.
+- Support.
+- Branding.
+
+Admin must be able to create and publish content successfully.
+
+Phase 5 — User Application
+
+Connect all screens to real published data.
+
+Complete loading, empty, error and success states.
+
+Phase 6 — Operator Workflows
+
+Repair and verify onboarding, listings, inventory, bookings and permissions.
+
+Phase 7 — AI Knowledge
+
+Implement ingestion, retrieval, source versioning and testing.
+
+Phase 8 — Final Hardening and Release
+
+Fix responsive UI, exports, moderation, support, security and integration issues.
+
+Run the full acceptance checklist.
+
+16. UI QUALITY REQUIREMENTS
+
+Do not compromise the existing premium RoamingIQ visual identity.
+
+All screens must be polished, consistent and responsive.
+
+Admin screens must be usable on mobile and desktop.
+
+Admin forms should have:
+
+- Clear labels.
+- Required field indicators.
+- Validation messages.
+- Image previews.
+- Save Draft.
+- Preview.
+- Publish.
+- Cancel.
+- Confirmation dialogs.
+- Upload progress.
+- Error recovery.
+- Audit information.
+
+Use consistent components and reusable widgets.
+
+Avoid creating multiple inconsistent implementations of the same feature.
+
+17. RELEASE CONFIGURATION
+
+Use the correct existing application identity and Firebase configuration after verifying the current source.
+
+Previously recorded package identity:
+
+com.roamingiq.app.v3
+
+Do not change it without a documented reason.
+
+Set a correct version number and build number for the completed release.
+
+Keep the production API URL configured by default.
+
+Ensure Firebase configuration matches the Android application ID.
+
+Do not replace the Firebase project.
+
+Do not delete existing users.
+
+Do not modify production database configuration without approval.
+
+18. FINAL DELIVERABLES
+
+After completing the implementation, produce:
+
+1. Complete updated Flutter source.
+2. Complete updated FastAPI source.
+3. Database migration files.
+4. Admin CMS implementation.
+5. Operator workflow implementation.
+6. AI knowledge/RAG implementation.
+7. Updated tests.
+8. Updated Android configuration.
+9. Android DEBUG APK.
+10. Android RELEASE APK if signing permits.
+11. Complete SOURCE ZIP.
+12. Implementation report.
+13. Database migration report.
+14. Test report.
+15. Known limitations and blocked items.
+16. Deployment instructions.
+17. Admin manual data-entry guide.
+
+Expected output names:
+
+RoamingIQ-2.5.0-SOURCE.zip
+
+RoamingIQ-2.5.0-DEBUG.apk
+
+RoamingIQ-2.5.0-RELEASE.apk
+
+RoamingIQ-2.5.0-IMPLEMENTATION-REPORT.md
+
+RoamingIQ-2.5.0-ACCEPTANCE-REPORT.md
+
+Verify that generated archives contain the complete project and do not accidentally include production secrets.
+
+Calculate SHA-256 checksums for release artifacts.
+
+19. FINAL SAFETY RULES
+
+These rules override any convenience-driven implementation decision:
+
+- Never erase production data without explicit approval.
+- Never delete existing Firebase users.
+- Never replace the existing application with a basic template.
+- Never remove working business workflows without authorization.
+- Never disable Admin image uploads.
+- Never allow ordinary users to upload media.
+- Never expose private Admin notes.
+- Never expose database or API secrets.
+- Never fabricate bookings, payment confirmations, seat availability or business metrics.
+- Never trust client-side roles.
+- Never claim an external service is live without testing it.
+- Never claim production deployment when only local source changes were made.
+- Never report a test as passed unless it actually ran and passed.
+
+If a required external integration cannot be completed because credentials or provider approval are missing, implement the safe integration boundary and document the exact remaining requirement.
+
+20. HOW YOU MUST WORK
+
+Start by auditing the actual existing repository.
+
+Then proceed phase by phase.
+
+Do not stop after generating a plan.
+
+Implement actual source-code changes.
+
+After each phase:
+
+1. List files changed.
+2. Explain functionality implemented.
+3. Run relevant tests.
+4. Show test results.
+5. Identify blockers.
+6. Continue to the next phase when safe.
+
+If a task requires production database deletion, production deployment or an irreversible external action, stop and request approval.
+
+Do not repeatedly ask for information already available in the project files.
+
+If something is missing, identify it precisely.
+
+At completion, provide the updated source ZIP and APK with verified file integrity.
+
+FINAL GOAL: A fully working RoamingIQ application where Admin controls the entire travel catalogue, all structured content is stored in PostgreSQL, the user application displays only genuine published content, operators have secure role-specific workflows, and AI generates grounded travel plans from approved database knowledge.
+
+Begin with Phase 0: inspect the existing source and report the architecture and implementation gaps. Then start implementation immediately.

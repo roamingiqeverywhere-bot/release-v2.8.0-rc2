@@ -1,0 +1,8 @@
+{
+  "name": "RoamingIQ",
+  "description": "Travel Packages, Activities & Experiences, Social Community and Smart Chat platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

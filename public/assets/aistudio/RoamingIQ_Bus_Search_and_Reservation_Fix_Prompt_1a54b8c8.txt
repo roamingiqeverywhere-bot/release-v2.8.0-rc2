@@ -1,0 +1,187 @@
+ROAMINGIQ 2.0 — FIX BUS SOURCE/DESTINATION SEARCH AND COMPLETE RESERVATION FLOW
+Platform: Existing native Android app, Kotlin + Jetpack Compose + Firebase/Cloud Firestore
+Application ID: com.roamingiq.app.v2
+
+IMPORTANT INSTRUCTIONS
+Work inside the EXISTING RoamingIQ 2.0 project. Do not create a separate app, replace the architecture, or remove existing features. First inspect the current source code, screens, models, repository methods, Firestore rules, and bus booking tests. Reuse and repair existing components wherever possible. Preserve the current RoamingIQ visual style: deep navy, blue/teal surfaces, warm cream where appropriate, and teal primary actions.
+
+PROBLEM TO FIX
+The customer bus booking flow currently shows bus cards and may show a seat/booking form, but users cannot reliably enter or change the source and destination. Fix this as a functional end-to-end issue, not only a UI redesign. Do not use hard-coded Pune → Goa as the only route, and do not present fabricated live buses, ratings, fares, or seat availability as verified live data.
+
+REFERENCE
+Use https://github.com/topics/bus-reservation-system as a reference for general reservation patterns such as route records, scheduled trips, seat allocation, booking records, cancellation, and administration. Inspect individual repositories and their licences before reusing code. Do not copy a different stack into this app. Keep Kotlin + Jetpack Compose + Firebase/Firestore unless an audited, necessary change is approved.
+
+PHASE 1 — REPAIR SOURCE AND DESTINATION INPUTS
+1. Inspect the current Bus Search screen, navigation arguments, route models, search filters, repository and Firestore query methods. Identify why source/destination cannot be added or changed.
+2. Build a fully working search form with:
+   - From / Source field
+   - To / Destination field
+   - Swap source/destination button
+   - Journey date picker
+   - Passenger count if supported by the current booking flow
+   - Search Buses button
+3. Source and destination fields must be tappable, editable/searchable, and show selectable suggestions. Support keyboard entry, case-insensitive matching, clear selection, loading, empty results and error states.
+4. Do not accept the same source and destination. Validate that both are selected and that the journey date is valid. Display clear inline validation messages.
+5. Use a canonical location model with stable IDs, display names, optional state, aliases and active status. Normalize whitespace/case and avoid duplicate cities caused by spelling differences.
+6. Suggestions may be populated from active cities/stops stored in Firestore and/or a clearly labelled local seed dataset. Add useful Indian city names and stop names, but never imply that a route has buses just because a city exists.
+7. The swap button must exchange the selected source and destination and refresh any dependent state.
+8. When the user returns from results, preserve the chosen source, destination and date so they can edit the search.
+9. Support origin/destination stops where appropriate. Distinguish a city from a specific operator pickup/drop stop.
+
+PHASE 2 — ROUTES AND SCHEDULED TRIPS DATA MODEL
+Inspect and reuse the current models if they already cover these concepts. Avoid creating duplicate collections or incompatible models.
+
+Use separate concepts for:
+- Location/City: stable ID, name, state, aliases, active flag.
+- Route: route ID, origin location ID, destination location ID, optional ordered route stops.
+- ScheduledTrip: trip ID, operator ID, bus ID, route ID, journey date, departure/arrival times, duration, bus category, fare rules, amenities, publication status, inventory source/status.
+- PickupDropPoint: point ID, trip ID, location/stop name, address or landmark, scheduled time, active flag, ordering.
+- SeatLayout: layout type, decks where applicable, seat/berth IDs, positions, labels, seat type, fare, active/blocked state.
+- Booking: booking ID, customer UID, trip ID, selected seat IDs, passenger details, selected pickup/drop IDs, fare breakdown, booking/payment status, hold expiry, audit timestamps.
+Use stable IDs, not display names, as database relationships.
+
+Only show a trip in search when it matches the selected origin, destination and date and is published/approved. If a trip passes through multiple stops, allow a journey between valid stops only when the route data and seat-segment availability correctly support it. Do not show every trip for every city.
+
+PHASE 3 — BUS SEARCH RESULTS
+After the user taps Search Buses:
+- Query trips for the selected source, destination and date.
+- Show an honest loading state, useful no-results message and retry action.
+- Display operator name, verified publication status, bus type (AC/Non-AC, sleeper/seater), departure/arrival, duration, boarding/dropping summary, fare and availability timestamp/source.
+- Add filters/sorting only when they work: AC/Non-AC, sleeper/seater, departure time, price, duration and amenities.
+- Every result must carry the exact source, destination and date from the search; selecting a card must not silently revert to default cities.
+- If only curated/demo inventory exists, clearly label it CURATED/DEMO. Never call it LIVE or imply confirmed supplier inventory unless a real connected source verifies it.
+- Do not invent ratings, offers, remaining-seat counts, operator names, routes or prices.
+
+PHASE 4 — BUS DETAILS AND INTERACTIVE SEAT MAP
+When a customer selects a result, open the details/seat-selection screen for that exact scheduled trip.
+Support the layouts required by operator configuration:
+- AC Sleeper
+- Non-AC Sleeper
+- AC Seater
+- Non-AC Seater
+- Supported 2+1 and 2+2 layouts, plus lower/upper deck for sleeper buses where configured.
+Render seats/berths using the actual layout configuration—not a generic list of buttons. Include a clear legend for Available, Selected, Temporarily Held, Booked/Occupied, Blocked and any operator-configured reserved categories.
+Each seat must have a stable ID and individual fare where configured. Selecting/deselecting seats must update selected seats and total price immediately. Prevent selection of occupied, blocked, or another customer's active-held seats.
+Keep the UI readable on small Android screens, including horizontal/vertical scrolling where needed. Fix clipped labels and broken vertical text; use responsive Compose layouts.
+Do not hard-code the same seat arrangement for every bus. Admin/operator layout changes must affect the correct trip without corrupting existing bookings.
+
+PHASE 5 — ATOMIC SEAT HOLDS AND RESERVATION SAFETY
+Implement or audit server-authoritative seat holds:
+- Use a trusted backend/Cloud Function or another secure transaction mechanism to atomically validate availability and create a short-lived hold (e.g. 7 minutes; centralize the duration in configuration).
+- Concurrent attempts to hold the same seat must not both succeed.
+- Store hold ID, customer UID, trip ID, seat IDs, creation time and expiry time.
+- Release expired/abandoned holds and refresh seat status.
+- Revalidate the hold before payment and before confirming a booking.
+- Never trust a client-side seat count or client-calculated payable amount.
+- Cancellation must restore inventory exactly once; retries must be idempotent.
+- If secure backend enforcement is not implemented, clearly mark the flow as a demo and do not claim production-safe live reservations.
+- Test network failures, repeated requests, app restarts, expired holds and two users trying the same seat.
+
+PHASE 6 — PICKUP AND DROP POINTS
+After selecting seat(s), show a dedicated pickup/drop selection screen:
+- Separate Boarding/Pickup and Dropping tabs or sections.
+- Load only active points configured for the selected scheduled trip.
+- Show point name, landmark/address and scheduled time.
+- Require one valid pickup and one valid drop point.
+- Validate route order: pickup must occur before drop on the chosen journey segment.
+- Do not enable Next until both selections are valid.
+- Preserve selected seat(s), source, destination, date and trip when navigating back and forth.
+- The booking review must show the exact chosen pickup/drop points and times.
+
+PHASE 7 — PASSENGER DETAILS, FARE AND PAYMENT
+Collect and validate passenger name, age, gender if required, contact phone and email as appropriate. Support multiple passengers only when the number of selected seats and passenger records match.
+Show a transparent fare breakdown: base seat fares, taxes/fees, discounts, and final total. Coupons must be validated by trusted code; never apply arbitrary client-side discounts.
+Before payment, show a booking review with:
+- Route and date
+- Operator and bus type
+- Selected seat/berth labels
+- Pickup and drop points/times
+- Passenger details
+- Full fare breakdown
+- Current payment mode/status
+Keep Razorpay in sandbox/test mode until production credentials and server-side order creation, signature verification, webhook verification and idempotent reconciliation are configured. A payment callback alone is not proof of payment. Never mark a booking CONFIRMED on a failed, pending or unverified payment.
+Generate a unique booking reference/PNR only according to the actual booking workflow. Show booking confirmation and ticket/invoice only after the correct confirmation conditions are met. Demo bookings must be visibly labelled DEMO.
+
+PHASE 8 — CUSTOMER BOOKINGS
+My Trips / My Bookings must load the signed-in customer's own records from the repository/backend. Do not use hard-coded example bookings in the production customer view.
+Include useful statuses such as REQUESTED, HELD, PAYMENT_PENDING, CONFIRMED, CANCELLED, FAILED and EXPIRED as appropriate. Provide booking details and cancellation only where allowed by the configured policy. Keep status updates consistent across app restarts and devices.
+
+PHASE 9 — OPERATOR PORTAL
+Build on the existing operator portal; do not replace it.
+Authorized operators must be able to:
+- Create/edit their own bus and trip schedules.
+- Configure route origin, destination and ordered stops.
+- Set departure/arrival times, journey date, bus type, amenities, fares and publication state.
+- Configure seat/berth layouts and per-seat fares.
+- Create pickup/drop points and scheduled times.
+- View bookings for their own trips and manage allowed operational statuses.
+- View inventory and booking summaries and export supported reports.
+- Preview the customer search card and seat map before submitting.
+Draft listings must not appear in customer search until approved/published under the configured workflow.
+Enforce operator ownership in backend/Firestore security rules, not only by hiding UI controls.
+
+PHASE 10 — ADMIN PORTAL
+Extend the existing admin CMS to control:
+- Active cities, location aliases and stops.
+- Routes and route stops.
+- Operators, buses and scheduled trips.
+- Seat-layout templates and layout assignments.
+- Pickup/drop points and timings.
+- Fares, taxes/fees, coupons and cancellation policy.
+- Draft, pending approval, published, suspended and rejected listing states.
+- Inventory source labels (LIVE, CURATED, DEMO, ASSISTED_ONLY) and last verification timestamps.
+- Booking/payment status audit trails and CSV exports.
+Admin edits should sync to customer and operator views without requiring a reinstall. Use server-enforced admin authorization and audit sensitive changes. Never grant admin access because a client claims a role or because an email address matches a string.
+
+PHASE 11 — FIRESTORE SECURITY AND DATA CONSISTENCY
+Inspect the actual Firestore schema and existing rules before changing them.
+- Customers may read/write only permitted fields on their own profile and bookings.
+- Operators may manage only their own operator profile, buses, trips and allowed booking operations.
+- Only authorized admins may approve/publish listings or perform admin actions.
+- Seat holds and payment confirmation must be protected from arbitrary client writes.
+- Public users may read only fields intended for published listings.
+- Do not expose private admin notes or customer personal data in public listings or exports.
+- Provide exact manual Firebase deployment steps if rules or Cloud Functions need deployment. Do not claim cloud security is active until deployed and tested against the real project.
+
+PHASE 12 — TESTS AND ACCEPTANCE CRITERIA
+Add/update automated tests and run the existing suite. Do not merely write a report saying tests passed. Show actual command output and distinguish automated tests, emulator tests, cloud integration tests and physical-device tests.
+
+Required tests:
+1. User can enter a source city and choose a suggestion.
+2. User can enter a destination city and choose a suggestion.
+3. Source and destination can be swapped.
+4. Same source/destination is rejected.
+5. Missing source/destination/date is validated.
+6. Searching returns only matching published trips for the selected date.
+7. No results shows a useful empty state.
+8. Selecting a trip retains the exact route/date.
+9. Correct seater, sleeper, AC and Non-AC layout renders.
+10. Available seats can be selected; occupied/blocked/held seats cannot.
+11. Multiple seat prices and totals are correct.
+12. Two simultaneous attempts for one seat cannot both succeed.
+13. Hold expiry releases inventory exactly once.
+14. Pickup/drop points are from the selected trip and in valid route order.
+15. Passenger count matches selected seats.
+16. Payment success/failure/pending states are handled safely.
+17. Unverified payment never confirms a booking.
+18. Cancellation restores inventory once.
+19. Customer A cannot access Customer B's booking.
+20. Operator A cannot modify Operator B's trip.
+21. Unauthorized users cannot invoke admin actions.
+22. Admin/operator edits sync to customer search and seat maps.
+23. Data persists after navigation, process restart and sign-in on another device where cloud sync is configured.
+24. CSV/PDF exports contain correct booking data and exclude private notes where required.
+25. Layout works on a physical Android device and does not clip the seat map, pickup/drop controls or bottom action bar.
+
+FINAL DELIVERY REPORT
+When done, provide:
+1. Root cause of the source/destination failure.
+2. Files/classes changed.
+3. Firestore collections/models and rules changed.
+4. Features genuinely implemented vs. demo-only vs. requiring external setup.
+5. Exact test commands and actual results.
+6. Any Firebase rules/Cloud Functions deployment steps still required.
+7. A newly built APK only if the build actually succeeded; provide it as a real downloadable artifact, not just a remote file path.
+8. Remaining blockers, without hiding failures.
+
+Do not stop after making the screen look correct. The required outcome is a working route search and reservation journey whose data, seat availability, payments and role permissions are honest and consistent.

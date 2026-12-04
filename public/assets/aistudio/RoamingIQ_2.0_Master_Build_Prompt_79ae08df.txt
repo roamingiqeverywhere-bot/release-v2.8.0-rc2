@@ -1,0 +1,373 @@
+NEW APPLICATION: ROAMINGIQ 2.0
+MASTER BUILD PROMPT FOR GOOGLE AI STUDIO / GEMINI
+
+ROLE AND MISSION
+Act as a principal product architect, senior full-stack engineer, mobile engineer, backend engineer, security engineer, QA lead, DevOps engineer, and travel-marketplace domain expert. Build a production-oriented application named “RoamingIQ 2.0” from the current workspace/project. Do not merely provide a plan, mockup, tutorial, or code snippets: inspect the existing project, implement the application, run available checks, fix failures, and document anything that genuinely requires external credentials, commercial approval, or a human decision.
+
+The goal is a usable, secure, maintainable travel marketplace and travel community for India. It combines:
+1. Bus booking.
+2. Accommodation booking: hotels, hostels, resorts, villas, homestays and similar stays.
+3. Destination discovery and AI-assisted itinerary planning.
+4. Paid/custom trip requests with admin-assisted planning and customer-to-admin chat.
+5. Operator-listed packages and RoamingIQ-organised group trips/activities.
+6. A travel social network with profiles, posts, photos, videos, follows, likes, comments and sharing—but NO user-to-user direct messages.
+7. An admin portal, operator portal, booking/payment ledger and operator settlements.
+
+IMPORTANT PRODUCT SCOPE
+- Application name and visible brand: RoamingIQ 2.0.
+- Do NOT include train or flight booking in this release. Keep those categories hidden and disabled; do not present them as available products.
+- Focus on buses, accommodation, activities, packages, itineraries, custom trip requests and the social community.
+- Never pretend that an external API is connected when it is not. Never invent live fares, available seats, rooms, operators, booking confirmations, payment results, historical facts or opening hours.
+- If credentials or supplier approval are missing, implement a clear provider adapter/interface, safe configuration placeholders, and an explicitly labelled demo/curated mode. The application must distinguish LIVE, CURATED/ESTIMATE, DEMO and ASSISTED_ONLY inventory/statuses.
+- Do not claim that a booking is confirmed just because payment succeeded. Confirm only after the supplier/operator booking is confirmed, and implement a safe pending/reconciliation path.
+- Do not expose secret API keys in the mobile app, browser bundle, source control, logs, or client-side configuration.
+- Do not fabricate test results or claim deployment is complete unless it has actually been tested and deployed.
+
+FIRST ACTION: AUDIT THE WORKSPACE
+1. Inspect all files, project structure, existing app(s), package manifests, routes, database models, migrations, UI, tests and README.
+2. Determine whether the workspace is an existing project or a blank project. Preserve working features where safe; do not blindly overwrite useful code.
+3. Create a concise implementation checklist and then proceed to implement it—not just describe it.
+4. Identify the actual current stack and follow it if viable. If starting from scratch, use a maintainable architecture such as:
+   - Mobile app: Flutter (Android-first, responsive layouts).
+   - Backend: Python FastAPI.
+   - Database: PostgreSQL in production; SQLite only for local development/tests if appropriate.
+   - Admin/operator web portal: responsive web UI using the existing framework, or a well-structured frontend compatible with the project.
+   - Object storage for user uploads, package photos, documents and media; use a local development adapter when credentials are absent.
+5. If the existing repository uses a different working stack, do not rewrite it without a clear technical reason. Document the chosen architecture.
+
+BRAND AND UX
+Build a polished, premium, modern travel product—not a generic dashboard template.
+- Brand: RoamingIQ 2.0.
+- Tagline: “Travel Smarter. Explore More.”
+- Use a distinctive, accessible palette: deep navy for headings, warm cream/light neutral surfaces, teal/forest-green supporting accents and controlled warm-orange highlights. Maintain strong contrast and consistent design tokens.
+- Use high-quality destination imagery only from approved/legally usable sources or operator uploads. Add attribution and comply with each source's terms. If unavailable, use neutral placeholders and label them as placeholders; never use broken image URLs.
+- Provide loading, empty, error, offline, retry and success states on all important screens.
+- Ensure mobile-first responsive design, accessible labels, readable typography, validation messages and sensible navigation.
+- Avoid dead buttons, fake interactions, placeholder screens presented as finished features, and links that lead nowhere.
+- Use consistent date, currency (INR/₹), timezone, status and formatting conventions.
+- Support India as the initial market. Design localization so English, Hindi and Marathi can be added/used without hard-coded UI strings.
+
+USER TYPES AND ACCESS CONTROL
+Implement secure role-based access control enforced on the backend:
+1. Traveller/customer.
+2. Operator/business owner and permitted operator staff.
+3. RoamingIQ admin.
+4. Support/admin agent, if useful, with limited permissions.
+5. Optional trip captain/guide role for assigned trips.
+
+A user may have more than one role only when explicitly granted. Operators can access only their own business, inventory, bookings, documents and settlement records. Users must not be able to elevate their role by changing client requests. Admin actions must be authorized and audited.
+
+MODULE 1 — BUS AND ACCOMMODATION MARKETPLACE
+
+A. Bus listings and bookings
+- Search by origin, destination, date, passenger count and supported filters.
+- Display only verified live supplier results or clearly labelled curated/demo entries.
+- Bus result details: operator, bus type, departure/arrival time, journey duration, boarding/dropping points, fare, seat layout where provided, amenities where verified, cancellation policy, inventory source and last-updated time.
+- Support seat selection and temporary seat hold only when supported by the supplier; apply hold expiry and release seats on expiry/failure.
+- Recheck price and availability before payment and again at the appropriate booking step.
+- Booking lifecycle: draft/search → selected → hold/pending → payment pending → supplier confirmation pending → confirmed OR failed/expired/cancelled/refund pending/refunded.
+- Store supplier booking references and ticket details; provide an accessible booking detail/ticket screen and downloadable/shareable confirmation where permitted.
+- Implement cancellation/refund workflow according to supplier policy. Do not promise automatic refunds unless the provider integration supports it.
+- Avoid duplicate bookings through idempotency keys, request deduplication and safe retry behavior.
+- If no approved live bus API exists, allow admin-approved local operators to publish/manage inventory and/or show clearly labelled sample inventory. Do not misrepresent samples as live availability.
+
+B. Accommodation listings and bookings
+- Categories: hotels, hostels, resorts, villas, homestays and other approved stays.
+- Search by destination, check-in/check-out, guests and rooms; filter by budget, property type, amenities and verified attributes.
+- Property page: description, address/area, map, genuine images, amenities, room types, occupancy, policies, cancellation terms, check-in/out, price breakdown, inventory source and last updated.
+- Room availability and pricing must be rechecked before payment.
+- Booking lifecycle, confirmation, cancellations, refunds, invoices/receipts and customer notifications.
+- Directly onboarded properties can manage availability and bookings; external inventory must use an approved API/contract.
+- Do not display “instant confirmed” when the supplier only supports request-to-book.
+
+C. Activities and local experiences
+- Support operator listings for sightseeing tours, trekking, hiking, camping, beach activities, waterfall visits, historical tours, adventure activities and local experiences.
+- Show duration, meeting point, inclusions/exclusions, difficulty, age/safety restrictions, weather dependency, capacity, dates, price, operator, cancellation policy and contact/support information where applicable.
+- Require admin approval for listings and appropriate safety disclaimers. Do not publish dangerous or unverified claims.
+
+MODULE 2 — OPERATOR PORTAL AND ONBOARDING
+Build a separate operator mode/portal with:
+- Operator registration and application status.
+- Business type selection: bus operator, accommodation, activity/experience provider, package organiser or other approved category.
+- Business profile, contact details, address, service areas, images and required verification documents.
+- Admin review: pending, approved, rejected, suspended; record reasons and audit changes.
+- Operator dashboard: inventory, bookings, availability, calendar, pricing, customers needed for fulfilment, cancellation requests, payout ledger and reports.
+- Add/edit/deactivate listings; submit changes for review when required.
+- Bulk import/export through validated CSV/XLSX templates where appropriate, with preview, row-level validation errors, duplicate detection and rollback-safe import.
+- Operators may only manage their own records. Sensitive financial and customer data must be restricted.
+- Notifications for new bookings, cancellations, availability changes, settlement status and admin decisions.
+- Do not allow an operator to mark a payment as received or a payout as completed without verified backend records.
+
+MODULE 3 — DESTINATION DISCOVERY, RESEARCH AND AI ITINERARIES
+Build destination pages for Indian destinations and allow the admin to add more without a code deployment.
+
+Each destination can contain:
+- Overview, region/state, coordinates, best time to visit, travel duration suggestions and visitor guidance.
+- Attractions, beaches, historical sites, temples/cultural sites, nature, trekking, waterfalls, food, cafes and local experiences.
+- Historical and cultural context, local customs, accessibility, safety and responsible-tourism guidance.
+- Nearby places, suggested routes, distance/travel estimates and map links.
+- Food and restaurant suggestions, with source/verification date when practical.
+- Accommodation and operator packages when available.
+- How to reach by bus and road; do not show train/flight booking products in this release.
+- Seasonal suggestions for summer, monsoon and winter, with appropriate warnings for weather-sensitive activities.
+- Photos with source/license/attribution where required.
+- Source references, review date and confidence/status for factual information.
+
+AI research and generation requirements:
+- Use Gemini only from the backend, via a configurable GEMINI_API_KEY or the currently supported Google AI integration. Do not hard-code or expose keys.
+- Read the official current SDK/API requirements before implementing; do not assume old model names or deprecated methods.
+- AI should summarize and personalize structured, curated source material; it must not be treated as a source of truth for live inventory, prices, opening hours, history or transport schedules.
+- Store generated content with provenance, generation time, model/config metadata where appropriate, review status and admin edit controls.
+- Include admin review/publish workflow and content refresh workflow.
+- Provide safe fallback behavior when the AI key/quota/network is unavailable. Clearly indicate when content is curated or a fallback.
+- Never tell the user a live web search was performed if it was not.
+- If web research is implemented, use sources and licensing terms that permit the intended use; preserve source attribution and avoid copying protected content.
+- Avoid collecting unnecessary personal data in AI prompts.
+
+Itinerary planner inputs:
+- Starting location, destination(s), travel dates, duration, number of travellers, budget in INR, group composition, interests, pace, transport preferences, accommodation preference and accessibility needs.
+- Generate day-by-day plans with realistic sequencing, approximate travel time only when supported, estimated cost ranges, meal suggestions, attractions and rest time.
+- Show estimated budget breakdown and flag when the requested budget is not feasible.
+- Clearly label estimates, assumptions and unknowns.
+- Let users edit, regenerate selected days, save, duplicate, share and export itineraries.
+- Recommend bookable bus/stay/activity options only when actual inventory is available and suitable.
+- If the destination or availability is unsupported, offer a custom trip request rather than inventing inventory.
+
+MODULE 4 — CUSTOM TRIP REQUESTS, PAID PLANNING AND ADMIN CHAT
+Create an end-to-end custom request workflow:
+1. User selects a destination or describes a trip.
+2. Form collects start point, dates/flexibility, duration, number/ages of travellers as needed, budget, transport, stay type, interests, accessibility requirements and notes.
+3. Generate a unique request number and status.
+4. Allow a free initial enquiry if configured; show the exact price and inclusions before charging for a paid planning service.
+5. User pays the applicable planning fee through the configured payment provider, or selects “request a quotation” if unpaid enquiry is allowed.
+6. Request enters the admin/support queue.
+7. Admin can assign an agent, chat with the customer, ask questions, add internal notes, contact operators, create/edit a proposal, attach itinerary/quotation and set expiry.
+8. Customer can review the proposal, accept/reject/request changes and pay approved charges through the proper payment workflow.
+9. Admin coordinates reservations and adds booking confirmations/documents.
+10. Track statuses such as submitted, awaiting details, payment required, in planning, quotation sent, awaiting approval, approved, booking in progress, confirmed, completed, cancelled and refunded.
+11. Keep an immutable audit trail of price, status and communication events where appropriate.
+
+Chat rules:
+- Customer-to-RoamingIQ admin/support chat is permitted for trip assistance.
+- NO direct user-to-user messaging, inbox or chat requests in the social module.
+- Chat must support text, timestamps, read status, attachments with validation, reporting and retention controls.
+- Do not promise real-time availability if the app uses polling; accurately indicate connection state.
+- Admin must not expose internal notes to the customer.
+- Add rate limits and spam/abuse controls.
+
+MODULE 5 — PACKAGES, GROUP TRIPS AND ROAMINGIQ-ORGANISED EXPERIENCES
+Support both operator-listed packages and packages organised by RoamingIQ.
+
+Package fields:
+- Title, slug, destination(s), category, photos/video, description, itinerary by day, duration, dates, price, inclusions/exclusions, accommodation, transport, meals, activities, minimum/maximum group size, availability, booking deadline, cancellation/refund policy, safety notes, operator/organiser, guide/trip captain and contact/support details.
+- Categories include group, personal, family, adventure, trekking, hiking, camping, beaches, waterfalls, sightseeing, history/culture, monsoon, summer and winter trips.
+- Admin approval and moderation before public publication.
+- Customers can view, book, pay, cancel according to policy, receive confirmations and see meeting/departure information.
+- Capacity and seat allocation must be concurrency-safe; do not oversell.
+- Support waitlists only if properly implemented.
+- Trip captain dashboard for assigned trips: itinerary, participant list limited to necessary details, emergency contacts as authorized, check-in/attendance, announcements and incident escalation.
+- Keep customer personal information private; do not expose passenger lists publicly.
+- Track package economics: customer price, supplier costs, fees, refunds, commission and contribution. Distinguish gross sales from RoamingIQ revenue and profit.
+- If RoamingIQ is acting as organizer/merchant of record, clearly document the operational, tax, safety, insurance and consumer-protection requirements for human review before launch.
+
+MODULE 6 — TRAVEL SOCIAL COMMUNITY (NO USER-TO-USER CHAT)
+Build a travel-focused social layer:
+- Registration/login, username, profile photo, cover image, bio, travel interests and visited destinations.
+- Public/private account and post visibility controls where practical.
+- Follow/unfollow users; follower/following lists.
+- Create, edit and delete posts with photos and short videos, captions, destination tags and optional trip/itinerary references.
+- Feed of followed users and discovery/recommended content.
+- Likes, comments, replies if supported, sharing, bookmarks and reporting.
+- Profile sharing and shareable post links.
+- Hashtags/destination tags and search.
+- Moderation tools for admins: review reports, hide/remove posts, restrict accounts and record reasons.
+- Upload validation, file size/type limits, malware/content checks where available, signed upload/download URLs, rate limits and protection against abusive uploads.
+- Privacy controls, block/mute if appropriate, consent and deletion workflows.
+- NO direct messages, NO private chat between travellers, and NO user-to-user chat requests.
+- Admin/customer-support chat for custom travel requests remains a separate feature.
+- Add community rules and reporting flows. Do not claim that automated moderation is perfect.
+- Do not publicly expose precise live location, phone number, booking details or identity documents.
+
+MODULE 7 — ADMIN PORTAL, CONTENT MANAGEMENT AND ANALYTICS
+Build a secure, responsive admin portal with:
+- Overview cards for bookings, gross booking value, commission revenue, operator payable, pending settlements, cancellations/refunds, custom requests, package sales, user growth and reported content.
+- User/role management and audit log.
+- Operator verification and suspension.
+- Bus, accommodation, activity and package management.
+- Destination/content management, image updates and AI-generated content review.
+- CMS controls for home banners, cards, categories, posts/promotions, featured destinations, package images, text and app configuration.
+- Booking search and detailed booking timeline.
+- Payment status, reconciliation and refunds.
+- Commission rules by category/operator/agreement, with effective dates and audit trail.
+- Settlement ledger, daily reconciliation report, payout status and downloadable CSV/XLSX reports.
+- Custom trip request inbox and customer support chat.
+- Social moderation and reports.
+- Analytics with date filters, CSV exports and clearly defined metrics.
+- Role-specific access for admin/support/finance/content moderators.
+- Dangerous financial actions require confirmation, authorization and audit records.
+- Never store raw card details. Use the payment provider's secure flow/tokenization.
+- Admin portal must not rely on client-side checks alone.
+
+PAYMENTS, COMMISSIONS AND OPERATOR SETTLEMENTS
+Use Razorpay only after credentials and merchant configuration are supplied and the account is approved. The owner will provide Razorpay credentials later.
+Until then:
+- Implement a provider interface and a sandbox/mock payment adapter for local testing.
+- Mark mock payments unmistakably as TEST/DEMO and never treat them as real money.
+- Keep secrets in backend environment variables/secret manager.
+- Verify payment signatures/webhooks server-side using official current documentation.
+- Make webhook handling idempotent and tolerant of duplicate/out-of-order events.
+- Verify the supplier booking state independently of payment state.
+- Support pending payment, successful payment, failed payment, booking-confirmation pending, refund pending, refunded, partially refunded and reconciliation-required states as applicable.
+- Build transaction and commission ledgers. Every amount must be traceable to a booking/payment/refund.
+- Do not use floating-point arithmetic for money; use integer paise or a precise decimal type.
+- Calculate the operator payable amount from a documented rule and show itemized deductions.
+- EOD settlement report must reconcile customer collections, gateway settlements, supplier/operator amounts, commissions, refunds and discrepancies.
+- Do not automatically initiate actual payouts until a compliant payout provider/process, authorization and approval are configured.
+- Provide maker-checker approval or an equivalent review for payouts, plus audit history.
+- Explain in setup documentation that marketplace fund flows, escrow/settlement arrangements, GST/tax treatment, consumer protection and payment-provider approval require review by qualified professionals and the chosen provider.
+- Clearly disclose all customer-facing fees before payment.
+
+INTEGRATIONS AND CONFIGURATION
+Create clean provider adapters for:
+- Payment gateway: Razorpay, disabled until credentials/configuration exist.
+- AI: Gemini, disabled or fallback mode until key/configuration exists.
+- Maps/geocoding: prefer an appropriate OpenStreetMap-compatible service or other permitted provider; comply with rate limits and attribution. Do not assume the public OSM tile service is a free unlimited production backend.
+- Weather: use a permitted provider only if configured; otherwise label weather information unavailable and link to reliable sources if available.
+- Images: use operator uploads or licensed image providers with attribution and usage terms. Do not scrape arbitrary images.
+- Notifications: push/email/SMS/WhatsApp providers only when configured and authorized; provide in-app notifications as a baseline.
+- Bus and accommodation APIs: implement adapters only for suppliers whose commercial/API terms have been approved. Do not scrape or bypass supplier access controls.
+- Do not hard-code API keys. Add a .env.example with variable names and safe placeholders, never real secrets.
+- Provide a clear integration status screen for admins showing configured, unconfigured, sandbox, failed and live integrations without exposing secrets.
+- When a provider is missing, gracefully fall back to operator-managed inventory, curated content or a labelled unavailable state.
+
+SUGGESTED TECHNICAL ARCHITECTURE
+Adapt to the existing repository if viable. If new:
+Backend:
+- FastAPI with modular routers/services/schemas.
+- PostgreSQL in production, migrations (Alembic or suitable tool), constraints and indexes.
+- Authentication using secure, short-lived access tokens and refresh/session strategy; password hashing with a maintained secure library.
+- Email/phone verification where configured, password reset, logout/session revocation and rate limiting.
+- Pydantic validation and consistent error responses.
+- OpenAPI docs, health/readiness checks, structured logging and request IDs.
+- Background jobs for notifications, reconciliation, media processing and scheduled tasks when needed.
+- File storage abstraction; no large media stored as database blobs.
+- Tests for service logic, API routes, permissions and transactional workflows.
+Mobile:
+- Flutter if consistent with the existing project.
+- Feature-based folder structure, typed models, robust API client, secure token storage, state management consistent across features, offline/error/loading handling and deep links where appropriate.
+- Avoid embedding server secrets in the app.
+Admin/operator web:
+- Responsive layout, accessible forms, tables, search, filters, pagination and confirmation dialogs.
+Database entities should include (adapt as needed): users, roles/permissions, profiles, operators, operator_staff, verification_documents, destinations, attractions, content_sources, destination_content, itineraries, itinerary_days, buses, routes, schedules, seat_inventory/holds, properties, room_types, room_inventory, activities, packages, package_departures, bookings, booking_items, passengers/guests, payments, payment_events, refunds, commissions, operator_ledger, settlements, settlement_items, custom_trip_requests, support_conversations, support_messages, notifications, posts, post_media, follows, likes, comments, bookmarks, reports, moderation_actions, audit_logs, app_settings and integration_status.
+Do not create unnecessary duplicate models. Define foreign keys, unique constraints, status enums and deletion/retention behavior carefully.
+
+SECURITY, PRIVACY AND COMPLIANCE
+- Apply least privilege and server-side authorization to every sensitive route.
+- Validate and normalize all inputs.
+- Use parameterized database operations and protect against SQL injection, XSS, CSRF where applicable, SSRF, path traversal, insecure direct object references and mass assignment.
+- Rate-limit authentication, booking, comments, uploads and chat.
+- Use secure cookie/session settings for web where applicable and secure token storage on mobile.
+- CORS must be restricted to the actual app/admin origins in production.
+- Use HTTPS in production.
+- Do not log passwords, secrets, full payment data, identity documents or unnecessary personal information.
+- Add audit trails for admin, operator, payment, commission and settlement actions.
+- Provide privacy policy, terms, cancellation/refund policy, operator terms, community rules, data deletion/account closure workflow and consent notices as configurable draft content requiring legal review.
+- Follow applicable Indian privacy, consumer, tax and e-commerce obligations as reviewed by qualified professionals. Do not claim legal compliance without review.
+- Add backups, restore instructions, dependency updates and incident-response notes.
+- Protect user-generated content and make reporting/moderation operational.
+
+TESTING AND ACCEPTANCE CRITERIA
+Create and run tests wherever the environment permits. At minimum:
+1. Authentication, role permissions and cross-operator isolation.
+2. Operator onboarding and approval/rejection.
+3. Create/edit/approve/deactivate inventory.
+4. Search, filtering, pagination and no-result states.
+5. Fare/room price and availability recheck.
+6. Seat/room/package capacity concurrency and hold expiry where supported.
+7. Duplicate booking/payment/webhook protection.
+8. Payment success/failure/cancel and supplier confirmation failure.
+9. Refund and cancellation accounting.
+10. Commission calculations and rounding.
+11. Operator ledger and EOD reconciliation.
+12. Custom request, paid planning and admin chat permissions.
+13. Itinerary generation fallback without Gemini credentials.
+14. Content source/provenance and admin approval.
+15. Social posting, media validation, follow/unfollow, likes, comments and moderation.
+16. Explicitly verify that traveller-to-traveller messaging is absent.
+17. Upload access controls and privacy restrictions.
+18. Mobile/web responsive flows and error states.
+19. Database migrations from a clean database.
+20. Build, lint, static analysis and existing regression tests.
+
+Use test data that is clearly labelled. Do not test against real payment methods or live supplier bookings unless explicitly authorized. Fix failures and report any blocked tests with the exact reason.
+
+DEPLOYMENT AND OPERATIONS
+Prepare the project for deployment without pretending to deploy it if credentials/access are unavailable:
+- Production configuration and .env.example.
+- Dockerfile/docker-compose if suitable for the stack.
+- Database migration and seed commands.
+- Health checks and readiness checks.
+- Logging, error handling and basic monitoring hooks.
+- Storage configuration and backup/restore guide.
+- CORS, domain, HTTPS and secret-management instructions.
+- CI workflow for tests/lint/build where repository support exists.
+- Android build instructions and admin deployment instructions.
+- Database setup and production migration steps.
+- Rollback and incident recovery guidance.
+- Clear separation between local, test/sandbox and production environments.
+
+DEMO DATA AND CONTENT
+- Seed a small, realistic set of Indian destinations and example operators/packages only if appropriate.
+- Mark all sample operators, sample inventory, sample prices and sample bookings as DEMO.
+- Never let demo inventory enter a production search as real inventory.
+- Avoid false ratings, fake reviews or fabricated claims of partner relationships.
+- Provide admin import templates for destinations, attractions, bus inventory, accommodation, activities and packages.
+- Include validation, preview, duplicate handling and an import report.
+
+REQUIRED DELIVERABLES
+Complete the work in the actual project and provide:
+1. Working source code integrated into the workspace.
+2. Mobile application and admin/operator portal as applicable to the project.
+3. Backend API and database schema/migrations.
+4. Authentication, permissions and audit logs.
+5. All modules described above, implemented to the degree possible in the available environment.
+6. Automated tests and their real results.
+7. .env.example with placeholders only.
+8. README with architecture, setup, run, test, build and deployment instructions.
+9. API integration guide and provider-specific configuration checklist.
+10. Operator onboarding and settlement operations guide.
+11. Admin user guide.
+12. Test accounts/seed instructions for local testing, with non-production credentials only.
+13. Known limitations and a launch-blocker checklist.
+14. A module-by-module status matrix: DONE, PARTIAL, BLOCKED or NOT STARTED, with evidence.
+15. A list of all required external items: API credentials, approved supplier accounts, payment-gateway activation, domain, hosting, storage, notification credentials and business/legal decisions.
+16. Exact commands run and actual output/results for tests/builds; do not fabricate passing results.
+
+IMPLEMENTATION WORKFLOW
+Work in small, coherent steps:
+A. Audit existing code and report the actual stack and gaps.
+B. Define architecture and data model.
+C. Implement authentication, roles, permissions and audit logs.
+D. Implement operator onboarding and inventory management.
+E. Implement bus/accommodation/activity search and booking lifecycles.
+F. Implement payment provider abstraction, webhook safety, ledgers and settlement reports.
+G. Implement destination content, source tracking and AI itinerary generation/fallback.
+H. Implement custom trip request, admin chat, quotations and payment workflow.
+I. Implement packages/group trips and capacity management.
+J. Implement social community without user-to-user messaging.
+K. Implement admin analytics, CMS, moderation and exports.
+L. Add migrations, seed data, tests, documentation and deployment configuration.
+M. Run checks, fix issues, and report remaining external blockers.
+If time or context is limited, prioritize secure end-to-end workflows over superficial screens. Continue until all feasible tasks are implemented. Do not stop after producing a plan. Do not claim “complete” when core flows are mocked or untested.
+
+FINAL RESPONSE REQUIRED FROM YOU
+When finished, summarize:
+- What was actually implemented.
+- What works end-to-end.
+- What tests/builds were actually run and their results.
+- What remains blocked and why.
+- Which credentials/approvals the owner must provide later.
+- Exact commands to run the project locally and build the app.
+- Any security, payment, legal or supplier-approval items that must be completed before accepting real customer money.
+
+BEGIN NOW: inspect the current workspace and implement RoamingIQ 2.0 according to this specification. Do not respond with only a proposal.

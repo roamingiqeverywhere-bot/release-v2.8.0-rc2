@@ -1,0 +1,228 @@
+"""
+Unit tests for RoamingIQ Fix Pack Steps 1.4, 3, 4, and 6.4:
+- AI JSON parsing (including markdown-fenced JSON), Pydantic validation, 1 retry on malformed JSON
+- 24h caching for identical AI itinerary requests
+- Per-user daily AI rate limit (20/day)
+- Offline fallback when Gemini key is absent or provider fails
+- saved_trips CRUD persistence
+- 30 India destinations seed script + server-side search, category filtering & pagination
+- Support threads endpoint returning [] cleanly for a user with no tickets
+- CORS wildcard stripping
+"""
+
+import json
+import os
+import tempfile
+import unittest
+
+from backend.app.core import db
+from backend.app.core.cache import cache
+from backend.app.core.config import Settings, settings
+from backend.app.api.endpoints.destinations import list_destinations_catalog
+from backend.app.api.endpoints.support import list_support_threads
+from backend.app.services.ai_planner_service import (
+    AiItineraryRequest,
+    SaveTripRequest,
+    ai_daily_rate_limiter,
+    ai_planner_service,
+    parse_and_validate_itinerary_json,
+)
+from backend.scripts.seed_destinations import INDIA_DESTINATIONS_SEED, seed_30_india_destinations
+
+
+class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self._orig_db_path = settings.DATABASE_PATH
+        self._orig_db_url = settings.DATABASE_URL
+        self._orig_gemini_key = settings.GEMINI_API_KEY
+        settings.DATABASE_PATH = os.path.join(self._tmp.name, "test_fixpack.db")
+        settings.database_path = settings.DATABASE_PATH
+        settings.DATABASE_URL = ""
+        settings.database_url = ""
+        settings.GEMINI_API_KEY = ""
+        settings.gemini_api_key = ""
+        cache.clear()
+        db.init_db()
+
+    def tearDown(self):
+        settings.DATABASE_PATH = self._orig_db_path
+        settings.database_path = self._orig_db_path
+        settings.DATABASE_URL = self._orig_db_url
+        settings.database_url = self._orig_db_url
+        settings.GEMINI_API_KEY = self._orig_gemini_key
+        settings.gemini_api_key = self._orig_gemini_key
+        cache.clear()
+        self._tmp.cleanup()
+
+    def test_parse_valid_fenced_json_itinerary(self):
+        raw = """```json
+        {
+          "title": "3-Day Goa Coastal Escape",
+          "destination": "Goa",
+          "origin": "Pune",
+          "overview": "Sunsets, heritage streets, and beaches.",
+          "days": [
+            {
+              "day": 1,
+              "title": "North Goa Beaches & Fort Aguada",
+              "area_focus": "Calangute & Candolim",
+              "estimated_cost_inr": 2500,
+              "morning": [{"time": "09:00 AM", "title": "Fort Aguada", "description": "Sea views", "location": "Sinquerim", "estimated_cost_inr": 200}],
+              "afternoon": [{"time": "01:30 PM", "title": "Goan Thali Lunch", "description": "Local seafood", "location": "Candolim", "estimated_cost_inr": 600}],
+              "evening": [{"time": "06:00 PM", "title": "Chapora Sunset", "description": "Golden hour", "location": "Vagator", "estimated_cost_inr": 300}],
+              "meals": ["Poi & Omelette", "Fish Curry Rice"]
+            }
+          ],
+          "estimated_cost_inr": 7500,
+          "travel_tips": ["Rent a scooter with valid license"],
+          "budget_summary": {
+            "stay_inr": 3000,
+            "transport_inr": 1500,
+            "food_inr": 1800,
+            "activities_inr": 1200,
+            "total_inr": 7500,
+            "per_person_inr": 3750,
+            "within_budget": true,
+            "notes": "Comfortable mid-range budget."
+          }
+        }
+        ```"""
+        parsed = parse_and_validate_itinerary_json(raw)
+        self.assertEqual(parsed.destination, "Goa")
+        self.assertEqual(len(parsed.days), 1)
+        self.assertEqual(parsed.days[0].morning[0].title, "Fort Aguada")
+        self.assertEqual(parsed.budget_summary.total_inr, 7500)
+
+    def test_parse_invalid_json_raises(self):
+        with self.assertRaises(Exception):
+            parse_and_validate_itinerary_json("not json at all")
+
+    async def test_retry_once_on_invalid_json_then_cache_24h(self):
+        calls = {"count": 0}
+        valid_payload = json.dumps({
+            "title": "2-Day Hampi Ruins Trail",
+            "destination": "Hampi",
+            "origin": "Bengaluru",
+            "overview": "UNESCO boulder heritage.",
+            "days": [
+                {
+                    "day": 1,
+                    "title": "Virupaksha & Hemakuta",
+                    "area_focus": "Hampi Bazaar",
+                    "estimated_cost_inr": 2000,
+                    "morning": [{"time": "08:30 AM", "title": "Virupaksha Temple", "description": "Historic temple", "location": "Hampi", "estimated_cost_inr": 100}],
+                    "afternoon": [{"time": "02:00 PM", "title": "Vittala Stone Chariot", "description": "Iconic monument", "location": "Hampi", "estimated_cost_inr": 400}],
+                    "evening": [{"time": "05:45 PM", "title": "Matanga Hill Sunset", "description": "Panoramic sunset", "location": "Hampi", "estimated_cost_inr": 0}],
+                    "meals": ["Masala Dosa", "North Karnataka Thali"],
+                }
+            ],
+            "estimated_cost_inr": 4200,
+            "travel_tips": ["Carry a hat and water bottle."],
+            "budget_summary": {
+                "stay_inr": 1800,
+                "transport_inr": 1000,
+                "food_inr": 800,
+                "activities_inr": 600,
+                "total_inr": 4200,
+                "per_person_inr": 2100,
+                "within_budget": True,
+                "notes": "Well within budget.",
+            },
+        })
+
+        def flaky_llm(**kwargs):
+            calls["count"] += 1
+            if calls["count"] == 1:
+                return "{invalid json missing closing brace"
+            return valid_payload
+
+        req = AiItineraryRequest(destination="Hampi", origin="Bengaluru", days=2, travelers=2, budget_per_person_inr=4000, mood="Heritage")
+        first = await ai_planner_service.generate_itinerary(req, user_id="u_retry_test", llm_caller=flaky_llm)
+        self.assertEqual(first["source"], "ai")
+        self.assertFalse(first["cached"])
+        self.assertEqual(calls["count"], 2)  # Failed once, retried once and succeeded
+
+        # Identical second request should hit 24h cache without calling LLM again
+        second = await ai_planner_service.generate_itinerary(req, user_id="u_retry_test", llm_caller=flaky_llm)
+        self.assertTrue(second["cached"])
+        self.assertEqual(calls["count"], 2)
+
+    async def test_offline_fallback_when_no_api_key(self):
+        req = AiItineraryRequest(destination="Manali", origin="Delhi", days=3, travelers=2, budget_per_person_inr=8000, mood="Hill")
+        res = await ai_planner_service.generate_itinerary(req, user_id="u_offline_test")
+        self.assertEqual(res["status"], "SUCCESS")
+        self.assertEqual(res["source"], "offline_smart_planner")
+        self.assertEqual(len(res["itinerary"]["days"]), 3)
+        self.assertNotIn("unconfigured", str(res.get("notice") or "").lower())
+
+    def test_daily_rate_limit_enforces_20_per_day(self):
+        uid = "u_rl_daily_check"
+        for i in range(20):
+            allowed, limit = ai_planner_service.check_daily_rate_limit(uid)
+            self.assertTrue(allowed, f"Call {i+1} should be allowed")
+            self.assertEqual(limit, 20)
+        allowed_21st, _ = ai_planner_service.check_daily_rate_limit(uid)
+        self.assertFalse(allowed_21st)
+
+    def test_saved_trips_crud_persistence(self):
+        saved = ai_planner_service.save_trip(
+            "u_saver_1",
+            SaveTripRequest(
+                title="3-Day Gokarna Trek",
+                destination="Gokarna",
+                params={"days": 3, "travelers": 2},
+                itinerary={"days": [{"day": 1, "title": "Kudle & Om Beach"}]},
+            ),
+        )
+        listed = ai_planner_service.list_saved_trips("u_saver_1")
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["id"], saved["id"])
+        self.assertEqual(listed[0]["destination"], "Gokarna")
+
+        # Other user cannot delete
+        with self.assertRaises(PermissionError):
+            ai_planner_service.delete_saved_trip("u_other", saved["id"])
+
+        self.assertTrue(ai_planner_service.delete_saved_trip("u_saver_1", saved["id"]))
+        self.assertEqual(len(ai_planner_service.list_saved_trips("u_saver_1")), 0)
+
+    async def test_30_india_destinations_seed_search_filter_pagination(self):
+        self.assertEqual(len(INDIA_DESTINATIONS_SEED), 30)
+        seeded = seed_30_india_destinations()
+        self.assertEqual(seeded, 30)
+
+        page1 = await list_destinations_catalog(search=None, category=None, page=1, limit=10)
+        self.assertGreaterEqual(page1["total"], 30)
+        self.assertEqual(len(page1["destinations"]), 10)
+        self.assertTrue(page1["has_more"])
+
+        beaches = await list_destinations_catalog(search=None, category="Beach", page=1, limit=50)
+        self.assertGreaterEqual(beaches["total"], 5)
+        self.assertTrue(any(d["name"] == "Goa" for d in beaches["destinations"]))
+
+        search_hampi = await list_destinations_catalog(search="Hampi", category=None, page=1, limit=10)
+        self.assertEqual(search_hampi["total"], 1)
+        self.assertEqual(search_hampi["destinations"][0]["name"], "Hampi")
+
+    async def test_support_threads_returns_empty_list_cleanly(self):
+        res = await list_support_threads(current_user={"user_id": "fresh_user_no_tickets", "role": "CUSTOMER"})
+        self.assertEqual(res["threads"], [])
+        self.assertEqual(res["total"], 0)
+
+    def test_cors_never_allows_wildcard_origin(self):
+        orig_env = os.environ.get("ALLOWED_ORIGINS")
+        try:
+            os.environ["ALLOWED_ORIGINS"] = "*,https://roamingiq.in"
+            s = Settings()
+            self.assertNotIn("*", s.ALLOWED_ORIGINS)
+            self.assertIn("https://roamingiq.in", s.ALLOWED_ORIGINS)
+        finally:
+            if orig_env is None:
+                os.environ.pop("ALLOWED_ORIGINS", None)
+            else:
+                os.environ["ALLOWED_ORIGINS"] = orig_env
+
+
+if __name__ == "__main__":
+    unittest.main()

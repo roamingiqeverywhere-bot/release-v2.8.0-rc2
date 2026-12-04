@@ -1,0 +1,472 @@
+import time
+import uuid
+from typing import Dict, Any, Optional, List
+try:
+    from fastapi import APIRouter, Depends
+except ImportError:
+    class APIRouter:
+        def __init__(self, *args, **kwargs): pass
+        def post(self, *args, **kwargs): return lambda f: f
+        def get(self, *args, **kwargs): return lambda f: f
+        def put(self, *args, **kwargs): return lambda f: f
+        def delete(self, *args, **kwargs): return lambda f: f
+    def Depends(dependency=None): return dependency
+
+try:
+    from pydantic import BaseModel
+except ImportError:
+    class BaseModel:
+        def __init__(self, **data):
+            for k, v in data.items():
+                setattr(self, k, v)
+        def dict(self):
+            return self.__dict__
+
+from ...core.config import settings
+from ...core.db import connect, connect_write_tx, lock_row_clause
+from ...core.auth import (
+    HTTPException,
+    get_current_user,
+    check_owner_or_admin,
+    check_operator_ownership,
+    log_security_event
+)
+from ...services.firestore_sync import firestore_sync
+
+router = APIRouter(prefix="/bookings", tags=["Bookings & Transactions"])
+
+class CreateBookingRequest(BaseModel):
+    item_id: str
+    item_title: str
+    category: str # STAY, BUS, PACKAGE, ACTIVITY
+    amount_paid_inr: int
+    operator_id: str
+    date: str
+    guest_name: str
+    sub_item_id: Optional[str] = ""
+    payment_mode: Optional[str] = "UNPAID"
+    passenger_count: Optional[int] = 1
+    passenger_phone: Optional[str] = ""
+    notes: Optional[str] = ""
+
+class UpdateStatusRequest(BaseModel):
+    status: str # REQUESTED, PENDING_OPERATOR_CONFIRMATION, ACCEPTED, PAYMENT_PENDING, PAID, CONFIRMED, REJECTED, CANCELLED, REFUND_PENDING, REFUNDED
+    reason: Optional[str] = ""
+
+VALID_STATUSES = {
+    "REQUESTED",
+    "PENDING_OPERATOR_CONFIRMATION",
+    "ACCEPTED",
+    "PAYMENT_PENDING",
+    "PAID",
+    "CONFIRMED",
+    "REJECTED",
+    "CANCELLED",
+    "REFUND_PENDING",
+    "REFUNDED"
+}
+
+def seed_default_bookings():
+    if settings.ENVIRONMENT == "production" or "production" in settings.DATABASE_PATH:
+        # In production, launch with exactly zero customer bookings
+        return
+    with connect() as c:
+        count = c.execute("SELECT COUNT(*) n FROM bookings").fetchone()["n"]
+        if count == 0:
+            defaults = [
+                ("RIQ245678", "user_akash", "op_beachhouse", "stay_beachhouse", "Goa - Hotel Booking", "STAY", 4996, "CONFIRMED", "2026-11-28", "REF-HTL-245", "Akash Wanve", "room_deluxe", "UPI"),
+                ("RIQ245621", "user_akash", "op_vrl", "b1", "Pune -> Goa (Bus)", "BUS", 1250, "CONFIRMED", "2026-11-27", "REF-BUS-901", "Akash Wanve", "L1", "UPI"),
+                ("RIQ345600", "user_akash", "op_konkan", "pkg_konkan", "Konkan Package", "PACKAGE", 31960, "PENDING_OPERATOR_CONFIRMATION", "2026-12-05", "REF-PKG-442", "Akash Wanve", "", "UNPAID"),
+            ]
+            for b in defaults:
+                c.execute("""
+                INSERT OR REPLACE INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, sub_item_id, payment_mode, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (*b, time.time()))
+
+try:
+    seed_default_bookings()
+except Exception:
+    pass
+
+@router.get("")
+async def list_bookings(
+    category: Optional[str] = None,
+    limit: int = 100,
+    offset: int = 0,
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    role = current_user.get("role")
+    user_id = current_user.get("user_id")
+    operator_id = current_user.get("operator_id")
+    safe_limit = max(1, min(limit, 250))
+    safe_offset = max(0, offset)
+
+    with connect() as c:
+        if role in ("ADMIN", "SUPERADMIN"):
+            if category and category != "All":
+                rows = c.execute(
+                    "SELECT * FROM bookings WHERE category=? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    (category.upper(), safe_limit, safe_offset),
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT * FROM bookings ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    (safe_limit, safe_offset),
+                ).fetchall()
+        elif role == "OPERATOR":
+            if category and category != "All":
+                rows = c.execute(
+                    "SELECT * FROM bookings WHERE operator_id=? AND category=? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    (operator_id, category.upper(), safe_limit, safe_offset),
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT * FROM bookings WHERE operator_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    (operator_id, safe_limit, safe_offset),
+                ).fetchall()
+        else:
+            if category and category != "All":
+                rows = c.execute(
+                    "SELECT * FROM bookings WHERE user_id=? AND category=? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    (user_id, category.upper(), safe_limit, safe_offset),
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT * FROM bookings WHERE user_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                    (user_id, safe_limit, safe_offset),
+                ).fetchall()
+
+    return [dict(r) for r in rows]
+
+@router.post("")
+async def create_booking(
+    body: CreateBookingRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    user_id = current_user.get("user_id")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required to create a booking")
+
+    from ...core.config import normalize_environment
+    if normalize_environment(settings.ENVIRONMENT) == "demo" or str(user_id).lower() in ("demo_explorer", "demo_customer_999") or str(current_user.get("role", "")).upper() == "DEMO_EXPLORER":
+        raise HTTPException(status_code=403, detail="Demo accounts and Demo runtime cannot persist real bookings")
+    if (body.item_id or "").strip().upper().startswith("DEMO-"):
+        raise HTTPException(status_code=400, detail="Simulated Demo items cannot be booked as real orders")
+
+    cat_upper = (body.category or "").strip().upper()
+    pax = max(1, body.passenger_count or 1)
+    server_amount_inr = int(body.amount_paid_inr or 0)
+
+    # Duplicate Booking Prevention & Server-side Price Verification
+    with connect() as c:
+        if cat_upper == "PACKAGE" and body.item_id:
+            pkg = c.execute("SELECT price_inr, discounted_price_inr FROM packages WHERE id=?", (body.item_id,)).fetchone()
+            if pkg:
+                unit_price = pkg["discounted_price_inr"] if (pkg["discounted_price_inr"] or 0) > 0 else pkg["price_inr"]
+                server_amount_inr = int(unit_price) * pax
+        elif cat_upper == "ACTIVITY" and body.item_id:
+            act = c.execute("SELECT price_inr, discounted_price_inr FROM activities WHERE id=?", (body.item_id,)).fetchone()
+            if act:
+                unit_price = act["discounted_price_inr"] if (act["discounted_price_inr"] or 0) > 0 else act["price_inr"]
+                server_amount_inr = int(unit_price) * pax
+
+        if server_amount_inr <= 0:
+            raise HTTPException(status_code=422, detail="Booking amount must be greater than zero")
+
+        if body.sub_item_id:
+            duplicate = c.execute("""
+            SELECT id FROM bookings
+            WHERE user_id=? AND item_id=? AND sub_item_id=? AND date=? AND status NOT IN ('CANCELLED', 'REJECTED')
+            """, (user_id, body.item_id, body.sub_item_id, body.date)).fetchone()
+            if duplicate:
+                log_security_event("BOOKING_DUPLICATE_REJECTED", user_id, current_user.get("role", "CUSTOMER"), "REJECTED", f"Duplicate booking prevented for seat/room {body.sub_item_id}")
+                raise HTTPException(status_code=409, detail="A booking for this item and date already exists for your account.")
+
+        booking_id = f"RIQ{int(time.time() * 1000) % 10000000:07d}"
+        ref_no = f"REF-{cat_upper[:3]}-{uuid.uuid4().hex[:6].upper()}"
+        initial_status = "PENDING_OPERATOR_CONFIRMATION" if body.payment_mode == "ASSISTED_OPERATOR_CONFIRMATION" else "REQUESTED"
+        now = time.time()
+        res_expires_at = now + 1800
+
+        c.execute("""
+        INSERT INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, sub_item_id, payment_mode, passenger_count, passenger_phone, notes, reservation_expires_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            booking_id,
+            user_id,
+            body.operator_id,
+            body.item_id,
+            body.item_title,
+            cat_upper,
+            server_amount_inr,
+            initial_status,
+            body.date,
+            ref_no,
+            body.guest_name,
+            body.sub_item_id,
+            body.payment_mode,
+            pax,
+            body.passenger_phone or "",
+            body.notes or "",
+            res_expires_at,
+            now
+        ))
+
+    log_security_event("BOOKING_CREATED", user_id, current_user.get("role", "CUSTOMER"), "SUCCESS", f"Booking {booking_id} created for {body.item_title}", target_resource_id=booking_id)
+
+    if firestore_sync.enabled:
+        await firestore_sync.sync_booking({
+            "id": booking_id,
+            "user_id": user_id,
+            "item_title": body.item_title,
+            "category": cat_upper,
+            "amount_paid_inr": server_amount_inr,
+            "status": initial_status,
+            "date": body.date,
+            "reference_number": ref_no,
+            "operator_id": body.operator_id
+        })
+
+    return {
+        "status": "SUCCESS",
+        "booking_id": booking_id,
+        "reference_number": ref_no,
+        "booking_status": initial_status,
+        "amount_paid_inr": server_amount_inr,
+        "message": "Booking request successfully recorded."
+    }
+
+@router.get("/{booking_id}")
+async def get_booking_details(
+    booking_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    with connect() as c:
+        row = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
+
+    if not row:
+        raise HTTPException(status_code=404, detail="Booking record not found")
+
+    b = dict(row)
+    role = current_user.get("role")
+    user_id = current_user.get("user_id")
+    operator_id = current_user.get("operator_id")
+
+    # Strict Data Isolation:
+    # 1. Admin can view
+    # 2. Customer can ONLY view their own booking
+    # 3. Operator can ONLY view bookings assigned to their operator_id
+    if role in ("ADMIN", "SUPERADMIN"):
+        pass
+    elif role == "OPERATOR":
+        if b["operator_id"] != operator_id:
+            log_security_event("BOOKING_ACCESS_DENIED", user_id, "OPERATOR", "FORBIDDEN", f"Operator '{operator_id}' attempted to access booking '{booking_id}' belonging to operator '{b['operator_id']}'", target_resource_id=booking_id)
+            raise HTTPException(status_code=403, detail="Access denied: You are not authorized to view this booking")
+    else:
+        if b["user_id"] != user_id:
+            log_security_event("BOOKING_ACCESS_DENIED", user_id, "CUSTOMER", "FORBIDDEN", f"User '{user_id}' attempted to access booking '{booking_id}' belonging to user '{b['user_id']}'", target_resource_id=booking_id)
+            raise HTTPException(status_code=403, detail="Access denied: You do not own this booking")
+
+    return b
+
+@router.post("/{booking_id}/status")
+async def update_booking_status(
+    booking_id: str,
+    body: UpdateStatusRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    target_status = body.status.upper()
+    if target_status not in VALID_STATUSES:
+        raise HTTPException(status_code=422, detail=f"Invalid booking status '{body.status}'")
+
+    role = current_user.get("role")
+    user_id = current_user.get("user_id")
+    operator_id = current_user.get("operator_id")
+    denied_audit = None
+
+    # 0. No client or manual status endpoint call may mark a booking PAID directly.
+    if target_status == "PAID":
+        log_security_event(
+            "STATUS_UPDATE_DENIED",
+            user_id,
+            role or "UNKNOWN",
+            "FORBIDDEN",
+            f"Caller '{user_id}' ({role}) attempted to set booking '{booking_id}' to PAID via status endpoint",
+            target_resource_id=booking_id,
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Clients cannot set booking status to PAID directly. Payment status is updated exclusively by authoritative payment reconciliation.",
+        )
+
+    with connect_write_tx() as c:
+        row = c.execute(
+            f"SELECT * FROM bookings WHERE id=?{lock_row_clause(c)}",
+            (booking_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Booking record not found")
+
+        b = dict(row)
+        current_status = str(b.get("status") or "").strip().upper()
+
+        if role in ("ADMIN", "SUPERADMIN"):
+            # Admin can transition operational statuses (excluding direct PAID bypass above)
+            pass
+        elif role == "OPERATOR":
+            # Operator can only transition bookings assigned to them
+            if b["operator_id"] != operator_id:
+                denied_audit = (
+                    "STATUS_UPDATE_DENIED",
+                    user_id,
+                    "OPERATOR",
+                    "FORBIDDEN",
+                    f"Operator '{operator_id}' attempted status update on booking '{booking_id}' owned by '{b['operator_id']}'",
+                    booking_id,
+                )
+            elif target_status not in ("ACCEPTED", "REJECTED", "CONFIRMED"):
+                raise HTTPException(status_code=403, detail=f"Operators cannot set booking status to '{target_status}'")
+            elif target_status == "CONFIRMED" and current_status in ("AWAITING_UPI_VERIFICATION", "PAYMENT_PENDING", "PAYMENT_FAILED", "PAYMENT_REJECTED"):
+                raise HTTPException(status_code=403, detail="Operators cannot confirm a booking awaiting payment verification")
+        else:
+            # Customer can only cancel their own booking
+            if b["user_id"] != user_id:
+                denied_audit = (
+                    "STATUS_UPDATE_DENIED",
+                    user_id,
+                    "CUSTOMER",
+                    "FORBIDDEN",
+                    f"User '{user_id}' attempted status update on booking '{booking_id}' owned by '{b['user_id']}'",
+                    booking_id,
+                )
+            elif target_status not in ("CANCELLED", "REFUND_PENDING"):
+                raise HTTPException(status_code=403, detail="Customers can only cancel bookings")
+
+        if denied_audit is None:
+            # P1-2 / P1-4: Prevent silent overwrite of settled or refunded bookings under concurrency.
+            if current_status == "REFUNDED" and target_status != "REFUNDED":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Booking is already REFUNDED and cannot transition to another state.",
+                )
+            if target_status == "CANCELLED" and current_status in ("PAID", "CONFIRMED", "REFUND_PENDING", "REFUNDED"):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Booking is already {current_status} and cannot be cancelled directly. Please use the refund workflow.",
+                )
+
+            c.execute("UPDATE bookings SET status=? WHERE id=?", (target_status, booking_id))
+
+    if denied_audit is not None:
+        log_security_event(
+            denied_audit[0],
+            denied_audit[1],
+            denied_audit[2],
+            denied_audit[3],
+            denied_audit[4],
+            target_resource_id=denied_audit[5],
+        )
+        detail = (
+            "Access denied: Operator is not authorized to update this booking"
+            if denied_audit[2] == "OPERATOR"
+            else "Access denied: You do not own this booking"
+        )
+        raise HTTPException(status_code=403, detail=detail)
+
+    log_security_event("BOOKING_STATUS_UPDATED", user_id, role, "SUCCESS", f"Booking {booking_id} status changed from {b['status']} to {target_status}", target_resource_id=booking_id)
+    
+    if firestore_sync.enabled:
+        await firestore_sync.sync_booking({
+            "id": booking_id,
+            "user_id": b["user_id"],
+            "item_title": b["item_title"],
+            "category": b["category"],
+            "amount_paid_inr": b["amount_paid_inr"],
+            "status": target_status,
+            "date": b["date"],
+            "reference_number": b["reference_number"],
+            "operator_id": b["operator_id"]
+        })
+
+    return {
+        "status": "SUCCESS",
+        "booking_id": booking_id,
+        "previous_status": b["status"],
+        "new_status": target_status,
+        "message": f"Booking status updated to {target_status}"
+    }
+
+class CancelBookingRequest(BaseModel):
+    reason: Optional[str] = ""
+
+@router.post("/{booking_id}/cancel")
+async def cancel_booking(
+    booking_id: str,
+    body: Optional[CancelBookingRequest] = None,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    reason = body.reason if body and body.reason else "Cancelled by user"
+    return await update_booking_status(
+        booking_id=booking_id,
+        body=UpdateStatusRequest(status="CANCELLED", reason=reason),
+        current_user=current_user,
+    )
+
+@router.get("/{booking_id}/invoice")
+async def get_booking_invoice(
+    booking_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    """
+    Retrieves the authoritative backend invoice for a booking.
+    Invoices are ONLY issued after payment/confirmation is verified on the backend.
+    """
+    with connect() as c:
+        row = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Booking record not found")
+
+        b = dict(row)
+        role = current_user.get("role")
+        user_id = current_user.get("user_id")
+        operator_id = current_user.get("operator_id")
+
+        if role in ("ADMIN", "SUPERADMIN"):
+            pass
+        elif role == "OPERATOR":
+            if b["operator_id"] != operator_id:
+                raise HTTPException(status_code=403, detail="Access denied: You are not authorized to view this invoice")
+        else:
+            if b["user_id"] != user_id:
+                raise HTTPException(status_code=403, detail="Access denied: You do not own this booking")
+
+        inv = c.execute("SELECT * FROM invoices WHERE booking_id=?", (booking_id,)).fetchone()
+        if inv:
+            return {"status": "SUCCESS", "invoice": dict(inv)}
+
+        if b["status"] not in ("PAID", "CONFIRMED"):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Invoice unavailable while booking status is '{b['status']}'. Payment must be verified on the backend first."
+            )
+
+        total = int(b["amount_paid_inr"] or 0)
+        base = int(round(total / 1.05))
+        tax = total - base
+        inv_id = f"inv_{uuid.uuid4().hex[:10]}"
+        inv_number = f"RIQ-INV-{booking_id}"
+        now = time.time()
+        c.execute("""
+            INSERT OR IGNORE INTO invoices (
+                id, invoice_number, booking_id, user_id, customer_name, item_title,
+                category, base_amount_inr, tax_amount_inr, fee_amount_inr, total_amount_inr,
+                payment_status, issued_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'PAID', ?)
+        """, (
+            inv_id, inv_number, booking_id, b["user_id"], b["guest_name"], b["item_title"],
+            b["category"], base, tax, total, now
+        ))
+        inv = c.execute("SELECT * FROM invoices WHERE booking_id=?", (booking_id,)).fetchone()
+        return {"status": "SUCCESS", "invoice": dict(inv)}
+

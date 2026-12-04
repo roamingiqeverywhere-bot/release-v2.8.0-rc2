@@ -1,0 +1,437 @@
+import json
+import time
+import uuid
+from typing import List, Optional, Dict, Any
+try:
+    from fastapi import APIRouter, Depends, Query, Header
+except ImportError:
+    class APIRouter:
+        def __init__(self, *args, **kwargs): pass
+        def post(self, *args, **kwargs): return lambda f: f
+        def get(self, *args, **kwargs): return lambda f: f
+        def put(self, *args, **kwargs): return lambda f: f
+        def delete(self, *args, **kwargs): return lambda f: f
+    def Header(default=None): return default
+    def Depends(dependency=None): return dependency
+    def Query(default=None, **kwargs): return default
+
+try:
+    from pydantic import BaseModel
+except ImportError:
+    class BaseModel:
+        def __init__(self, **data):
+            for k, v in data.items():
+                setattr(self, k, v)
+        def dict(self):
+            return self.__dict__
+
+from ...core.db import connect
+from ...core.auth import get_current_user, check_owner_or_admin, HTTPException
+from ...core.cache import cache
+
+router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
+
+class PackageCreateRequest(BaseModel):
+    title: str
+    destination: str
+    category: str
+    description: str
+    highlights: List[str] = []
+    cover_image_url: str
+    gallery: List[str] = []
+    price_inr: int
+    discounted_price_inr: Optional[int] = 0
+    duration_days: int
+    duration_nights: int
+    inclusions: List[str] = []
+    exclusions: List[str] = []
+    terms: List[str] = []
+    cancellation_policy: str = "Free cancellation up to 7 days before trip start."
+    itinerary: List[Dict[str, Any]] = []
+    min_group_size: int = 1
+    max_group_size: int = 20
+    is_featured: bool = False
+    is_trending: bool = False
+    is_recommended: bool = False
+    status: str = "PUBLISHED"
+    booking_deadline_days: int = 3
+    departure_dates: List[str] = []
+    operator_id: Optional[str] = ""
+    operator_name: Optional[str] = ""
+
+class PackageUpdateRequest(BaseModel):
+    title: Optional[str] = None
+    destination: Optional[str] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
+    highlights: Optional[List[str]] = None
+    cover_image_url: Optional[str] = None
+    gallery: Optional[List[str]] = None
+    price_inr: Optional[int] = None
+    discounted_price_inr: Optional[int] = None
+    duration_days: Optional[int] = None
+    duration_nights: Optional[int] = None
+    inclusions: Optional[List[str]] = None
+    exclusions: Optional[List[str]] = None
+    terms: Optional[List[str]] = None
+    cancellation_policy: Optional[str] = None
+    itinerary: Optional[List[Dict[str, Any]]] = None
+    min_group_size: Optional[int] = None
+    max_group_size: Optional[int] = None
+    is_featured: Optional[bool] = None
+    is_trending: Optional[bool] = None
+    is_recommended: Optional[bool] = None
+    status: Optional[str] = None
+    booking_deadline_days: Optional[int] = None
+    operator_id: Optional[str] = None
+    operator_name: Optional[str] = None
+
+@router.get("")
+async def list_packages(
+    category: Optional[str] = None,
+    destination: Optional[str] = None,
+    max_price: Optional[int] = None,
+    min_days: Optional[int] = None,
+    max_days: Optional[int] = None,
+    search: Optional[str] = None,
+    featured_only: Optional[bool] = False,
+    include_all_status: Optional[bool] = False,
+    limit: int = 100,
+    offset: int = 0,
+    authorization: Optional[str] = Header(None)
+):
+    """Browse and filter published packages."""
+    limit = max(1, min(int(limit or 100), 500))
+    offset = max(0, int(offset or 0))
+    with connect() as c:
+        query = "SELECT * FROM packages WHERE 1=1"
+        params = []
+
+        if not include_all_status:
+            query += " AND status = 'PUBLISHED'"
+
+        if category and category != "All":
+            query += " AND category = ?"
+            params.append(category)
+
+        if destination and destination != "All":
+            query += " AND LOWER(destination) LIKE ?"
+            params.append(f"%{destination.lower()}%")
+
+        if max_price:
+            query += " AND price_inr <= ?"
+            params.append(max_price)
+
+        if min_days:
+            query += " AND duration_days >= ?"
+            params.append(min_days)
+
+        if max_days:
+            query += " AND duration_days <= ?"
+            params.append(max_days)
+
+        if featured_only:
+            query += " AND is_featured = 1"
+
+        if search:
+            query += " AND (LOWER(title) LIKE ? OR LOWER(destination) LIKE ? OR LOWER(description) LIKE ?)"
+            s = f"%{search.lower()}%"
+            params.extend([s, s, s])
+
+        query += " ORDER BY is_featured DESC, is_trending DESC, created_at DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+        rows = c.execute(query, params).fetchall()
+
+        result = []
+        for r in rows:
+            pkg_dict = dict(r)
+            pkg_id = pkg_dict["id"]
+            
+            # Attach departures
+            deps = c.execute(
+                "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
+                (pkg_id,)
+            ).fetchall()
+
+            result.append({
+                "id": pkg_dict["id"],
+                "title": pkg_dict["title"],
+                "destination": pkg_dict["destination"],
+                "category": pkg_dict["category"],
+                "description": pkg_dict["description"],
+                "highlights": json.loads(pkg_dict.get("highlights_json") or "[]"),
+                "cover_image_url": pkg_dict["cover_image_url"],
+                "gallery": json.loads(pkg_dict.get("gallery_json") or "[]"),
+                "price_inr": pkg_dict["price_inr"],
+                "discounted_price_inr": pkg_dict.get("discounted_price_inr") or 0,
+                "duration_days": pkg_dict["duration_days"],
+                "duration_nights": pkg_dict["duration_nights"],
+                "inclusions": json.loads(pkg_dict.get("inclusions_json") or "[]"),
+                "exclusions": json.loads(pkg_dict.get("exclusions_json") or "[]"),
+                "terms": json.loads(pkg_dict.get("terms_json") or "[]"),
+                "cancellation_policy": pkg_dict.get("cancellation_policy") or "",
+                "itinerary": json.loads(pkg_dict.get("itinerary_json") or "[]"),
+                "min_group_size": pkg_dict.get("min_group_size", 1),
+                "max_group_size": pkg_dict.get("max_group_size", 20),
+                "booked_count": pkg_dict.get("booked_count", 0),
+                "is_featured": bool(pkg_dict.get("is_featured", 0)),
+                "is_trending": bool(pkg_dict.get("is_trending", 0)),
+                "is_recommended": bool(pkg_dict.get("is_recommended", 0)),
+                "status": pkg_dict.get("status", "PUBLISHED"),
+                "booking_deadline_days": pkg_dict.get("booking_deadline_days", 3),
+                "operator_id": pkg_dict.get("operator_id") or "",
+                "operator_name": pkg_dict.get("operator_name") or "",
+                "departures": [dict(d) for d in deps],
+                "created_at": pkg_dict["created_at"],
+                "updated_at": pkg_dict["updated_at"]
+            })
+
+        return {"packages": result, "total": len(result)}
+
+@router.get("/{package_id}")
+async def get_package_detail(package_id: str):
+    """Retrieve full package details with itinerary and active departures."""
+    with connect() as c:
+        row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Package not found")
+        
+        pkg_dict = dict(row)
+        deps = c.execute(
+            "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
+            (package_id,)
+        ).fetchall()
+
+        return {
+            "id": pkg_dict["id"],
+            "title": pkg_dict["title"],
+            "destination": pkg_dict["destination"],
+            "category": pkg_dict["category"],
+            "description": pkg_dict["description"],
+            "highlights": json.loads(pkg_dict.get("highlights_json") or "[]"),
+            "cover_image_url": pkg_dict["cover_image_url"],
+            "gallery": json.loads(pkg_dict.get("gallery_json") or "[]"),
+            "price_inr": pkg_dict["price_inr"],
+            "discounted_price_inr": pkg_dict.get("discounted_price_inr") or 0,
+            "duration_days": pkg_dict["duration_days"],
+            "duration_nights": pkg_dict["duration_nights"],
+            "inclusions": json.loads(pkg_dict.get("inclusions_json") or "[]"),
+            "exclusions": json.loads(pkg_dict.get("exclusions_json") or "[]"),
+            "terms": json.loads(pkg_dict.get("terms_json") or "[]"),
+            "cancellation_policy": pkg_dict.get("cancellation_policy") or "",
+            "itinerary": json.loads(pkg_dict.get("itinerary_json") or "[]"),
+            "min_group_size": pkg_dict.get("min_group_size", 1),
+            "max_group_size": pkg_dict.get("max_group_size", 20),
+            "booked_count": pkg_dict.get("booked_count", 0),
+            "is_featured": bool(pkg_dict.get("is_featured", 0)),
+            "is_trending": bool(pkg_dict.get("is_trending", 0)),
+            "is_recommended": bool(pkg_dict.get("is_recommended", 0)),
+            "status": pkg_dict.get("status", "PUBLISHED"),
+            "booking_deadline_days": pkg_dict.get("booking_deadline_days", 3),
+            "operator_id": pkg_dict.get("operator_id") or "",
+            "operator_name": pkg_dict.get("operator_name") or "",
+            "departures": [dict(d) for d in deps],
+            "created_at": pkg_dict["created_at"],
+            "updated_at": pkg_dict["updated_at"]
+        }
+
+@router.post("", dependencies=[Depends(get_current_user)])
+async def create_package(req: PackageCreateRequest, current_user: dict = Depends(get_current_user)):
+    """Admin or Package Provider creates a new travel package with departures."""
+    role = (current_user.get("role") or "").upper()
+    is_admin = role in ("ADMIN", "SUPERADMIN")
+    op_id = current_user.get("operator_id") or ""
+    op_type = current_user.get("operator_type") or ""
+    op_business_name = current_user.get("business_name") or current_user.get("full_name") or "RoamingIQ Partner"
+
+    if not is_admin:
+        if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER":
+            raise HTTPException(status_code=403, detail="Only Package Providers and Administrators can manage packages.")
+
+    target_op_id = (req.operator_id if (is_admin and req.operator_id) else op_id)
+    target_op_name = (req.operator_name if (is_admin and req.operator_name) else (op_business_name if op_id else "RoamingIQ Official"))
+
+    pkg_id = f"pkg_{uuid.uuid4().hex[:8]}"
+    now = time.time()
+
+    with connect() as c:
+        c.execute("""
+        INSERT INTO packages (
+            id, title, destination, category, description, highlights_json,
+            cover_image_url, gallery_json, price_inr, discounted_price_inr,
+            duration_days, duration_nights, inclusions_json, exclusions_json,
+            terms_json, cancellation_policy, itinerary_json, min_group_size,
+            max_group_size, booked_count, is_featured, is_trending, is_recommended,
+            status, booking_deadline_days, operator_id, operator_name, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            pkg_id, req.title, req.destination, req.category, req.description,
+            json.dumps(req.highlights), req.cover_image_url, json.dumps(req.gallery),
+            req.price_inr, req.discounted_price_inr or 0, req.duration_days, req.duration_nights,
+            json.dumps(req.inclusions), json.dumps(req.exclusions), json.dumps(req.terms),
+            req.cancellation_policy, json.dumps(req.itinerary), req.min_group_size,
+            req.max_group_size, int(req.is_featured), int(req.is_trending), int(req.is_recommended),
+            req.status, req.booking_deadline_days, target_op_id, target_op_name, now, now
+        ))
+
+        # Insert departures if provided
+        for d in req.departure_dates:
+            dep_id = f"dep_{pkg_id}_{uuid.uuid4().hex[:4]}"
+            c.execute("""
+            INSERT INTO package_departures (id, package_id, departure_date, available_slots, total_capacity, status)
+            VALUES (?, ?, ?, ?, ?, 'AVAILABLE')
+            """, (dep_id, pkg_id, d, req.max_group_size, req.max_group_size))
+
+        cache.clear()
+        return {
+            "status": "SUCCESS",
+            "package_id": pkg_id,
+            "operator_id": target_op_id,
+            "operator_name": target_op_name,
+            "message": "Package created successfully"
+        }
+
+@router.post("/{package_id}/duplicate", dependencies=[Depends(get_current_user)])
+async def duplicate_package(package_id: str, current_user: dict = Depends(get_current_user)):
+    """Admin or owning Package Provider duplicates an existing package."""
+    role = (current_user.get("role") or "").upper()
+    is_admin = role in ("ADMIN", "SUPERADMIN")
+    op_id = current_user.get("operator_id") or current_user.get("id") or ""
+    op_type = current_user.get("operator_type") or ""
+    op_name = current_user.get("business_name") or current_user.get("full_name") or "RoamingIQ Partner"
+
+    with connect() as c:
+        row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Source package not found")
+        orig = dict(row)
+
+        if not is_admin:
+            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
+                raise HTTPException(status_code=403, detail="Permission denied to duplicate this package.")
+
+        new_id = f"pkg_{uuid.uuid4().hex[:8]}"
+        now = time.time()
+        new_title = f"{orig['title']} (Copy)"
+        target_op_id = orig.get("operator_id") if is_admin else op_id
+        target_op_name = orig.get("operator_name") if is_admin else op_name
+
+        c.execute("""
+        INSERT INTO packages (
+            id, title, destination, category, description, highlights_json,
+            cover_image_url, gallery_json, price_inr, discounted_price_inr,
+            duration_days, duration_nights, inclusions_json, exclusions_json,
+            terms_json, cancellation_policy, itinerary_json, min_group_size,
+            max_group_size, booked_count, is_featured, is_trending, is_recommended,
+            status, booking_deadline_days, operator_id, operator_name, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?)
+        """, (
+            new_id, new_title, orig["destination"], orig["category"], orig["description"],
+            orig["highlights_json"], orig["cover_image_url"], orig["gallery_json"],
+            orig["price_inr"], orig["discounted_price_inr"], orig["duration_days"], orig["duration_nights"],
+            orig["inclusions_json"], orig["exclusions_json"], orig["terms_json"],
+            orig["cancellation_policy"], orig["itinerary_json"], orig["min_group_size"],
+            orig["max_group_size"], orig["is_featured"], orig["is_trending"], orig["is_recommended"],
+            orig["booking_deadline_days"], target_op_id or "", target_op_name or "", now, now
+        ))
+
+        return {"status": "SUCCESS", "new_package_id": new_id, "title": new_title}
+
+@router.put("/{package_id}", dependencies=[Depends(get_current_user)])
+async def update_package(package_id: str, req: PackageUpdateRequest, current_user: dict = Depends(get_current_user)):
+    """Admin or owning Package Provider updates an existing package."""
+    role = (current_user.get("role") or "").upper()
+    is_admin = role in ("ADMIN", "SUPERADMIN")
+    op_id = current_user.get("operator_id") or current_user.get("id") or ""
+    op_type = current_user.get("operator_type") or ""
+
+    with connect() as c:
+        row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Package not found")
+        orig = dict(row)
+
+        if not is_admin:
+            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
+                raise HTTPException(status_code=403, detail="Permission denied to edit this package.")
+
+        updates = []
+        params = []
+        
+        if req.title is not None:
+            updates.append("title = ?"); params.append(req.title)
+        if req.destination is not None:
+            updates.append("destination = ?"); params.append(req.destination)
+        if req.category is not None:
+            updates.append("category = ?"); params.append(req.category)
+        if req.description is not None:
+            updates.append("description = ?"); params.append(req.description)
+        if req.highlights is not None:
+            updates.append("highlights_json = ?"); params.append(json.dumps(req.highlights))
+        if req.cover_image_url is not None:
+            updates.append("cover_image_url = ?"); params.append(req.cover_image_url)
+        if req.gallery is not None:
+            updates.append("gallery_json = ?"); params.append(json.dumps(req.gallery))
+        if req.price_inr is not None:
+            updates.append("price_inr = ?"); params.append(req.price_inr)
+        if req.discounted_price_inr is not None:
+            updates.append("discounted_price_inr = ?"); params.append(req.discounted_price_inr)
+        if req.duration_days is not None:
+            updates.append("duration_days = ?"); params.append(req.duration_days)
+        if req.duration_nights is not None:
+            updates.append("duration_nights = ?"); params.append(req.duration_nights)
+        if req.inclusions is not None:
+            updates.append("inclusions_json = ?"); params.append(json.dumps(req.inclusions))
+        if req.exclusions is not None:
+            updates.append("exclusions_json = ?"); params.append(json.dumps(req.exclusions))
+        if req.terms is not None:
+            updates.append("terms_json = ?"); params.append(json.dumps(req.terms))
+        if req.cancellation_policy is not None:
+            updates.append("cancellation_policy = ?"); params.append(req.cancellation_policy)
+        if req.itinerary is not None:
+            updates.append("itinerary_json = ?"); params.append(json.dumps(req.itinerary))
+        if req.min_group_size is not None:
+            updates.append("min_group_size = ?"); params.append(req.min_group_size)
+        if req.max_group_size is not None:
+            updates.append("max_group_size = ?"); params.append(req.max_group_size)
+        if req.is_featured is not None:
+            updates.append("is_featured = ?"); params.append(int(req.is_featured))
+        if req.is_trending is not None:
+            updates.append("is_trending = ?"); params.append(int(req.is_trending))
+        if req.is_recommended is not None:
+            updates.append("is_recommended = ?"); params.append(int(req.is_recommended))
+        if req.status is not None:
+            updates.append("status = ?"); params.append(req.status)
+        if req.booking_deadline_days is not None:
+            updates.append("booking_deadline_days = ?"); params.append(req.booking_deadline_days)
+
+        updates.append("updated_at = ?")
+        params.append(time.time())
+
+        params.append(package_id)
+        c.execute(f"UPDATE packages SET {', '.join(updates)} WHERE id = ?", params)
+        cache.clear()
+
+        return {"status": "SUCCESS", "message": "Package updated successfully"}
+
+@router.delete("/{package_id}", dependencies=[Depends(get_current_user)])
+async def delete_package(package_id: str, current_user: dict = Depends(get_current_user)):
+    """Admin or owning Package Provider archives a package (soft delete to preserve references)."""
+    role = (current_user.get("role") or "").upper()
+    is_admin = role in ("ADMIN", "SUPERADMIN")
+    op_id = current_user.get("operator_id") or current_user.get("id") or ""
+    op_type = current_user.get("operator_type") or ""
+
+    with connect() as c:
+        row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Package not found")
+        orig = dict(row)
+
+        if not is_admin:
+            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
+                raise HTTPException(status_code=403, detail="Permission denied to archive this package.")
+
+        c.execute("UPDATE packages SET status = 'ARCHIVED', updated_at = ? WHERE id = ?", (time.time(), package_id))
+        cache.clear()
+        return {"status": "SUCCESS", "message": "Package archived"}

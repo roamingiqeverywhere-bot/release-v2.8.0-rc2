@@ -1,0 +1,108 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "RoamingIQ Firestore Blueprint Schema",
+  "description": "Intermediate representation schema for RoamingIQ persistent entities on Firebase Cloud Firestore",
+  "entities": {
+    "User": {
+      "path": "users/{userId}",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string", "enum": ["CUSTOMER", "OPERATOR", "ADMIN"] },
+        "isAdmin": { "type": "boolean" },
+        "operatorId": { "type": ["string", "null"] },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": ["userId", "email"]
+    },
+    "Package": {
+      "path": "packages/{packageId}",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "destination": { "type": "string" },
+        "priceInr": { "type": "integer" },
+        "durationDays": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PUBLISHED", "DRAFT", "ARCHIVED"] }
+      },
+      "required": ["id", "title", "priceInr"]
+    },
+    "Activity": {
+      "path": "activities/{activityId}",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "priceInr": { "type": "integer" },
+        "status": { "type": "string" }
+      },
+      "required": ["id", "title", "priceInr"]
+    },
+    "Booking": {
+      "path": "bookings/{bookingId}",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "userId": { "type": "string" },
+        "itemTitle": { "type": "string" },
+        "category": { "type": "string" },
+        "amountPaidInr": { "type": "integer" },
+        "status": { "type": "string", "enum": ["REQUESTED", "PENDING_PAYMENT", "AWAITING_UPI_VERIFICATION", "CONFIRMED", "CANCELLED", "LEGACY_UNVERIFIED"] },
+        "referenceNumber": { "type": "string" },
+        "paymentMode": { "type": "string" }
+      },
+      "required": ["bookingId", "userId", "amountPaidInr", "status"]
+    },
+    "DirectUpiTransaction": {
+      "path": "upi_transactions/{txnId}",
+      "properties": {
+        "id": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "userId": { "type": "string" },
+        "upiId": { "type": "string" },
+        "payeeName": { "type": "string" },
+        "amountInr": { "type": "integer" },
+        "status": { "type": "string", "enum": ["AWAITING_UPI_VERIFICATION", "PAID", "FAILED"] }
+      },
+      "required": ["id", "bookingId", "userId", "amountInr", "status"]
+    },
+    "CommunityPost": {
+      "path": "community_posts/{postId}",
+      "properties": {
+        "id": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "caption": { "type": "string" },
+        "mediaUrls": { "type": "array", "items": { "type": "string" } },
+        "likesCount": { "type": "integer" },
+        "commentsCount": { "type": "integer" },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["id", "authorId", "caption"]
+    },
+    "Conversation": {
+      "path": "conversations/{conversationId}",
+      "properties": {
+        "id": { "type": "string" },
+        "participantIds": { "type": "array", "items": { "type": "string" } },
+        "lastMessage": { "type": "string" },
+        "lastMessageTimestamp": { "type": "integer" }
+      },
+      "required": ["id", "participantIds"]
+    },
+    "SupportTicket": {
+      "path": "support_tickets/{ticketId}",
+      "properties": {
+        "conversationId": { "type": "string" },
+        "userId": { "type": "string" },
+        "subject": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] }
+      },
+      "required": ["conversationId", "userId", "status"]
+    }
+  }
+}

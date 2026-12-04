@@ -1,0 +1,230 @@
+ROAMINGIQ — MASTER IMPLEMENTATION INSTRUCTIONS Read this file completely
+before changing the project.
+
+PROJECT CONTEXT Work in the EXISTING Google AI Studio RoamingIQ project
+and connected GitHub repository. Do not create a new app or replace the
+architecture. Android: Kotlin + Jetpack Compose. Backend: FastAPI.
+Database: existing SQLite and migrations. Application ID:
+com.roamingiq.app.next. Brand: orange #F28C28, cream #FFF6E9, teal
+#153F3A, navy #172B3A. Main tabs: Home, Explore, Community, My Trips,
+Profile.
+
+FIRST ACTION Inspect the complete source before editing: Android
+screens/navigation/repositories/API client; backend
+routers/services/models/database; admin and operator portals; storage;
+CI and tests. Map each requested feature to its existing files, APIs and
+tables. Reuse existing code. A screen existing does not prove its
+feature works.
+
+IMPLEMENT ALL REQUIREMENTS BELOW
+
+1)  AUTHENTICATION AND ROLES Repair email/password registration and
+    login. Implement real Google and Facebook OAuth with backend
+    provider-token verification. If credentials, callback URLs or
+    provider setup are missing, implement the integration points and
+    report exact setup steps; never fake login success. Support
+    CUSTOMER, OPERATOR and ADMIN. Add operator application and admin
+    approval. No public admin registration. Remove the hardcoded admin
+    email from customer login. Add email/phone verification,
+    forgot/reset password, persistent sessions, logout, token refresh
+    and server-side role checks.
+
+2)  VERIFIED COMMUNITY ACCESS Use account states UNVERIFIED, PENDING,
+    VERIFIED, REJECTED and SUSPENDED. Require VERIFIED status to
+    publish, follow, create groups or use community messaging. Pending
+    users may browse public content and see verification instructions.
+    Do not claim government-ID verification without a real provider or
+    documented review process.
+
+3)  NAVIGATION AND BACK Fix switching among all five tabs, especially
+    after entering My Trips. Maintain independent tab/back stacks and
+    correct nested navigation. Android Back returns one screen at a time
+    and must not unexpectedly exit from nested screens. On Home, use
+    sensible double-back-to-exit confirmation. Test repeated switching
+    among every tab.
+
+4)  HOME Change categories to Packages, Activities, Events and Custom.
+    Home order: header (logo/profile/notifications/location/search);
+    four category shortcuts; prominent AI Travel Assistant;
+    admin-controlled horizontal promotional/trending package ads;
+    personalized featured packages using consented
+    location/interests/real activity; activities; upcoming group
+    departures with Group Space and View Packages; popular community
+    posts with like/comment/share; popular destinations with free/locked
+    itinerary labels. Group Space opens the relevant community/group
+    chat. Admin controls relevant home content.
+
+5)  EXPLORE AND SUBSCRIPTIONS Use the existing destination/itinerary
+    catalogue as source of truth. Give each registered user 50 free
+    UNIQUE itinerary unlocks, counted once per destination and stored
+    server-side (not reset on reinstall). Show remaining allowance.
+    After 50, require an active entitlement. Support admin-configurable
+    daily, weekly, monthly, quarterly and yearly plans, prices, benefits
+    and active status. Verify entitlements on the server, including
+    expiry. City searches return catalogue information. Natural-language
+    requests such as “budget weekend trip” go to the AI assistant, not
+    city search.
+
+6)  CUSTOM TRIP BUILDER Form fields: category, mood, budget, traveller
+    count, duration, dates, source, destination/region, preferences and
+    special requirements. Request GPS only with consent and allow manual
+    source. Recommend actual published packages/activities using real
+    prices, dates and availability. If no match, allow a custom request.
+    Never invent inventory.
+
+7)  EVENTS Create events for festivals, cultural/seasonal events and
+    experiences. Each has title, description, destination, dates, media,
+    related packages/activities, price and publish status. Admin can
+    create/edit/publish/unpublish. Expired events do not appear as
+    upcoming.
+
+8)  PACKAGES AND ACTIVITIES Connect discovery, detail and booking to
+    persistent backend data. Packages support itinerary,
+    inclusions/exclusions, price/discount, dates, departure, seats,
+    group booking and cancellation terms. Activities support category,
+    location, media, duration, price, slots, participant limits and
+    booking terms. Distinguish draft from published. Published changes
+    appear in the customer app after synchronization/cache invalidation.
+
+9)  UPI PAYMENTS ONLY Customer checkout offers Open UPI App and Pay. UPI
+    ID: wanve.akash.63-2@okhdfcbank. Payee: RoamingIQ. Construct a valid
+    UPI intent with amount and order reference. Remove manual UTR entry
+    and UTR boxes. Create pending orders server-side. Returning from a
+    UPI app or client callback is NOT proof of payment. Mark PAID,
+    confirm bookings or unlock subscriptions only after trusted
+    provider/bank confirmation or secure reconciliation. If reliable
+    confirmation is unavailable, retain PENDING and explain the
+    limitation. Use idempotency; support PENDING, PAID, FAILED,
+    CANCELLED and REFUNDED.
+
+10) MY TRIPS AND INVOICES Show paid/pending orders,
+    confirmed/upcoming/completed/cancelled trips and subscription
+    purchases. Fix PDF invoice generation/download/open/share on
+    Android. Generate from trusted backend order data with RoamingIQ
+    branding, invoice number, order ID, date, customer, item, quantity,
+    amounts, configured taxes if applicable, total and verified payment
+    status. Never show PAID for an unverified payment.
+
+11) BOOKING CONCIERGE AND SUPPORT Booking Concierge and Contact Support
+    open persistent customer support conversations. Implement real-time
+    or reliable near-real-time messaging, history, timestamps,
+    attachments where appropriate, delivery/read status, ticket ID and
+    OPEN/IN_PROGRESS/RESOLVED. Admin portal has live inbox, assignment,
+    replies, ticket status and private internal notes. Store messages at
+    all times. Do not advertise 24/7 human response unless staffing is
+    arranged.
+
+12) COMMUNITY AND STORIES Stories from all eligible users must load for
+    other eligible users, with image/video, captions, expiry, progress
+    and owner profile. Users upload image/video posts and stories with
+    destination/package/activity tags. Store media in persistent
+    configured cloud storage, not temporary local previews. Feed
+    supports likes, comments/replies, shares, bookmarks,
+    follow/unfollow, report and block. Rename Reels to Travel Stories
+    Videos and provide vertical playback. Support groups, group package
+    links, invites, membership and group chats. Messages screen shows
+    one-to-one and group chats, unread counts and latest messages. All
+    published content persists and becomes visible to eligible users.
+
+13) PRIVATE CHAT SECURITY Implement end-to-end encryption for private
+    user-to-user and private group messages using established, reviewed
+    protocols/libraries. Encrypt/decrypt on clients; do not invent
+    cryptography or create a secret admin decryption backdoor.
+    Moderation uses reports, blocking, rate limits, account actions and
+    content voluntarily submitted with reports. Clearly distinguish E2EE
+    private chats from support conversations readable by authorized
+    support staff.
+
+14) PROFILE Provide profile/cover photos, name, username, bio, location,
+    interests, verification status, followers/following, posts/stories,
+    saved items, purchased packages, booking history, subscriptions,
+    settings, privacy, notifications, blocked users, help, About,
+    policies, logout and account deletion request. Persist changes on
+    backend.
+
+15) ADMIN AND OPERATOR PORTALS Secure APIs with server-side role and
+    ownership checks. Admin modules: dashboard, packages, activities,
+    events, bookings, payments, users/verification, operator approvals,
+    moderation, support, subscriptions, Explore catalogue/allowance, AI
+    settings, ads/promotions, CMS, reports, notifications and audit
+    logs. Operators manage only authorized resources. Remove hardcoded
+    admin email display.
+
+16) CMS AND LIVE PUBLISHING Admin manages logo, splash, login branding,
+    banners, ads, package/activity/event images, destination content,
+    backgrounds and announcements. Upload to persistent cloud storage;
+    save metadata in backend. Provide preview, draft/publish, safe
+    replacement/rollback, cache invalidation and visible errors. Fix
+    saved-but-not-live updates. Never report published if only local
+    state changed.
+
+17) AI TRAVEL ASSISTANT Accessible from Home. Support natural-language
+    destination search, budget/mood/weekend recommendations,
+    itineraries, activities, group trips, packages and custom requests.
+    Ground results in actual published catalogue, prices and
+    availability. Respect Explore entitlements and show locked content.
+    Provide graceful fallback if AI provider unavailable.
+
+18) GLOBAL TEXT FITTING Across customer, admin and operator UI, prevent
+    unintended wrapping in buttons, tabs, chips, navigation labels and
+    badges. Use single-line text, responsive sizing and ellipsis only
+    where appropriate. Reduce font size only enough to fit while
+    preserving readability/accessibility. Do not clip important content.
+    Long descriptions may wrap; tables may scroll responsively. Test
+    small phones and long labels.
+
+19) BACKEND INTEGRATION Audit every screen/action against real APIs and
+    database. Connect auth, roles, packages, activities, events,
+    bookings, payments, subscriptions, Explore entitlements, storage,
+    community, stories, videos, comments, follows, private/group chat,
+    support, notifications, profiles, CMS, operator portal and AI. Use
+    transactions, ownership checks, validation, secure uploads,
+    retry/error handling, cache invalidation and WebSockets or reliable
+    synchronization. Local mock state is not persistence.
+
+20) SECURITY AND DATA PRESERVATION Preserve production users, bookings,
+    payment history and database records. Use backward-compatible
+    migrations and backups. Never reset/overwrite production DB. Never
+    commit database files, .env, signing keys, OAuth secrets, payment
+    credentials or cloud service-account keys. Never put secrets in
+    Android source.
+
+21) TESTING — DO NOT WEAKEN TESTS Run the complete existing backend
+    suite and Android build. Add/fix tests without skipping, deleting or
+    weakening existing tests. Test auth/OAuth/roles/operator approval;
+    50 unique free unlocks and paid entitlements; package/activity/event
+    CRUD and publishing; booking/payment confirmation/idempotency;
+    invoices; cloud media; stories/feed/comments/likes/follows; E2EE
+    flows; group membership/chat; support; CMS publish-to-live;
+    navigation/Back; text overflow; migrations/data preservation.
+
+End-to-end journeys: A. Register → verify → login → 50 unique free
+unlocks → 51st locked → purchase plan → trusted payment verification →
+unlock. B. Browse package → book → open UPI app → trusted payment
+confirmation → booking confirmation → download invoice. C. Verified user
+publishes story → second user sees it → follows → encrypted private
+message/reply. D. Customer sends support message → admin
+receives/replies → customer receives reply. E. Admin changes logo/banner
+→ publishes → customer app retrieves new asset. F. Admin publishes
+package → customer sees and books it. G. Operator applies → admin
+approves → operator manages only authorized resources. H. Switch
+repeatedly among all five tabs and test Android Back.
+
+EXECUTION First map source files, APIs, tables and missing external
+configuration. Then implement in the existing project; do not stop at a
+plan or documentation. Work in safe reviewable batches and run relevant
+tests after each. Fix failures before proceeding. Do not claim a feature
+is live unless tested against the real backend/provider. If
+credentials/services are missing, complete safe code work and list exact
+setup steps. Do not generate/publish a production release until critical
+tests pass.
+
+FINAL REPORT List: files changed; APIs added/fixed; migrations and
+data-preservation result; features implemented and actually verified;
+features awaiting credentials/provider setup; Android build result;
+exact backend test totals (total/passed/failed/errors/skipped);
+end-to-end results; remaining release blockers; exact deployment and
+Android installation steps.
+
+Start by reading this entire file, inspecting the existing repository,
+and executing the work.

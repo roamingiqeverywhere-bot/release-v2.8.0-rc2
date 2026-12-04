@@ -1,0 +1,891 @@
+PROJECT: RoamingIQ 2.0
+TASK: COMPLETE THE EXISTING APPLICATION FOR REAL BUSINESS OPERATIONS
+
+You are the lead Android engineer, backend engineer, database architect, UI/UX designer, QA engineer and deployment engineer for RoamingIQ 2.0.
+
+I am not asking you to create another prototype, redesign one screen, or give me a report claiming that features are complete.
+
+I need you to inspect, repair, finish, test and prepare the EXISTING RoamingIQ 2.0 application for real customers, accommodation operators, bus operators and platform administrators.
+
+Continue working in the existing project.
+
+DO NOT create a separate replacement project.
+DO NOT remove working features.
+DO NOT replace the current application architecture without a demonstrated technical necessity.
+DO NOT make mock data appear to be real business data.
+DO NOT stop after creating screens, models or placeholder buttons.
+
+Your job is to implement the missing functionality, connect it to the appropriate persistence and security layers, verify the results, build the Android APK and provide an actual downloadable artifact.
+
+==================================================
+1. FIRST: AUDIT THE ENTIRE EXISTING PROJECT
+==================================================
+
+Before modifying anything:
+
+1. Inspect all Kotlin files, Jetpack Compose screens, navigation, repositories, models, ViewModels, Firebase configuration, Firestore rules, Firebase Storage rules, Gradle files, image-loading libraries, authentication, tests and existing assets.
+2. Identify every existing screen and feature.
+3. Create a feature audit with these statuses:
+   - Complete and verified
+   - UI implemented but not connected
+   - Connected but not tested
+   - Partially implemented
+   - Missing
+   - Blocked by external credentials or configuration
+4. Identify why the existing Admin Central CMS cannot manage all branding, images, banners, logos, content and business settings.
+5. Identify every form that collects insufficient data, every button without a complete action, every non-persistent update and every screen that overflows or clips on a mobile phone.
+6. Inspect whether existing dashboards use real Firestore queries, local/demo data or hardcoded values.
+7. Preserve all existing customer, operator and admin functionality that is already working.
+
+After the audit, proceed with implementation. Do not stop and ask me to approve every individual fix.
+
+==================================================
+2. ESTABLISH ONE CENTRAL CONTENT MANAGEMENT SYSTEM
+==================================================
+
+Build a complete Admin Central CMS inside the existing Android app.
+
+Every public-facing piece of content that should be editable by administrators must be controlled through the CMS.
+
+Use Firebase Firestore for structured content and Firebase Storage for uploaded images and other supported media.
+
+Use the existing repository architecture and centralize content access instead of creating separate, inconsistent data sources.
+
+All CMS changes must persist after:
+- Closing and reopening the application
+- Signing out and signing in
+- Restarting the device
+- Updating the application
+- Opening the application on another authorized device
+
+Use live Firestore observation where appropriate so published changes appear in the customer application without requiring a new APK.
+
+Do not rely on hardcoded Compose content for information that administrators are expected to edit.
+
+==================================================
+3. BRANDING, LOGO, BANNERS AND HERO IMAGES
+==================================================
+
+This is one of the highest-priority requirements.
+
+Create a dedicated ADMIN BRANDING AND MEDIA MANAGEMENT section.
+
+Administrators must be able to upload, preview, replace, publish, unpublish and remove the appropriate media.
+
+Support:
+
+A. APP BRANDING
+- Main RoamingIQ logo
+- Alternative logo for dark backgrounds
+- Alternative logo for light backgrounds
+- App icon source asset
+- Splash-screen logo and background
+- Login and registration branding
+- Favicon or web branding if a web interface already exists
+- Brand name
+- Tagline
+- Contact information
+- Customer support details
+- Social media links
+- Brand colours and theme settings where safely configurable
+
+Important: Updating the CMS logo must update the in-app branding. Explain separately if changing the installed Android launcher icon requires a new APK.
+
+B. HOME SCREEN CONTENT
+- Home hero/banner image
+- Hero heading
+- Hero subtitle
+- Call-to-action text
+- Call-to-action destination
+- Search-section promotional image
+- Featured destination images
+- Featured package images
+- Seasonal promotional banners
+- Offer banners
+- Announcement banners
+- Promotional cards
+- Section headings and descriptions
+
+C. DESTINATION MEDIA
+- Destination cover photo
+- Multiple gallery photos
+- Attraction photos
+- Destination promotional banner
+- Destination title and description
+- Image captions and alt text
+- Image ordering
+- Cover-image selection
+
+D. PACKAGE MEDIA
+- Package cover image
+- Multiple package gallery images
+- Day-wise itinerary images
+- Accommodation photos
+- Activity and experience photos
+- Promotional banners
+- Package-specific terms and information
+
+E. PROPERTY MEDIA
+- Property cover photo
+- Multiple property gallery photos
+- Room-category photos
+- Room interior photos
+- Bathroom and facility photos where appropriate
+- Property logo, if applicable
+- Property promotional banner
+- Image captions and ordering
+
+F. BUS AND OPERATOR MEDIA
+- Operator logo
+- Bus operator profile image
+- Bus images where available
+- Vehicle-type images
+- Operator promotional banner, if applicable
+
+G. COMMUNITY AND PROMOTIONAL CONTENT
+- Community post images
+- Travel stories
+- Promotional campaigns
+- Advertisements
+- Featured travel experiences
+- Seasonal content
+- App announcement images
+
+Only implement community image controls if the corresponding community feature exists in the current project.
+
+==================================================
+4. REAL MULTI-IMAGE UPLOAD WORKFLOW
+==================================================
+
+The media system must actually work on an Android device.
+
+Use the Android system Photo Picker and Jetpack Compose integration where appropriate.
+
+Allow selecting multiple photos from the device gallery.
+
+The complete upload workflow must include:
+
+1. Select one or multiple images.
+2. Display image previews before upload.
+3. Allow choosing a cover image.
+4. Allow removing selected images.
+5. Allow changing image order.
+6. Validate file type and size.
+7. Show upload progress.
+8. Upload images to Firebase Storage.
+9. Retrieve and persist the download URL and Storage path.
+10. Save the media metadata to Firestore.
+11. Show a clear success or failure message.
+12. Allow retrying failed uploads.
+13. Allow replacing an existing image.
+14. Allow deleting an image safely.
+15. Update the appropriate customer-facing screen.
+16. Handle network failure and interrupted uploads.
+17. Prevent duplicate records when retrying an operation.
+18. Clean up replaced or deleted Storage files only after the associated Firestore update is safely completed.
+
+Use structured storage paths, for example:
+
+branding/{assetId}/{fileName}
+destinations/{destinationId}/images/{imageId}
+packages/{packageId}/images/{imageId}
+properties/{propertyId}/images/{imageId}
+operators/{operatorId}/images/{imageId}
+community/{postId}/images/{imageId}
+
+These are suggested paths. Adapt them to the existing implementation where necessary.
+
+Each media record should support the relevant fields:
+- id
+- owner or parent entity ID
+- storagePath
+- downloadUrl
+- caption
+- altText
+- sortOrder
+- isCover
+- status
+- createdAt
+- updatedAt
+- createdBy
+
+Never store a local device file path as the permanent image URL.
+
+Do not mark an upload successful before the actual upload and metadata persistence have succeeded.
+
+Handle Firebase Storage security and upload authorization correctly.
+
+If Storage is not configured or permissions prevent upload, show the real error and explain the required configuration. Do not simulate successful uploads.
+
+==================================================
+5. MEDIA GALLERY AND CONTENT EDITOR
+==================================================
+
+Every editable content entity must have a complete create, read, update, publish/unpublish and archive workflow as appropriate.
+
+Provide a reusable media-gallery component instead of building a different incomplete upload form for every section.
+
+Each content editor must support:
+- Create
+- Edit
+- Save draft
+- Preview
+- Publish
+- Unpublish
+- Archive
+- Restore where appropriate
+- Upload multiple images
+- Select a cover image
+- Reorder images
+- Replace images
+- Delete images safely
+- Validate required fields
+- Show saving and error states
+
+Add search, filters, pagination or sensible incremental loading for large lists.
+
+Show the number of images attached to each entity.
+
+The customer app must display published content only, unless the product explicitly requires a different visibility rule.
+
+Draft, rejected, suspended and archived content must not accidentally appear in customer search results.
+
+==================================================
+6. DESTINATION MANAGEMENT
+==================================================
+
+Upgrade the existing Destinations section.
+
+Support:
+- Destination name
+- State and region
+- Country
+- Description
+- Tagline
+- Destination category
+- Cover image
+- Multiple gallery images
+- Attractions
+- Attraction images
+- Best time to visit
+- Recommended duration
+- Typical budget range
+- Travel tips
+- Transport information
+- Accommodation highlights
+- Map coordinates where available
+- Google Maps or OpenStreetMap destination link
+- Featured status
+- Published/draft status
+- Display order
+- SEO metadata if relevant
+
+Allow administrators to create, edit, preview, publish and archive destinations.
+
+Do not silently overwrite existing destination data during migrations.
+
+==================================================
+7. TRAVEL PACKAGE MANAGEMENT
+==================================================
+
+Upgrade the existing Packages section.
+
+Support:
+- Package title
+- Destination
+- Category
+- Summary
+- Full description
+- Cover image
+- Image gallery
+- Duration in days and nights
+- Starting price
+- Pricing basis
+- Included services
+- Excluded services
+- Accommodation information
+- Transport information
+- Activities
+- Day-wise itinerary
+- Departure or availability information where applicable
+- Minimum and maximum group size
+- Inclusions and exclusions
+- Cancellation policy
+- Booking terms
+- Featured status
+- Publication status
+- Promotional price, when authorized
+- Display order
+
+Validate that duration, price and package details are consistent.
+
+Never advertise a package as confirmed or available when its actual availability has not been verified.
+
+Support publishing and unpublishing without rebuilding the APK.
+
+==================================================
+8. ACCOMMODATION PROPERTY MANAGEMENT
+==================================================
+
+Upgrade the existing Properties & Inventory section.
+
+Supported categories:
+- Hotel
+- Hostel
+- Resort
+- Villa
+- Homestay
+- Guest house
+- Other suitable accommodation types
+
+Support:
+- Property name
+- Description
+- Category
+- Full address
+- City
+- State
+- Country
+- Map coordinates or map link
+- Operator ID
+- Contact details with appropriate access restrictions
+- Check-in and check-out times
+- Amenities
+- Rules
+- Cancellation policy
+- Cover image
+- Multiple gallery images
+- Room categories
+- Occupancy
+- Bed configuration
+- Room photos
+- Base rates
+- Taxes and additional charges
+- Inventory quantities
+- Publication status
+- Approval status
+
+The operator must manage only the properties assigned to that operator.
+
+Administrators must be able to review, approve, reject, suspend, unpublish and restore listings according to permissions.
+
+Separate approval status from publication status.
+
+A property must not be bookable simply because it is published. Booking eligibility must also consider approval, inventory, dates, pricing and other applicable rules.
+
+==================================================
+9. BUS OPERATOR AND BUS INVENTORY MANAGEMENT
+==================================================
+
+Keep bus booking in scope.
+
+Train and flight booking are OUT OF SCOPE for this release. Do not introduce train or flight booking functionality.
+
+Support:
+- Bus operator profile
+- Operator logo
+- Route origin and destination
+- Route details
+- Boarding and dropping points
+- Departure and arrival times
+- Travel duration
+- Vehicle type
+- Seat layout where supported
+- Seat inventory
+- Fare
+- Taxes and fees
+- Travel date
+- Service status
+- Cancellation terms
+- Operator approval
+- Route publication status
+
+Do not present static demonstration routes as verified live inventory.
+
+Clearly distinguish DEMO, CURATED, ASSISTED_ONLY and LIVE inventory.
+
+==================================================
+10. COMPLETE OPERATOR PORTAL
+==================================================
+
+Create a proper operator experience, separate from customer and admin navigation.
+
+The operator portal must support:
+
+A. OPERATOR PROFILE
+- Business name
+- Business type
+- Contact details
+- Business address
+- Logo and profile image
+- Verification status
+- Document submission
+- Document review status
+
+B. INVENTORY
+- Create and edit assigned properties
+- Upload and manage property photos
+- Manage room categories
+- Update rates
+- Manage availability and inventory
+- Create and manage bus routes if the operator is a bus operator
+- Upload appropriate images
+- Preview customer-facing listings
+- Submit listings for approval
+
+C. BOOKINGS
+- View bookings belonging to that operator
+- Search and filter bookings
+- View booking details
+- Confirm or reject requests where the workflow permits
+- Track cancellation and refund status
+- View guest requirements according to authorized access
+- Download booking information where appropriate
+
+D. FINANCE
+- Gross booking value
+- Platform commission
+- Taxes and adjustments
+- Refunds and cancellations
+- Net operator payable
+- Settlement history
+- Settlement status
+- Downloadable statements
+
+E. ACCOUNT
+- Operator profile
+- Notifications
+- Support
+- Security
+- Logout
+
+Operators must not be able to access other operators' data, change platform commission settings, approve themselves or edit administrative records.
+
+Do not fabricate operator revenue or settlements.
+
+==================================================
+11. COMPLETE CUSTOMER APPLICATION
+==================================================
+
+Verify and finish the customer-facing application.
+
+Required functionality:
+- Registration and login
+- Session restoration
+- Password reset
+- Guest browsing where currently supported
+- Home screen
+- Search
+- Destination discovery
+- Destination detail pages
+- Destination image galleries
+- Package discovery
+- Package detail pages
+- Package itineraries
+- Accommodation discovery
+- Property details and photo galleries
+- Room selection where supported
+- Bus route search
+- Booking workflow
+- Booking history
+- Booking details
+- Booking status
+- Cancellation and refund status
+- AI itinerary planning
+- Custom trip requests
+- Saved trips or favourites where implemented
+- Profile
+- Support and contact
+- Notifications where implemented
+- Terms and privacy information
+
+Customer screens must read their published content from the central data source.
+
+The customer must see newly published images and updated banners without requiring an application update.
+
+Provide useful loading, empty, offline, permission-denied and error states.
+
+Do not leave buttons that look operational but do nothing.
+
+If a feature depends on an external provider or unavailable credentials, show an honest explanation and an appropriate assisted workflow.
+
+==================================================
+12. BOOKINGS, PAYMENTS AND INVENTORY CONSISTENCY
+==================================================
+
+Inspect the full booking lifecycle.
+
+Ensure that:
+- A booking has a unique reference.
+- The correct customer and operator are associated with it.
+- Price calculations are performed consistently.
+- Inventory cannot be overbooked through concurrent requests.
+- Booking status transitions are validated.
+- Cancellation and refunds are recorded correctly.
+- Payment status is separate from booking status.
+- Repeated payment callbacks do not create duplicate transactions.
+- Financial calculations use appropriate decimal or integer representations for INR.
+- All important financial changes are auditable.
+
+Use transactions, atomic operations or a trusted backend mechanism where required for inventory and payment consistency.
+
+Do not trust client-provided totals, commission values, admin roles or payment-success flags.
+
+Keep payment integration in sandbox/test mode until the required provider credentials and server-side verification are configured.
+
+Never claim that a payment succeeded merely because the user returned from a payment screen.
+
+==================================================
+13. ADMIN BUSINESS OPERATIONS
+==================================================
+
+Complete the Admin Central CMS and governance dashboard.
+
+A. OPERATOR MANAGEMENT
+- View operators
+- Search and filter
+- Review onboarding
+- Review documents
+- Approve or reject applications
+- Suspend or reactivate operators
+- View operator listings
+- View operator booking and settlement summaries
+
+B. PROPERTY MANAGEMENT
+- Create or assign a property
+- Edit property information
+- Upload multiple images
+- Preview
+- Approve or reject
+- Publish or unpublish
+- Suspend
+- Archive and restore
+
+C. BUS MANAGEMENT
+- Manage operators and routes
+- Review route listings
+- Manage fares and inventory permissions
+- Publish or unpublish routes
+
+D. PACKAGE MANAGEMENT
+- Create and edit packages
+- Upload images
+- Manage itineraries
+- Publish, unpublish and archive
+- Feature packages on the home screen
+
+E. DESTINATION MANAGEMENT
+- Manage destination descriptions
+- Upload images
+- Manage attractions
+- Control home-screen placement
+
+F. BOOKING MANAGEMENT
+- Search bookings
+- View details
+- Review booking status
+- Review cancellation and refund status
+- Handle disputes through a recorded workflow
+- View payment reconciliation information
+
+G. FINANCE AND SETTLEMENTS
+- Configure platform commission within authorized limits
+- View gross booking value
+- View commission
+- View refunds and adjustments
+- View operator payable
+- Generate settlement statements
+- Export CSV reports
+- Record settlement references and status
+
+Never mark an operator as paid unless a real authorized payment or verified settlement record supports that status.
+
+H. PLATFORM SETTINGS
+- Branding
+- Logos
+- Banners
+- Hero images
+- Homepage sections
+- Support details
+- Policies
+- Cancellation settings
+- Commission settings
+- Content visibility
+- Maintenance announcements
+- Feature flags where appropriate
+
+I. AUDIT LOG
+Record important actions, including:
+- Operator approvals and suspensions
+- Property approvals and publication changes
+- Package and destination changes
+- Branding changes
+- Commission changes
+- Booking interventions
+- Refund and settlement actions
+- Role or permission changes
+
+Each audit record should identify the actor, action, target, timestamp and relevant before/after information where appropriate.
+
+Audit records must not be editable or deletable by ordinary operators.
+
+==================================================
+14. REAL-TIME CONTENT AND IMAGE SYNCHRONIZATION
+==================================================
+
+Use a consistent repository layer for reading and writing CMS content.
+
+Ensure the following flow works:
+
+ADMIN UPLOADS IMAGE
+        |
+        v
+FIREBASE STORAGE UPLOAD
+        |
+        v
+FIRESTORE MEDIA METADATA
+        |
+        v
+CONTENT ENTITY REFERENCES IMAGE
+        |
+        v
+ADMIN PREVIEWS AND PUBLISHES
+        |
+        v
+CUSTOMER APP OBSERVES PUBLISHED CONTENT
+        |
+        v
+UPDATED IMAGE APPEARS IN THE UI
+
+Apply the same principle to logos, banners, destinations, packages, properties and other editable content.
+
+Use a cache policy that balances responsiveness and current content. Handle broken image URLs, deleted files, offline mode and upload errors.
+
+Do not require an APK rebuild to change ordinary CMS-managed images.
+
+==================================================
+15. RESPONSIVE MOBILE UI REPAIR
+==================================================
+
+The current CMS has controls and tabs that are clipped or awkwardly laid out on a phone.
+
+Audit every screen at small and large Android display sizes.
+
+Fix:
+- Horizontal overflow
+- Clipped buttons
+- Tabs with truncated labels
+- Dialogs that extend beyond the viewport
+- Forms that cannot scroll to their final fields
+- Keyboard overlap
+- Buttons positioned outside visible bounds
+- Image previews that distort their aspect ratio
+- Poor loading and empty states
+- Text contrast and accessibility
+- Inconsistent spacing
+- Destructive actions without confirmation
+
+Use appropriate Compose layouts, responsive arrangements, lazy lists, scrollable forms and accessible touch targets.
+
+Do not solve every problem by shrinking text.
+
+Use full-screen or scrollable editor screens for complex forms instead of oversized dialogs.
+
+Keep the existing RoamingIQ brand identity and established design unless an actual usability problem requires improvement.
+
+==================================================
+16. FIREBASE SECURITY AND DATA OWNERSHIP
+==================================================
+
+Review and test Firestore and Storage security rules.
+
+Security must be enforced by the backend rules or trusted server, not merely by hiding screens in the UI.
+
+Requirements:
+- Customers can access only authorized personal records.
+- Operators can manage only their own assigned records.
+- Operators cannot approve themselves.
+- Operators cannot modify another operator's listings.
+- Administrators have explicit, trusted administrative authorization.
+- Client applications cannot grant themselves administrator access.
+- Financial and payment records have strict write permissions.
+- Published public content is readable according to the intended policy.
+- Draft and private administrative content is protected.
+- Uploads are restricted by user role, ownership, file size and type where supported by the rules.
+- Important audit records cannot be modified by ordinary users.
+
+Never hardcode privileged secrets in the Android app.
+
+Do not deploy permissive production rules merely to make a test pass.
+
+If Firebase configuration is incomplete, document exactly what must be configured and keep the application safe.
+
+==================================================
+17. DATA MIGRATIONS AND DEMONSTRATION DATA
+==================================================
+
+Inspect existing demo records and preserve legitimate project data.
+
+Do not erase existing records during schema changes.
+
+Clearly identify demonstration data.
+
+Never mix fake and real bookings without an explicit data classification.
+
+If demo data is retained, show an appropriate DEMO label in relevant administrative screens.
+
+Provide a safe way to distinguish and remove demonstration content without deleting real customer or financial records.
+
+Do not use fabricated customer identities or invented booking transactions as evidence of production readiness.
+
+==================================================
+18. TESTING REQUIREMENTS
+==================================================
+
+Do not stop at successful compilation.
+
+Add or update tests for:
+- CMS repository operations
+- Branding configuration persistence
+- Image metadata persistence
+- Upload failure handling
+- Content publication
+- Customer content synchronization
+- Operator ownership restrictions
+- Admin authorization
+- Form validation
+- Booking state transitions
+- Inventory concurrency
+- Price calculations
+- Payment idempotency
+- Cancellation and refund records
+- Audit logging
+- Responsive UI behavior where practical
+
+Run the available project checks, including:
+- Gradle compilation
+- Unit tests
+- Existing integration or Robolectric tests
+- Static analysis
+- Relevant security-rule tests
+- APK generation
+
+Report the actual command results.
+
+Do not report a test as passed if it was not executed.
+
+Do not claim that Firebase Storage uploads or real-time synchronization were physically verified unless you actually tested them.
+
+==================================================
+19. APK AND SOURCE DELIVERY
+==================================================
+
+Build a fresh debug APK from the final updated source code.
+
+Confirm:
+- APK file exists and is non-empty.
+- Package ID is correct.
+- Version code and version name are correct.
+- APK was built from the latest source changes.
+- APK can be installed, subject to available testing.
+- The previous application is not unnecessarily removed.
+- The output file is accessible through a genuine downloadable artifact.
+
+Use an appropriate version increment.
+
+Also provide the updated project source ZIP if the environment supports a real downloadable export.
+
+Do not merely write an APK path in a report and call that delivery.
+
+Do not invent download URLs.
+
+If Google AI Studio exposes the file through an artifact or download panel, identify the exact downloadable artifact and verify that it exists.
+
+If the platform cannot provide a direct attachment, state the actual limitation and give the exact supported export procedure.
+
+==================================================
+20. FINAL ACCEPTANCE CRITERIA
+==================================================
+
+The project is not complete merely because its screens look attractive.
+
+I will consider the implementation ready for final validation only when the following workflows have been implemented and tested:
+
+TEST 1:
+An administrator uploads a new RoamingIQ logo and homepage banner, publishes them, and the customer app displays the updated assets without rebuilding the APK.
+
+TEST 2:
+An administrator creates a destination, uploads multiple photos, chooses a cover image, publishes it, and sees it in the customer app.
+
+TEST 3:
+An administrator creates a travel package with a gallery and day-wise itinerary, publishes it, and the customer can open its details.
+
+TEST 4:
+An operator uploads property and room photos, updates inventory, and submits the property for approval.
+
+TEST 5:
+An authorized administrator reviews the property and publishes it. The approved listing becomes visible to customers.
+
+TEST 6:
+A bus operator manages authorized bus inventory and route details. Customers can search and initiate the supported booking workflow.
+
+TEST 7:
+Customers, operators and administrators cannot access unauthorized records or perform actions outside their roles.
+
+TEST 8:
+Booking totals, inventory changes and financial records remain consistent under valid and repeated operations.
+
+TEST 9:
+The application can be used on a physical Android phone without clipped CMS controls or unusable forms.
+
+TEST 10:
+A fresh APK is built and made available as an actual downloadable file.
+
+For every test, report:
+- Status: PASS, FAIL or BLOCKED
+- What was tested
+- Evidence or actual command output
+- Any remaining dependency
+- Exact steps required to finish blocked external configuration
+
+==================================================
+21. EXECUTION RULES
+==================================================
+
+Work through the implementation in a sensible order:
+
+Phase 1: Audit and architecture
+Phase 2: Firebase data model and security
+Phase 3: Central CMS and media upload
+Phase 4: Branding and homepage content controls
+Phase 5: Destination and package management
+Phase 6: Property and bus operator workflows
+Phase 7: Customer synchronization and discovery
+Phase 8: Booking, payment and financial consistency
+Phase 9: Admin governance and audit logging
+Phase 10: Responsive UI repairs
+Phase 11: Automated tests and verification
+Phase 12: APK build and downloadable delivery
+
+Complete as many phases as the environment permits.
+
+Do not stop after generating a plan.
+
+If one task is blocked by credentials or an external service, continue with other independent tasks and document the blocked dependency.
+
+Do not create fake success states, fake API responses, fake uploads, fake bookings, fake payments or fabricated test results.
+
+Do not claim that all 12 phases are complete unless their acceptance criteria have been verified.
+
+At the end, provide a concise completion report containing:
+1. What was implemented.
+2. What was repaired.
+3. What is connected to Firebase.
+4. What was actually tested.
+5. What still requires external configuration.
+6. Any security risks or unresolved bugs.
+7. The real APK download artifact.
+8. The source ZIP artifact, if available.
+9. Exact next steps for physical-device testing.
+
+START NOW by inspecting the existing project, then implement the highest-priority missing functionality. Do not respond with only a plan.

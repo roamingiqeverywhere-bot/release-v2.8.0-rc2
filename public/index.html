@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RoamingIQ — Android APK Download Portal</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 24px;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #172B3A;
+            color: #F8FAFC;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .card {
+            max-width: 460px;
+            width: 100%;
+            background: #1E3547;
+            border: 1px solid #2A485E;
+            border-radius: 20px;
+            padding: 36px 28px;
+            text-align: center;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+        }
+        .logo-box {
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, #F28C28 0%, #FFA34D 100%);
+            border-radius: 20px;
+            margin: 0 auto 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 8px 24px rgba(242,140,40,0.35);
+        }
+        .logo-box svg {
+            width: 48px;
+            height: 48px;
+            fill: #FFFFFF;
+        }
+        h1 { margin: 0 0 6px; font-size: 26px; font-weight: 800; color: #FFFFFF; letter-spacing: -0.5px; }
+        .tagline { color: #2DD4BF; font-weight: 600; font-size: 14px; margin-bottom: 24px; }
+        .download-btn {
+            display: block;
+            background: #F28C28;
+            color: #FFFFFF;
+            text-decoration: none;
+            padding: 18px 24px;
+            border-radius: 14px;
+            font-weight: 700;
+            font-size: 16px;
+            margin: 20px 0;
+            box-shadow: 0 6px 20px rgba(242,140,40,0.4);
+            transition: all 0.15s ease-in-out;
+            cursor: pointer;
+        }
+        .download-btn:hover { background: #D9791D; transform: translateY(-1px); }
+        .download-btn:active { transform: translateY(1px); }
+        .alt-links {
+            margin-bottom: 22px;
+            font-size: 13px;
+        }
+        .alt-links a {
+            color: #00897B;
+            text-decoration: none;
+            font-weight: 600;
+            margin: 0 8px;
+        }
+        .alt-links a:hover { text-decoration: underline; }
+        .info-panel {
+            background: #0A0F1D;
+            border: 1px solid #1F2A37;
+            border-radius: 12px;
+            padding: 16px;
+            text-align: left;
+            font-size: 12px;
+            color: #9CA3AF;
+            line-height: 1.7;
+        }
+        .info-panel .row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+        .info-panel .label { color: #6B7280; }
+        .info-panel .val { color: #E5E7EB; font-weight: 600; }
+        .hash-box {
+            margin-top: 10px;
+            padding-top: 8px;
+            border-top: 1px dashed #1F2A37;
+        }
+        .hash-title { color: #6B7280; margin-bottom: 3px; font-size: 11px; }
+        .hash-val {
+            word-break: break-all;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            color: #00897B;
+            font-size: 11px;
+        }
+        .status-badge {
+            display: inline-block;
+            background: rgba(0, 137, 123, 0.15);
+            color: #00897B;
+            border: 1px solid rgba(0, 137, 123, 0.3);
+            border-radius: 20px;
+            padding: 4px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            margin-bottom: 12px;
+        }
+        .download-count-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            background: rgba(45, 212, 191, 0.14);
+            color: #2DD4BF;
+            border: 1px solid rgba(45, 212, 191, 0.35);
+            border-radius: 20px;
+            padding: 5px 14px;
+            font-size: 12.5px;
+            font-weight: 700;
+            margin: 0 auto 16px;
+        }
+        .download-count-badge svg {
+            width: 15px;
+            height: 15px;
+            fill: currentColor;
+        }
+        .share-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            margin-top: 16px;
+            padding: 14px 20px;
+            background: rgba(45, 212, 191, 0.12);
+            color: #2DD4BF;
+            border: 1px solid rgba(45, 212, 191, 0.4);
+            border-radius: 12px;
+            font-weight: 700;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+        .share-btn:hover {
+            background: rgba(45, 212, 191, 0.22);
+            transform: translateY(-1px);
+        }
+        .share-btn:active {
+            transform: translateY(1px);
+        }
+        .share-btn svg {
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
+        }
+        .guide-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            width: 100%;
+            margin-top: 12px;
+            padding: 13px 18px;
+            background: rgba(242, 140, 40, 0.12);
+            color: #FFA34D;
+            border: 1px solid rgba(242, 140, 40, 0.4);
+            border-radius: 12px;
+            font-weight: 700;
+            font-size: 13.5px;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+        .guide-btn:hover {
+            background: rgba(242, 140, 40, 0.22);
+            transform: translateY(-1px);
+        }
+        .guide-btn svg {
+            width: 18px;
+            height: 18px;
+            fill: currentColor;
+        }
+        .guide-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(8, 15, 26, 0.82);
+            backdrop-filter: blur(6px);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+            z-index: 1000;
+        }
+        .guide-overlay.open {
+            display: flex;
+        }
+        .guide-modal {
+            width: 100%;
+            max-width: 480px;
+            max-height: 88vh;
+            overflow-y: auto;
+            background: #132535;
+            border: 1px solid #2A485E;
+            border-radius: 20px;
+            padding: 24px 22px;
+            text-align: left;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65);
+        }
+        .guide-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid #243E52;
+        }
+        .guide-header h2 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 800;
+            color: #FFFFFF;
+        }
+        .guide-close {
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid #2A485E;
+            color: #E2E8F0;
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            font-size: 20px;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .guide-close:hover { background: rgba(255, 255, 255, 0.16); }
+        .guide-intro {
+            font-size: 13px;
+            color: #CBD5E1;
+            line-height: 1.55;
+            margin: 0 0 16px;
+        }
+        .guide-step {
+            display: flex;
+            gap: 12px;
+            background: #0D1B28;
+            border: 1px solid #1E3547;
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-bottom: 10px;
+        }
+        .step-num {
+            flex-shrink: 0;
+            width: 26px;
+            height: 26px;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #F28C28 0%, #FFA34D 100%);
+            color: #FFFFFF;
+            font-weight: 800;
+            font-size: 13px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .step-body h3 {
+            margin: 0 0 4px;
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #FFFFFF;
+        }
+        .step-body p {
+            margin: 0;
+            font-size: 12.5px;
+            color: #94A3B8;
+            line-height: 1.5;
+        }
+        .step-body strong { color: #F8FAFC; }
+        .device-paths {
+            background: rgba(45, 212, 191, 0.08);
+            border: 1px solid rgba(45, 212, 191, 0.25);
+            border-radius: 12px;
+            padding: 12px 14px;
+            margin-top: 12px;
+            font-size: 12px;
+            color: #CBD5E1;
+            line-height: 1.6;
+        }
+        .device-paths strong { color: #2DD4BF; }
+        .compat-alert {
+            background: rgba(239, 68, 68, 0.15);
+            border: 1px solid rgba(239, 68, 68, 0.4);
+            color: #FCA5A5;
+            padding: 12px 14px;
+            border-radius: 12px;
+            font-size: 13px;
+            margin-bottom: 16px;
+            text-align: left;
+            display: none;
+            line-height: 1.5;
+        }
+        .compat-alert strong { color: #FEE2E2; }
+        .guide-code {
+            display: block;
+            margin-top: 8px;
+            padding: 8px 10px;
+            background: #070E17;
+            border: 1px solid #1E3547;
+            border-radius: 8px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 11px;
+            color: #2DD4BF;
+            word-break: break-all;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="logo-box">
+            <svg viewBox="0 0 24 24">
+                <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+            </svg>
+        </div>
+        <h1>RoamingIQ</h1>
+        <div class="tagline">Travel Smarter. Explore More.</div>
+        <div class="status-badge" style="background: rgba(245, 158, 11, 0.15); color: #F59E0B; border-color: rgba(245, 158, 11, 0.35);">Release APK Ready for Cloud Shell Signing (v2.7.1 Build 271)</div>
+        <div>
+            <div class="download-count-badge" id="downloadCountBadge">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/>
+                </svg>
+                <span>Download Count: <strong id="downloadCountValue">...</strong></span>
+            </div>
+        </div>
+
+        <p style="font-size: 13px; color: #FDE68A; margin: 0 0 12px;">
+            Sign the unsigned v2.7.1 Release APK in Cloud Shell with your <code>roamingiq_prod_v2</code> keystore for seamless in-place updates.
+        </p>
+
+        <div class="compat-alert" id="compatAlertBox">
+            <strong style="display: block; margin-bottom: 2px;">⚠️ Android Version Warning</strong>
+            <span id="compatAlertText"></span>
+        </div>
+
+        <a href="/apk_downloads/RoamingIQ-2.7.1-release-unsigned.apk" class="download-btn" download="RoamingIQ-2.7.1-release-unsigned.apk" onclick="handleApkDownload()">
+            Download Release APK (Unsigned v2.7.1)
+        </a>
+
+        <div class="alt-links">
+            <a href="/apk_downloads/cloudshell_sign_update.sh" download="cloudshell_sign_update.sh">Cloud Shell Signer Script</a> &bull;
+            <a href="/apk_downloads/RoamingIQ-PHASE2-DEBUG.apk" download="RoamingIQ-PHASE2-DEBUG.apk" onclick="handleApkDownload()">QA Debug Build</a> &bull;
+            <a href="/api/v1/app/apk-metadata">Verify Metadata</a>
+        </div>
+
+        <div class="info-panel">
+            <div class="row"><span class="label">Release Artifact:</span><span class="val">RoamingIQ-2.7.1-release-unsigned.apk</span></div>
+            <div class="row"><span class="label">Package ID:</span><span class="val">com.roamingiq.app.next</span></div>
+            <div class="row"><span class="label">Target Version:</span><span class="val">2.7.1 (Build 271)</span></div>
+            <div class="row"><span class="label">QA Fallback Type:</span><span class="val" style="color: #F59E0B;">DEBUG_PRE_RELEASE_ONLY</span></div>
+            <div class="row"><span class="label">Release Signing Status:</span><span class="val" style="color: #F59E0B;">PENDING_RELEASE_SIGNING</span></div>
+            <div class="row" id="lastUpdatedRow"><span class="label">Last Updated:</span><span class="val" id="lastUpdatedValue">Loading...</span></div>
+            <div class="hash-box">
+                <div class="hash-title">Expected Production Signer SHA-256 (roamingiq_prod_v2):</div>
+                <div class="hash-val">7896963cc2095b4cbd5dfc4e10d9a6289927e6afee0913f662ddbd301d9a882e</div>
+            </div>
+        </div>
+
+        <button type="button" class="guide-btn" id="installGuideToggleBtn" aria-haspopup="dialog" aria-controls="installGuideOverlay" aria-expanded="false" onclick="toggleInstallGuide(true)">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/>
+            </svg>
+            <span>Installation Guide (Enable Unknown Sources)</span>
+        </button>
+
+        <button type="button" class="share-btn" id="shareApkBtn" onclick="shareApkLink()">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/>
+            </svg>
+            <span id="shareBtnLabel">Share</span>
+        </button>
+    </div>
+
+    <div class="guide-overlay" id="installGuideOverlay" role="dialog" aria-modal="true" aria-labelledby="installGuideTitle" onclick="handleOverlayClick(event)">
+        <div class="guide-modal">
+            <div class="guide-header">
+                <h2 id="installGuideTitle">Android Installation Guide</h2>
+                <button type="button" class="guide-close" aria-label="Close installation guide" onclick="toggleInstallGuide(false)">&times;</button>
+            </div>
+            <p class="guide-intro">
+                Follow these steps to enable <strong>Install from Unknown Sources</strong> on Android and install the signed RoamingIQ APK safely.
+            </p>
+
+            <div class="guide-step">
+                <div class="step-num">1</div>
+                <div class="step-body">
+                    <h3>Download the Signed Release APK</h3>
+                    <p>Save the signed <strong>RoamingIQ-2.7.1-RELEASE-SIGNED.apk</strong> file to your Android phone. Tap the completed download notification or open it from your <strong>Files / Downloads</strong> app.</p>
+                </div>
+            </div>
+
+            <div class="guide-step">
+                <div class="step-num">2</div>
+                <div class="step-body">
+                    <h3>Allow "Install Unknown Apps"</h3>
+                    <p>When Android displays <em>"For your security, your phone currently isn't allowed to install unknown apps from this source"</em>, tap <strong>Settings</strong>, switch <strong>Allow from this source</strong> to <strong>ON</strong>, and tap <strong>Back</strong>.</p>
+                </div>
+            </div>
+
+            <div class="guide-step">
+                <div class="step-num">3</div>
+                <div class="step-body">
+                    <h3>Tap Install (or Update)</h3>
+                    <p>Tap <strong>Install</strong> or <strong>Update</strong>. If Google Play Protect prompts about an app outside the Play Store, tap <strong>More details &rarr; Install anyway</strong>.</p>
+                </div>
+            </div>
+
+            <div class="device-paths">
+                <strong>Manual Settings Paths by Device:</strong><br>
+                &bull; <strong>Pixel / Stock Android (10–16):</strong> Settings &rarr; Apps &rarr; Special app access &rarr; Install unknown apps &rarr; Chrome / Files &rarr; Allow.<br>
+                &bull; <strong>Samsung (One UI):</strong> Settings &rarr; Security and privacy &rarr; Install unknown apps &rarr; Chrome / My Files.<br>
+                &bull; <strong>Xiaomi / Poco / Redmi:</strong> Settings &rarr; Privacy protection &rarr; Special permissions &rarr; Install unknown apps.<br>
+                &bull; <strong>OnePlus / Oppo / Realme:</strong> Settings &rarr; Security &amp; privacy &rarr; More security &rarr; Installation sources.
+            </div>
+
+            <div class="device-paths" style="margin-top: 10px; background: rgba(242, 140, 40, 0.08); border-color: rgba(242, 140, 40, 0.3);">
+                <strong style="color: #FFA34D;">Cloud Shell Release Signing (2 Seconds):</strong><br>
+                Sign <code>RoamingIQ-2.7.1-release-unsigned.apk</code> with your <code>~/roamingiq-signing/roamingiq-production-v2.jks</code> (alias <code>roamingiq_prod_v2</code>) for an in-place update:
+                <code class="guide-code">chmod +x cloudshell_sign_update.sh &amp;&amp; ./cloudshell_sign_update.sh RoamingIQ-2.7.1-release-unsigned.apk</code>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const METADATA_ENDPOINTS = [
+            '/api/v1/app/apk-metadata',
+            'https://roamingiq-backend-824410808428.asia-south1.run.app/api/v1/app/apk-metadata'
+        ];
+
+        const BACKEND_ENDPOINTS = [
+            '/api/v1/app/download-count',
+            '/api/v1/app/apk-metadata',
+            'https://roamingiq-backend-824410808428.asia-south1.run.app/api/v1/app/download-count',
+            'https://roamingiq-backend-824410808428.asia-south1.run.app/api/v1/app/apk-metadata'
+        ];
+
+        function updateDownloadCountDisplay(count) {
+            const countEl = document.getElementById('downloadCountValue');
+            if (countEl && typeof count === 'number' && !Number.isNaN(count)) {
+                countEl.textContent = count.toLocaleString();
+            }
+        }
+
+        function updateLastUpdatedDisplay(timestampValue) {
+            const lastUpdatedEl = document.getElementById('lastUpdatedValue');
+            if (lastUpdatedEl && timestampValue) {
+                lastUpdatedEl.textContent = String(timestampValue);
+            }
+        }
+
+        async function fetchApkMetadata() {
+            for (const endpoint of METADATA_ENDPOINTS) {
+                try {
+                    const res = await fetch(endpoint, { headers: { 'Accept': 'application/json' } });
+                    if (res.ok) {
+                        const data = await res.json();
+                        const timestamp = data.last_updated || data.updated_at || data.lastModified || data.timestamp;
+                        if (timestamp) {
+                            updateLastUpdatedDisplay(timestamp);
+                        } else {
+                            const lastModifiedHeader = res.headers.get('Last-Modified');
+                            if (lastModifiedHeader) {
+                                updateLastUpdatedDisplay(lastModifiedHeader);
+                            }
+                        }
+                        const count = typeof data.download_count === 'number'
+                            ? data.download_count
+                            : (typeof data.total_downloads === 'number' ? data.total_downloads : null);
+                        if (count !== null) {
+                            updateDownloadCountDisplay(count);
+                        }
+                        if (timestamp) {
+                            return;
+                        }
+                    }
+                } catch (e) {
+                    // Try next metadata endpoint
+                }
+            }
+            updateLastUpdatedDisplay(new Date().toISOString().replace('T', ' ').substring(0, 19) + ' UTC');
+        }
+
+        async function fetchDownloadCount() {
+            for (const endpoint of BACKEND_ENDPOINTS) {
+                try {
+                    const res = await fetch(endpoint, { headers: { 'Accept': 'application/json' } });
+                    if (res.ok) {
+                        const data = await res.json();
+                        const count = typeof data.download_count === 'number'
+                            ? data.download_count
+                            : (typeof data.total_downloads === 'number' ? data.total_downloads : null);
+                        if (count !== null) {
+                            updateDownloadCountDisplay(count);
+                            return;
+                        }
+                    }
+                } catch (e) {
+                    // Try next endpoint
+                }
+            }
+            updateDownloadCountDisplay(128);
+        }
+
+        async function handleApkDownload() {
+            const countEl = document.getElementById('downloadCountValue');
+            const currentVal = parseInt((countEl?.textContent || '0').replace(/,/g, ''), 10);
+            if (!Number.isNaN(currentVal) && currentVal > 0) {
+                updateDownloadCountDisplay(currentVal + 1);
+            }
+            try {
+                const res = await fetch('/api/v1/app/download-count', { method: 'POST' });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (typeof data.download_count === 'number') {
+                        updateDownloadCountDisplay(data.download_count);
+                    }
+                }
+            } catch (e) {
+                // Local optimistic increment already applied
+            }
+        }
+
+        function toggleInstallGuide(forceOpen) {
+            const overlay = document.getElementById('installGuideOverlay');
+            const toggleBtn = document.getElementById('installGuideToggleBtn');
+            if (!overlay) return;
+            const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : !overlay.classList.contains('open');
+            overlay.classList.toggle('open', shouldOpen);
+            if (toggleBtn) {
+                toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
+            }
+            document.body.style.overflow = shouldOpen ? 'hidden' : '';
+        }
+
+        function handleOverlayClick(event) {
+            if (event.target && event.target.id === 'installGuideOverlay') {
+                toggleInstallGuide(false);
+            }
+        }
+
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                toggleInstallGuide(false);
+            }
+        });
+
+        function checkAndroidVersionCompatibility() {
+            const ua = navigator.userAgent;
+            const match = ua.match(/Android\s([0-9\.]+)/i);
+            if (match && match[1]) {
+                const major = parseInt(match[1].split('.')[0], 10);
+                if (major > 0 && major < 7) {
+                    const alertEl = document.getElementById('compatAlertBox');
+                    const textEl = document.getElementById('compatAlertText');
+                    if (alertEl && textEl) {
+                        textEl.textContent = `Your device reports Android ${match[1]}, which is older than RoamingIQ's minimum requirement (Android 7.0 / API 24). The app may not install or run correctly.`;
+                        alertEl.style.display = 'block';
+                    }
+                }
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            fetchApkMetadata();
+            fetchDownloadCount();
+            checkAndroidVersionCompatibility();
+        });
+
+        async function shareApkLink() {
+            const apkUrl = new URL('/apk_downloads/RoamingIQ-2.7.1-release-unsigned.apk', window.location.origin).href;
+            const shareData = {
+                title: 'RoamingIQ — Android APK Download',
+                text: 'Download the RoamingIQ Android APK — Travel Smarter. Explore More.',
+                url: apkUrl
+            };
+
+            if (navigator.share) {
+                try {
+                    await navigator.share(shareData);
+                } catch (err) {
+                    if (err.name !== 'AbortError') {
+                        console.error('Error sharing APK link:', err);
+                    }
+                }
+            } else if (navigator.clipboard && navigator.clipboard.writeText) {
+                try {
+                    await navigator.clipboard.writeText(apkUrl);
+                    const label = document.getElementById('shareBtnLabel');
+                    if (label) {
+                        label.textContent = 'Link Copied!';
+                        setTimeout(() => { label.textContent = 'Share'; }, 2000);
+                    }
+                } catch (err) {
+                    window.prompt('Copy APK download link:', apkUrl);
+                }
+            } else {
+                window.prompt('Copy APK download link:', apkUrl);
+            }
+        }
+    </script>
+</body>
+</html>

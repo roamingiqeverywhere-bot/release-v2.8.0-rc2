@@ -1,0 +1,321 @@
+ROAMINGIQ 2.0 — DEEP CMS, MEDIA UPLOAD, LISTING DETAILS & REAL FUNCTIONALITY FIX
+STRICT IMPLEMENTATION PROMPT FOR GOOGLE AI STUDIO / GEMINI
+
+PROJECT CONTEXT
+Application: RoamingIQ 2.0
+Package ID: com.roamingiq.app.v2
+Current stack: Kotlin + Jetpack Compose + Firebase Authentication + Cloud Firestore + Firebase Storage (verify the actual project before changing anything).
+Current release scope: Buses and accommodations (hotels, hostels, resorts, villas), destinations and attractions, travel packages/experiences, custom trip requests, bookings, operator portal and admin portal.
+Train and flight booking are OUT OF SCOPE for this release.
+Keep the existing project and working features. Do not rewrite the app from scratch or change the stack without approval.
+
+PROBLEM TO FIX
+The current Admin Central CMS uses short forms:
+- Property: name, category, city, base rate, operator ID.
+- Package: title, destination, category, starting price.
+- Bus: operator, origin, destination, fare.
+- Destination: name, region, tagline.
+These forms do not collect enough information to run a real travel marketplace. Image upload is not visibly usable, galleries cannot be managed properly, and it is not clear that edits persist and appear in customer/operator screens. Do not merely improve the visual design. Implement working data entry, media upload, persistence, validation, listing detail screens, and end-to-end verification.
+
+NON-NEGOTIABLE WORK RULES
+1. Inspect the existing source, data models, repositories, Firebase setup, security rules, and all related screens before editing.
+2. Trace every Add, Edit, Save, Publish, Unpublish, Suspend, Delete/Archive, Upload, Reorder, and Preview action to its real implementation.
+3. Do not create a second competing repository, duplicate data models, fake API, or disconnected demo UI. Extend the existing architecture.
+4. Do not replace real user data with sample data or silently seed fake production inventory. Clearly identify demo/test records.
+5. Never claim an operation works merely because a button renders or compilation succeeds. Verify persistence and customer/operator visibility.
+6. Do not expose Firebase service-account credentials, private API keys, payment secrets, or admin credentials in client code.
+7. If Firebase is not configured for a feature, implement a clearly labelled safe setup state and document the exact required configuration. Do not pretend upload or synchronization succeeded.
+8. Keep train and flight features out of the current booking release.
+9. Use proper loading, success, empty, retry, and error states. Never silently discard form values.
+10. Do not finish with only a report. Implement the work, run tests/build, list actual changed files, and report verified versus unverified functionality honestly.
+
+PHASE 1 — CREATE A REAL, REUSABLE MEDIA MANAGER
+Implement a reusable image manager for destinations, attractions, properties, buses, packages, banners, logos, profile/brand media, and activity/experience listings.
+
+Required capabilities:
+- Pick one image and multiple images from the Android system photo picker.
+- Display selected images as thumbnails before upload.
+- Show upload progress and per-image status.
+- Retry failed uploads without reselecting all images.
+- Remove a selected image before upload and remove an existing image after confirmation.
+- Set one image as the cover/primary image.
+- Reorder gallery images; persist the order.
+- Add captions and optional accessible descriptions/alt text.
+- Show uploaded image URL/Storage path in record metadata, not as a manual user task.
+- Enforce configurable file-size and supported MIME-type limits; validate file content/type.
+- Handle cancellation, offline state, permission restrictions, upload failure, duplicate selection, and empty selection.
+- Use Coil or the existing project image-loading library to display remote images, with loading/error placeholders.
+- Compress/resize large images safely where appropriate.
+- Never store a local device URI as if it were a permanent public image URL.
+- Store media metadata and stable ordering with the related listing.
+- Delete Firebase Storage objects only when appropriate and authorized; avoid orphaned files and accidental deletion of media still referenced elsewhere.
+- Show a visible “Add photos” action, image grid, cover badge, reorder controls, remove controls, and upload status in every relevant editor.
+- Allow a listing to be saved as a draft before photos are added, but prevent publishing if required media is missing according to validation policy.
+- If Firebase Storage is unavailable or rules reject an upload, show the actual error and remediation; do not show a success message.
+
+Use a consistent media model, adapting to the existing architecture, with fields similar to:
+imageId, storagePath, downloadUrl, caption, altText, sortOrder, isCover, contentType, fileSizeBytes, uploadedBy, createdAt.
+Do not duplicate an existing equivalent model.
+
+Use stable Storage paths, for example:
+- destinations/{destinationId}/images/{imageId}
+- properties/{propertyId}/images/{imageId}
+- buses/{busId}/images/{imageId}
+- packages/{packageId}/images/{imageId}
+- experiences/{experienceId}/images/{imageId}
+- branding/{assetType}/{assetId}
+Ensure the authenticated uploader has permission to upload only to permitted paths.
+
+PHASE 2 — DETAILED DESTINATION & ATTRACTION EDITOR
+Build full create/edit/detail flows for destinations and attractions.
+
+Destination fields should include, as applicable:
+- Name, slug/unique ID, city, state/region, country.
+- Short tagline, short summary, full structured description.
+- Cover image and ordered multi-image gallery.
+- Categories/tags (beach, heritage, nature, trekking, spiritual, food, nightlife, family, adventure, etc.).
+- Best time to visit, seasonal guidance, recommended duration.
+- Top attractions with separate attraction records or structured entries.
+- Each attraction: name, description, gallery, address/area, map coordinates or verified map link, opening hours if verified, fees if verified, duration, accessibility notes, safety notes, category.
+- How to reach: transport guidance and nearest verified airport/railway/bus points where relevant; do not imply booking support for excluded train/flight features.
+- Local transport guidance, local food, cultural notes, practical tips.
+- Estimated budget range with explicit “estimate” label where not live.
+- Family/accessibility/safety information where verified.
+- Map link/coordinates, SEO title/description if used.
+- Draft/published/archived state, featured flag, display order, created/updated timestamps, editor ID.
+- Source/verification status for factual information and last reviewed date.
+- Admin preview before publish.
+
+The customer app must show the full destination detail page with cover, gallery, description, attractions, travel tips, best season, map link, related stays/buses/packages and a CTA to plan a trip. Cards should link to detailed pages.
+
+PHASE 3 — FULL PROPERTY / ACCOMMODATION LISTING EDITOR
+Support Hotel, Hostel, Resort, Villa, Homestay and other approved accommodation types.
+
+Create a multi-section editor with draft saving and validation:
+
+A. Basic information
+- Property name, property type, full description, short description.
+- Operator/owner account ID selected from approved operators (secure selector; do not rely on freely typed ID alone).
+- Contact details and internal notes with role-based visibility.
+- Full address, locality, city, state, PIN code, country, map coordinates/map URL.
+- Check-in/check-out times, property rules, cancellation policy, house rules.
+- Status: draft, pending review, published, unpublished, suspended, archived.
+
+B. Facilities and policies
+- Amenities and facilities (Wi-Fi, parking, meals, AC, pool, lift, power backup, accessibility, etc.).
+- Meals and meal plan options, only if actually offered.
+- Pet policy, smoking policy, child policy, age restrictions if applicable.
+- Accessibility information and safety/emergency guidance.
+- Nearby landmarks and distance only when verified.
+- Check-in instructions and special notes.
+
+C. Photos and media
+- Cover image plus multiple photos/gallery.
+- Optional categories: exterior, rooms, bathrooms, dining, facilities, view, surroundings.
+- Upload progress, retry, cover selection, reorder, caption, remove, preview.
+- Support single-image and multi-image workflows.
+- Never show broken or blank images without a useful fallback and error state.
+
+D. Rooms / accommodation units
+- Add multiple room types or unit types per property.
+- Room/unit name, description, occupancy, adults/children limits, bed type, room amenities, photos, accessible features.
+- Inventory count and availability rules.
+- Base rate, taxes/fees, meal inclusion, refundable/non-refundable policy, extra-person rules.
+- Price effective dates or rate plan where needed.
+- Clearly separate configured rates from live supplier prices.
+- Prevent overbooking using transaction/atomic inventory reservation mechanism when actual inventory is controlled by RoamingIQ.
+- For properties that only accept assisted booking, label them “Request to Book” / “Assisted Booking”; do not claim instant confirmation.
+
+E. Verification and publishing
+- Operator onboarding/KYC status and admin review state.
+- Required fields and image checks.
+- Preview customer-facing page.
+- Save draft, submit for approval, publish, unpublish, suspend, archive.
+- Customer screen should show all published details, gallery, room types, price basis, rules, availability state, and booking/request CTA.
+- Operator should only edit properties/rooms they are authorized to manage.
+- Admin should inspect, correct, approve, reject with reason, suspend and audit changes.
+
+PHASE 4 — FULL BUS OPERATOR / BUS ROUTE EDITOR
+Create detailed bus listing and schedule management. Do not limit the form to operator name, origin, destination and fare.
+
+Fields should include:
+- Approved operator ID, operator display name, bus name/registration reference as permitted.
+- Route origin/destination, intermediate boarding and drop points, point addresses, map references if used.
+- Service date/date range and operating days.
+- Departure and arrival time, estimated duration, overnight indicator.
+- Bus type (AC/non-AC, sleeper/seater, semi-sleeper, premium etc.), amenities, accessibility and luggage policy.
+- Seat layout/map where supported, seat types, total seats, available seats derived from inventory (not manually fabricated).
+- Fare by seat type, taxes/fees, cancellation/refund policy, child policy and booking cutoff.
+- Cover photo and multi-image gallery (exterior, interior, seat layout) where relevant.
+- Boarding instructions, operator contact/support rules.
+- Live/curated/assisted status, data source, last verified time.
+- Draft, submitted, approved, published, paused, cancelled status.
+- Preview, save draft, submit for review, publish, edit, pause/unpublish.
+- Customer bus results and detail screen must show route, schedule, operator, seat type, fare breakdown, policies, images where available, and actual booking status.
+- Seat holds and confirmed reservations must use atomic server-side/Firestore transaction logic appropriate to the architecture, with expiry and rollback on failed/expired payment.
+- Never present static sample seat counts as live inventory. If inventory is manually supplied by an operator, label its source and require timely updates.
+
+PHASE 5 — FULL TRAVEL PACKAGE & EXPERIENCE EDITOR
+Support:
+- Package name, slug/ID, destination(s), category/tags, short and full description.
+- Cover image, multi-image gallery, image ordering/captions.
+- Duration in days/nights; ensure consistency.
+- Available dates/departure batches, minimum/maximum group size, booking cutoff.
+- Day-by-day itinerary with day title, schedule, places, activity descriptions, included meals, travel legs, approximate times, and image per day/stop if desired.
+- Inclusions, exclusions, accommodation details, transport details, difficulty level, fitness/accessibility requirements, what to carry, safety notes.
+- Price basis (per person/per room/group), occupancy, age pricing if supported, taxes/fees and payment schedule.
+- Availability/capacity and booking mode (instant only when truly supported, otherwise request/assisted booking).
+- Cancellation/refund policy, operator/provider assignment, commission configuration governed by admin settings.
+- FAQs, terms, meeting point, contact instructions.
+- Draft/preview/publish/archive and display order.
+- Customer detail screen must show full itinerary and inclusions/exclusions, not just title/destination/category/price.
+
+PHASE 6 — CENTRAL BRANDING, HOME PAGE, BANNERS & CONTENT CMS
+Provide an actual Admin “Branding & Media” section for:
+- App/business display name and tagline.
+- Logo, alternate logo, icon asset, optional partner logo.
+- Home hero title, subtitle, hero image or carousel.
+- Multiple promotional banners with image, title, subtitle, CTA label, target route/link, start/end dates, enabled flag and display order.
+- Home page sections: featured destinations, featured stays, featured buses, packages, experiences, seasonal collections, announcement strips.
+- Per-section title/subtitle, items, visibility, ordering, and scheduling.
+- Default/fallback image and empty-state settings.
+- Contact/support details, social links, terms/privacy links, customer-facing policies.
+- Preview changes before publishing.
+- Draft/publish/version history and audit record.
+- Uploaded branding images must actually appear on customer home/top bar/profile and banners in intended locations after publish.
+- If app icon cannot be remotely changed, distinguish install-time launcher icon (requires new APK) from in-app logo/branding (can be remotely updated).
+- Do not let admins upload arbitrary executable content.
+
+PHASE 7 — COMPLETE CUSTOMER, OPERATOR & ADMIN WORKFLOWS
+
+CUSTOMER
+- Search and filter published destinations, buses, stays, packages and experiences.
+- Open detailed listing pages with galleries and complete descriptions.
+- Select dates, guests, room/unit or seats as supported.
+- Show transparent price breakdown, cancellation terms and accurate availability status.
+- Create booking/request, view status and booking history.
+- Download/share invoice only for a real persisted booking and correct payment/confirmation state.
+- Submit support requests and view replies.
+- Guest browsing may be allowed, but booking must follow defined authentication policy.
+- Clear loading, empty, error, retry and success states.
+
+OPERATOR
+- Secure sign-in and role enforcement.
+- Onboarding/profile and verification status.
+- Create/edit own properties, rooms, bus routes/schedules and experiences as permitted.
+- Upload/manage images.
+- Save draft, submit for approval, see rejection reason, resubmit.
+- Manage availability/capacity, booking requests, confirmed bookings, cancellations and guest instructions.
+- See booking ledger, commission, gross amount, deductions, net payable, settlement state and downloadable reports.
+- Operator must not access or modify another operator’s inventory, bookings, payout data or documents.
+- Operators cannot approve themselves, change platform commission, mark payment as verified, or settle their own payouts.
+
+ADMIN
+- Dashboard counts must come from persisted records, not hard-coded sample numbers.
+- Review/approve/reject/suspend operators and listings.
+- Manage all listing fields and galleries.
+- Manage branding, home banners, sections, destinations, attractions, properties, rooms, buses, packages and experiences.
+- Booking ledger, disputes, cancellation/refund workflow, support inbox.
+- Platform commission, cancellation rules and booking policies with validation and audit trail.
+- Payment reconciliation and settlements only through trusted server-side workflows.
+- Export reports based on real filtered data.
+- Audit trail for important create/update/publish/approve/suspend/payment/settlement actions.
+- Destructive actions require confirmation and record actor, timestamp, target, reason and outcome.
+
+PHASE 8 — REAL PERSISTENCE, DATA MODEL & LIVE SYNCHRONIZATION
+- Audit existing Firestore collections and repository/state-flow architecture first.
+- Create or migrate structured collections/documents for destinations, attractions, properties, room types, bus operators/routes/schedules, packages, experiences, banners, brand settings, bookings, support threads and audit logs as appropriate.
+- Use stable document IDs and references; avoid putting all unrelated content into one oversized document.
+- Store image metadata alongside the relevant entity or in a normalized media subcollection, consistently with existing architecture.
+- Use server timestamps for audit fields.
+- Add schema/version handling and safe migrations for existing records.
+- Saving a listing must persist every edited field and its media metadata.
+- Reopening the editor must reload saved values and photos.
+- Published changes must update customer views through existing repository/Flow/listener architecture.
+- A failed save must preserve form state and show an error.
+- Support retry and prevent duplicate creates on repeated taps.
+- Add pagination/search for large datasets; avoid downloading all records on every screen.
+- Seed/demo content must be explicitly marked and must not be mistaken for real suppliers or live inventory.
+
+PHASE 9 — SECURITY AND FIREBASE
+- Inspect actual Firebase Authentication, Firestore rules, Storage rules and app configuration.
+- Deploying rules may require an external/manual action; state exactly what is and is not deployed.
+- Enforce roles on server/security-rules layer, not only by hiding buttons in Compose.
+- Use trusted role claims or equivalent secure admin provisioning; never allow a user to grant themselves admin/operator approval by editing their profile document.
+- Customers can only access their own private profile, bookings, support data and invoices.
+- Operators can only manage their own approved inventory and permitted bookings.
+- Only authorized admins can publish content, approve operators, change global settings and perform admin actions.
+- Storage rules must validate authentication, content type, size, path ownership and role.
+- Do not store secrets in APK/source control. Never put service-account JSON in Android client.
+- Avoid leaking customer personal data in logs or public listing documents.
+- Add audit logs for sensitive actions.
+- If a feature needs Cloud Functions or a trusted backend, implement it in the existing supported backend if available; otherwise identify exact missing backend work instead of faking client-side security.
+
+PHASE 10 — REAL BOOKINGS, PAYMENTS, INVOICES & SETTLEMENTS
+- Preserve safe sandbox/test payment configuration until real provider credentials and backend validation are configured.
+- Never mark a booking paid based solely on a client callback or user-entered UTR.
+- Production payment must use server-created orders, verified signatures, verified webhooks, idempotent reconciliation and trusted booking-state transitions.
+- Clearly label sandbox payments.
+- Booking status should have a documented state machine (for example: draft/requested, pending payment, payment verification, confirmed, cancelled, refund pending/refunded, failed/expired), adapted to current models.
+- Ensure inventory is released correctly on failed/expired/cancelled bookings.
+- Invoice generation must use persisted booking/customer/provider/price/tax data and correct invoice numbering; do not generate a confirmed invoice for a fake or unconfirmed booking.
+- Commission and net payable calculations must be consistent and testable.
+- Settlements must not be marked paid until trusted payout process confirms them.
+
+PHASE 11 — UI/UX REQUIREMENTS
+- Use a multi-step or tabbed editor with clear sections and progress/completion indicators rather than one tiny dialog.
+- Support small Android screens and vertical scrolling; keyboard must not hide fields or Save/Publish buttons.
+- Keep Save Draft and Preview available where appropriate; Publish/Submit should be clear and disabled until required validation passes.
+- Provide visible “Add photo(s)” controls and thumbnail grid.
+- Allow editing existing records, not only creating new ones.
+- Use confirmation dialogs for archive/delete/suspend/cancel.
+- Provide field-level validation and helpful messages.
+- Distinguish optional and required fields.
+- Do not use fake-looking controls that have no implementation.
+- Add customer-facing detail screens that actually render all stored information.
+
+PHASE 12 — REQUIRED END-TO-END TESTS
+Create/run automated tests and report actual results. Include:
+1. Create destination with all detail fields and at least two images; save, reopen, verify field/media/order persistence.
+2. Edit destination and verify customer detail screen updates.
+3. Create property with multiple room types, policies, rates, and multiple images; save/reopen and verify.
+4. Create bus route with schedules, boarding points, fare details and photos; verify published customer detail.
+5. Create package with multi-day itinerary, inclusions/exclusions, multiple photos; verify customer detail.
+6. Upload one image and multiple images; test cancel, retry, remove, cover selection and reorder.
+7. Simulate upload failure and verify no false success state.
+8. Verify unpublished content is not visible to customers.
+9. Verify published content appears after synchronization/restart.
+10. Verify operator A cannot edit operator B’s listing or read their private booking/payout data.
+11. Verify a normal customer cannot access admin/operator controls by changing local UI state.
+12. Verify unauthorized Storage and Firestore writes are denied.
+13. Verify booking concurrency cannot oversell controlled inventory.
+14. Verify payment failure/expiry releases inventory and does not mark booking paid.
+15. Verify admin edits to logo/hero/banner are reflected in intended customer screens.
+16. Verify empty/loading/error/offline/retry states.
+17. Run unit tests, relevant integration/emulator tests where available, and a debug build.
+18. If Firebase configuration, deployed rules, real credentials, or a physical device are unavailable, label those tests BLOCKED/NOT TESTED; do not mark them passed.
+
+DELIVERABLES REQUIRED
+A. Implemented code changes in the existing project.
+B. List exact files changed and why.
+C. Field-by-field description of destination, property, room, bus, package and branding forms.
+D. Clear list of media upload functions actually tested.
+E. Firestore/Storage schema and rules changes, with deployment status.
+F. Test results separated into PASS, FAIL and BLOCKED.
+G. Build result and exact APK artifact location/download mechanism if available.
+H. Known limitations and external setup actions required.
+I. Short manual QA checklist for customer, operator and admin.
+J. List of any feature that remains only UI/mock/demo or assisted booking.
+
+FINAL ACCEPTANCE CRITERIA
+Do not declare completion unless:
+- Admin and authorized operators can enter and edit full listing details.
+- Single and multiple image uploads actually upload to persistent storage and reload after app restart.
+- Cover selection, gallery ordering, captions and removal work.
+- All edited fields persist and appear on correct customer detail screens.
+- Publish/unpublish and role permissions are enforced.
+- Existing data is not accidentally lost.
+- Tests and build are run, with results honestly reported.
+- Any unverified live supplier availability, payment, deployment, or physical-device behavior is clearly labelled.
+
+Start by auditing the current code and produce a concise gap list, then implement the highest-priority missing workflows. Do not stop after writing a plan or report.

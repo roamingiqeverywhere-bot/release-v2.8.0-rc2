@@ -1,0 +1,22 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-android-remixroa-2ba76e78-01d8-4822-a356-c4f6b7614b40",
+      "rules": "firestore.rules"
+    }
+  ],
+  "storage": {
+    "rules": "app/storage.rules"
+  },
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8085
+    },
+    "storage": {
+      "port": 9199
+    }
+  }
+}

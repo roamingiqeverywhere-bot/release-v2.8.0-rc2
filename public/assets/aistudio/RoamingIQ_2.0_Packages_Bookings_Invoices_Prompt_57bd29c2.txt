@@ -1,0 +1,118 @@
+ROAMINGIQ 2.0 — PACKAGES, EXPERIENCES, BOOKINGS & INVOICE MODULE
+
+PROJECT: RoamingIQ 2.0
+PLATFORM: Existing Android application
+TECHNOLOGY: Kotlin, Jetpack Compose, Firebase Authentication, Cloud Firestore, Firebase Storage
+
+IMPORTANT
+Continue developing the existing RoamingIQ 2.0 project. Do not rebuild it from scratch. Preserve existing customer, operator, admin, bus booking, accommodation booking, authentication, and repository functionality.
+
+1. ADMIN-CONTROLLED PACKAGE CATEGORIES
+Create dynamic Package Category Management in the Admin Portal. Admin can create, edit, publish, unpublish, reorder, feature, and archive categories without code changes.
+
+Suggested categories:
+Adventure; Trekking; Camping; Mountain Climbing; Water Sports; Scuba Diving; Snorkelling; Sightseeing; Beaches; Nature & Wildlife; Historical & Heritage Tours; Cultural Experiences; Nightlife; Food & Culinary Tours; Romantic Getaways; Family Packages; Group Tours; Weekend Getaways; Custom Trips; Local Experiences.
+
+Each category supports name, unique ID, description, cover image, optional gallery, icon, display order, active status, published status, featured status, and timestamps. Only active published categories appear to customers. Do not hardcode categories in the UI.
+
+2. ADMIN PACKAGE MANAGEMENT
+Admin can create, edit, duplicate, preview, publish, unpublish, archive, and safely remove packages; update prices, discounts, dates, availability, group size, capacity, policies, photos, and cover image; view bookings, statuses, and revenue; and manage customer package questions/chats. Never destroy historical bookings, invoices, or financial audit history when a package is archived or removed. Every package links to a category and destination.
+
+3. PACKAGE DATA MODEL
+Support:
+- Basic details: ID, title, short/long descriptions, category, destination, starting location, meeting point, duration, nights, traveller types, difficulty, age restrictions, season, languages, group size, organizer, status.
+- Pricing: per-person, adult/child, private group price, add-ons, configurable GST/taxes, discounts/coupons if supported, cancellation charges, platform commission, organizer payable, total.
+- Content: inclusions, exclusions, equipment, what to carry, safety instructions, fitness requirements, meeting instructions, cancellation/refund policies, terms, FAQs.
+- Media: cover, gallery, optional videos, captions, order, and required attribution.
+
+Do not hardcode tax rates. Authorized admins configure applicable taxes and fees. Show customers a clear price breakdown before payment.
+
+4. PACKAGE PHOTO MANAGEMENT
+Provide a mobile-friendly image manager in Admin Portal with:
+- Upload from Phone Gallery
+- Capture with Camera if supported and permissions allow
+- Find Free Photos
+- Optional Add Photo URL
+
+Use Android's system Photo Picker for multiple image selection. Show previews; allow removal before upload; upload to Firebase Storage with progress/errors; save image metadata and download URLs to Firestore; select cover; reorder/delete images; refresh the gallery after upload. Images must persist after app restart and on another device.
+
+Use paths such as packages/{packageId}/images/{imageId}. Enforce upload/delete permissions with Firebase Storage rules. Do not store large images as Base64 in Firestore.
+
+For free photo discovery, integrate a legitimate provider such as Unsplash only when API configuration and usage terms permit. Search by destination/category/activity/keywords; show previews; preserve source/photographer attribution where required; obey API rules and licensing. Never describe static samples as live search. If API configuration is missing, clearly explain this and keep gallery uploads functional.
+
+5. DESTINATION GUIDE CONTENT
+Each package supports:
+A. Key attractions: name, description, multiple images, address/location, map link or coordinates, opening hours/entry fee if known, recommended duration/time, visitor information.
+B. Places to visit: ordered list of forts, beaches, waterfalls, viewpoints, markets, heritage sites, temples, and nature locations, each with images, description, location, duration, optional fee, and map link.
+C. Restaurants: name, cuisine, description, photos, address/map, indicative price range, verified opening hours, recommended dishes, reservation link if available, dietary options if known.
+D. Activities: description, images, duration, price estimate, availability, safety details, and booking option where applicable. Activities can be included, paid add-ons, independently bookable, or informational only. Never allow booking of informational-only activities.
+E. Nightlife/local experiences: nightlife areas, clubs/live music, evening experiences, markets, sunset locations, cultural events, family-friendly activities; include images, map links, indicative prices, applicable age restrictions, and verified operating information.
+
+Do not fabricate venue details, opening status, prices, or availability.
+
+6. CUSTOMER PACKAGE DISCOVERY
+Add dynamic home sections such as Explore Experiences, Adventure & Trekking, Camping & Outdoors, Water Sports, Weekend Getaways, Discover Goa, Popular Packages, Packages Under Your Budget, Trending Experiences, and Recommended for You. Admin controls featured categories/packages, order, and visibility.
+
+Category screens show published packages with filters for destination, budget, duration, dates, group size, difficulty, package type, and availability. Sort by price/popularity only when supported by real data.
+
+Package detail screen displays cover/gallery, title, destination, description, genuine ratings/reviews only when real data exists, pricing, dates, duration, inclusions/exclusions, itinerary, attractions, places, restaurants, activities, nightlife, meeting point, safety, cancellation policy, organizer, support, Book Now, Add to Trip, and Save.
+
+7. ITINERARY BUILDER
+Admin can create and reorder day-wise itinerary items. Each item supports day number, start/end time, title, description, location, photo, duration, estimated cost, included/optional status, and map link. Display as a timeline or day-wise accordion. AI-generated suggestions must be reviewed and approved before publication.
+
+8. BUS AND ACCOMMODATION CROSS-SELLING
+From package details, offer Book a Bus, Find Accommodation, Add Stay to My Trip, and Build My Complete Trip. Reuse existing RoamingIQ modules and prefill destination/dates/traveller count when possible. Package, bus, and stay bookings may have separate IDs, availability, payment states, and cancellation rules. Combined checkout, if implemented, must show each component's status. Never claim a seat or room is reserved until confirmed by its existing booking service. Train and flight booking remain outside this release.
+
+9. PACKAGE BOOKING
+Customer flow: open package; select date/time slot and traveller count; enter traveller details; select add-ons; review inclusions, exclusions, and policies; calculate total; apply eligible coupon if supported; review payment summary; accept terms; pay; verify payment through configured provider; confirm booking only according to verified payment/inventory; generate confirmation and applicable PDF invoice; expose booking/invoice in My Trips/My Bookings.
+
+Use explicit valid states compatible with existing models, such as DRAFT, PENDING_PAYMENT, PAYMENT_PROCESSING, CONFIRMED, CANCELLED, REFUND_PENDING, REFUNDED, FAILED, EXPIRED. Reject invalid transitions. Use server-authoritative inventory reservations and idempotent payment reconciliation. Prevent concurrent overbooking. Use expiring reservation holds when needed and release capacity safely on failure/expiry. Never confirm merely because the user returns from a payment screen.
+
+10. ADMIN BOOKINGS AND CHAT
+Admin can search bookings by ID/customer; filter by package/date/status; view permitted traveller details, payment status, price breakdown, cancellations/refunds; download invoices; add internal notes; and inspect audit logs.
+
+Create package support conversations. Customers can ask questions before/after booking. Authorized staff can view/reply, assign conversations, mark open/pending/resolved, search/filter, link to package/booking, view timestamps/history, and add internal notes invisible to customers. Customers can only access their own conversations. Do not create unrestricted customer-to-customer messaging. If real-time chat is not configured, identify it as incomplete rather than presenting mock chat as live.
+
+11. PROFESSIONAL PDF INVOICE
+Generate a real downloadable PDF for each applicable confirmed paid package booking, not a screenshot or text file renamed .pdf.
+
+Include:
+- RoamingIQ branding and configured business name/address/contact
+- Invoice title, unique stable invoice number, issue date, booking reference
+- Customer details permitted for the invoice
+- Package name/destination, dates or duration, traveller count, options
+- Base price, traveller count, add-ons, discounts, applicable taxes, applicable fees, total, amount paid/outstanding, payment method/reference/status
+- Cancellation/refund summary, terms, support details, footer, page numbers as needed
+
+Generate from verified booking/payment records. Prevent duplicate invoice generation on retries. Never expose payment secrets or full card details. Preserve issued invoices and audit history. For cancellation/refund, retain the original invoice and generate a credit note/refund document when required by the configured accounting workflow. Provide View Invoice, Download PDF, Share Invoice, and access from Booking History. Reuse existing PDF capability if suitable or implement a maintainable solution. Do not invent legal business/tax details; review tax wording before production.
+
+12. FIREBASE DATA ARCHITECTURE
+Integrate with existing Firebase/repository architecture. Suggested logical collections: packageCategories, packages, packageDepartures, packageInventory, packageBookings, packagePayments, packageInvoices, packageReviews, packageConversations, packageMessages, packageActivityLogs. Reuse existing collections/models where appropriate and avoid duplicate sources of truth. Include IDs, ownership, timestamps, statuses, and audit information.
+
+Use server-authoritative operations for inventory reservations, booking confirmation, payment verification, invoice numbering, refunds, financial calculations, and organizer settlements. Use Firestore transactions, trusted backend services, or suitable server-side functions where needed. Do not rely on client-side Kotlin alone for security, payment verification, or financial integrity.
+
+13. SECURITY AND PERMISSIONS
+Enforce permissions at Firebase/backend level; hiding buttons is not sufficient. Only authorized admins can manage global categories/packages, prices/taxes, global photos, authorized bookings/chats, financial records, and refunds. Customers can view published content, create bookings, view their own bookings/invoices, and access their own support chats. Operators/organizers can manage only assigned packages, departures, inventory, and bookings if that role is enabled. Validate sensitive actions on a trusted backend. Never store admin authorization in a user-editable local preference.
+
+14. ACCEPTANCE TESTS
+A. Category: admin creates Trekking category and cover; publishes it; customer sees it; unpublishing removes it from discovery.
+B. Package: admin creates Goa Adventure package, edits details/price, uploads multiple phone images, selects cover, publishes; customer sees changes; data persists after restart.
+C. Destination: admin adds attractions/images, places, restaurants, activities, nightlife; customer sees them.
+D. Booking: valid date/count and correct price; inventory safe; invalid/concurrent reservations rejected; valid state transitions.
+E. Payment: invalid verification rejected; duplicate webhook does not duplicate bookings; failed payment never creates false paid status; successful payment reconciled by trusted backend.
+F. Invoice: valid PDF with correct details, Android download/share works, retries do not duplicate, invoice remains after restart.
+G. Chat: customer asks, admin replies, customer sees response, other customers cannot read conversation, internal notes remain private.
+H. Regression: existing bus and accommodation search/bookings, operator/admin portals, and Firebase permissions still work.
+
+15. REQUIRED FINAL REPORT
+Report files created/modified; features implemented; features connected to persistent Firebase; configuration/deployment needed; tests actually executed and results; tests not run and why; remaining production blockers; how to test in Preview; how to upload photos from a real Android device; how to download/verify a real PDF invoice.
+
+Clearly distinguish:
+- Implemented in code
+- Connected to persistent storage
+- Tested automatically
+- Tested manually
+- Verified on physical device
+- Ready for production
+
+Do not claim a feature is live simply because the project builds. Preserve the existing RoamingIQ 2.0 app and implement incrementally.

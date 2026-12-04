@@ -1,0 +1,115 @@
+# RoamingIQ 2.1 — Lightweight Production Docker Compose for 1 GB RAM VM (e2-micro)
+# Target VM: roamingiq-backend (2 vCPU, 1 GB RAM, 10 GB Disk, Debian 13)
+# External Databases Only:
+#   - Neon PostgreSQL (wild-moon-77355709 / neondb)
+#   - Firebase Firestore Named DB (ai-studio-android-remixroa-2ba76e78-01d8-4822-a356-c4f6b7614b40)
+# No local PostgreSQL, Redis, or Coolify containers are run on the VM.
+
+services:
+  roamingiq-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: roamingiq-backend:2.1.0
+    container_name: roamingiq-api
+    hostname: roamingiq-api
+    restart: unless-stopped
+    # Bind strictly to loopback (127.0.0.1) on the VM host so port 8080 is never exposed to the public internet
+    ports:
+      - "127.0.0.1:8080:8080"
+    expose:
+      - "8080"
+    networks:
+      - roamingiq_net
+    env_file:
+      - .env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8080
+      - ENVIRONMENT=${ENVIRONMENT:-production}
+      # Production Database Safety: disable automatic DDL (38+ tables) & demo seeding on container startup
+      - AUTO_MIGRATE_ON_STARTUP=${AUTO_MIGRATE_ON_STARTUP:-false}
+      - SEED_ON_STARTUP=${SEED_ON_STARTUP:-false}
+      - FIRESTORE_DATABASE_ID=${FIRESTORE_DATABASE_ID:-ai-studio-android-remixroa-2ba76e78-01d8-4822-a356-c4f6b7614b40}
+      - FIRESTORE_MIRROR_ENABLED=${FIRESTORE_MIRROR_ENABLED:-false}
+      - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID:-gen-lang-client-0216358619}
+      # Memory optimization for 1 GB RAM e2-micro VM (returns freed heap pages to OS promptly)
+      - MALLOC_TRIM_THRESHOLD_=65536
+      - PYTHONMALLOC=malloc
+      - PYTHONDONTWRITEBYTECODE=1
+      - PYTHONUNBUFFERED=1
+    # Single worker process with bounded concurrency to prevent OOM on 1 GB RAM VM
+    command: >
+      sh -c "exec uvicorn app.main:app
+      --host 0.0.0.0
+      --port 8080
+      --workers 1
+      --limit-concurrency 60
+      --timeout-keep-alive 15
+      --no-access-log
+      --proxy-headers
+      --forwarded-allow-ips='*'"
+    # Strict CPU, RAM, and PID limits for 1 GB RAM host safety
+    mem_limit: 512m
+    mem_reservation: 256m
+    memswap_limit: 768m
+    cpus: 1.50
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    # Native Python urllib health check (python:3.11-slim does not bundle curl/wget)
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request, sys; r = urllib.request.urlopen('http://127.0.0.1:8080/ready', timeout=5); sys.exit(0 if r.getcode() == 200 else 1)"
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 25s
+    # Cap container logs at 30 MB total to protect the 10 GB persistent disk
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional Cloudflare Tunnel sidecar (starts ONLY when invoked with `--profile tunnel`)
+  # Reaches the FastAPI container over the internal Docker bridge network at: http://roamingiq-api:8080
+  cloudflared-tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: roamingiq-cloudflared
+    profiles:
+      - tunnel
+    restart: unless-stopped
+    networks:
+      - roamingiq_net
+    # When CLOUDFLARE_TUNNEL_TOKEN is provided (named tunnel with custom domain), runs token-based tunnel
+    # configured to forward to http://roamingiq-api:8080.
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}
+      - TUNNEL_ORIGIN_URL=http://roamingiq-api:8080
+    depends_on:
+      roamingiq-api:
+        condition: service_healthy
+    mem_limit: 96m
+    mem_reservation: 32m
+    memswap_limit: 128m
+    cpus: 0.25
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+networks:
+  roamingiq_net:
+    name: roamingiq_net
+    driver: bridge

@@ -1,0 +1,372 @@
+ROAMINGIQ 2.0 — COMPLETE BUS BOOKING UI, SEAT MAP & OPERATOR/ADMIN MANAGEMENT
+
+1. YOUR TASK
+
+Upgrade the existing RoamingIQ 2.0 Android application to provide a complete, professional bus-booking experience inspired by the attached reference screenshots.
+
+Do not create a separate demo application. Modify the existing project.
+
+Current application:
+- Application ID: com.roamingiq.app.v2
+- Technology: Kotlin + Jetpack Compose
+- Preserve existing authentication, repository, Firestore, customer screens, operator portal and admin portal.
+- Continue using the current architecture unless a documented technical issue requires a change.
+- Train and flight booking remain out of scope.
+
+Study every attached screenshot before implementing the UI. Use them as functional and visual references, not as images to display inside the application.
+
+2. COMPLETE CUSTOMER BOOKING JOURNEY
+
+Implement this exact sequence:
+
+Bus Search → Bus Results → Select Bus → Interactive Seat Map → Pickup & Drop Selection → Passenger Details → Offers → Booking Summary → Payment → Booking Confirmation → My Bookings
+
+Every screen must connect to the next screen with real state and validation. Back navigation must preserve the user's selections.
+
+SCREEN A: BUS SEARCH
+- From city and destination city.
+- Swap-origin/destination button.
+- Travel date picker with Today and Tomorrow shortcuts.
+- Passenger count where appropriate.
+- Search Buses button.
+- Search validation and helpful error messages.
+- Search results filtered by route and date.
+
+SCREEN B: BUS SEARCH RESULTS
+
+Display bus cards containing:
+- Operator and bus name.
+- Bus type: AC Sleeper, Non-AC Sleeper, AC Seater, Non-AC Seater, or applicable combinations.
+- Departure and arrival times.
+- Journey duration and arrival date.
+- Boarding and dropping city/point summaries.
+- Fare per seat/berth.
+- Available seats/berths, based on current inventory.
+- Amenities, cancellation policy, and rating only when supported by real data.
+- Sort and filter options for price, departure time, arrival time, AC/non-AC, sleeper/seater, and available seats.
+- A clear View Seats action.
+
+Never display invented real-time availability, fake ratings, or unsupported operator claims. Label seeded or sample inventory clearly as demo/curated.
+
+3. INTERACTIVE SEAT AND BERTH MAPS — HIGHEST PRIORITY
+
+Build a genuinely interactive seat map using Jetpack Compose. Do not use a static image.
+
+The map must adapt to the selected bus layout.
+
+A. NON-AC SLEEPER AND AC SLEEPER
+
+Use the supplied sleeper reference screenshots.
+
+Display a bus layout with:
+- Lower berth section.
+- Upper berth section, where applicable.
+- Aisle and vehicle orientation.
+- Berth identifiers.
+- Individual berth prices.
+- Available, selected, held, booked/sold, and unavailable states.
+- Driver/steering indication where appropriate.
+- A legend explaining the states.
+- Operator information and applicable bus details.
+
+Support single berths and double berths wherever the configured layout requires them. Do not assume all buses have identical layouts.
+
+B. AC SEATER AND NON-AC SEATER
+
+Build a separate seating layout inspired by the supplied seater reference.
+
+Support:
+- 2+1, 2+2, and other configurable seating arrangements.
+- Seat numbering.
+- Front row, driver position, and aisle.
+- Individual seat prices.
+- Available, selected, held, booked/sold, and unavailable states.
+- Applicable AC/non-AC details.
+- Configurable layout dimensions and seating positions.
+
+C. SEAT-MAP INTERACTION
+
+Customers must be able to:
+1. Tap an available seat or berth.
+2. See its selected state immediately.
+3. Select multiple seats when permitted.
+4. Deselect a previously selected seat.
+5. See selected seat IDs, quantity, and subtotal.
+6. Continue only when at least one valid seat is selected.
+
+Prevent selection of booked, held by another customer, or unavailable seats.
+
+The seat layout must be driven by operator-configured data. Never hardcode every bus to use the same seat map.
+
+4. REAL SEAT HOLDS AND INVENTORY PROTECTION
+
+Implement a safe reservation flow.
+
+When a customer proceeds with selected seats:
+- Create a temporary hold with a unique hold ID.
+- Store seat/berth IDs, trip ID, customer ID, expiry timestamp and hold status.
+- Use a configurable hold duration, initially 7 minutes.
+- Prevent two customers from successfully holding the same seat.
+- Revalidate availability before payment.
+- Expire abandoned holds automatically using a reliable backend mechanism.
+- Release expired holds safely.
+- Restore inventory after eligible cancellations or failed bookings.
+- Prevent double booking and duplicate inventory restoration.
+
+Use Firestore transactions or the project's existing appropriate backend transaction mechanism for atomic inventory changes. Do not rely only on local application state.
+
+If the app is offline, clearly explain that a live seat hold or confirmed booking cannot be guaranteed.
+
+5. PICKUP AND DROP-POINT SELECTION
+
+Create a dedicated screen matching the supplied reference.
+
+Include two tabs:
+- Pickup Points
+- Drop Points
+
+Each point should show:
+- Location name.
+- Address or landmark.
+- Scheduled time.
+- Date, including next-day arrival where applicable.
+- Availability/eligibility status.
+
+Allow exactly the required pickup and drop selections. Validate that the chosen points are valid for the route and compatible with the selected trip.
+
+Show the selected points, journey time, seat count and fare in a persistent bottom summary.
+
+Disable Next until both selections are valid.
+
+Pickup/drop points and schedules must be manageable by the operator and editable by authorized admins.
+
+6. PASSENGER AND CONTACT DETAILS
+
+Create a passenger-details screen with:
+- Passenger name.
+- Age/date of birth as appropriate.
+- Gender where required by the booking provider.
+- Seat/berth assignment for each passenger.
+- Contact phone number.
+- Email address.
+- Passenger selection and editing.
+- Form validation.
+
+Require the appropriate passenger details for the selected seats. Avoid collecting unnecessary sensitive information.
+
+The booking summary must show the selected bus, route, date, seat/berth IDs, pickup point, drop point, passengers, fare and applicable charges.
+
+7. OFFERS, FARE CALCULATION AND PAYMENT
+
+Implement:
+- Coupon entry and validation.
+- Admin-managed promotional offers.
+- Fare breakdown.
+- Taxes and service fees only where configured and applicable.
+- Discount calculation with server-side validation.
+- Final payable amount.
+
+Never trust a client-supplied total as authoritative.
+
+Payment requirements:
+- Integrate with the existing payment architecture.
+- Keep Razorpay in test/sandbox mode until credentials and server-side integration are configured.
+- Create payment orders on a trusted backend.
+- Verify payment signatures and webhook events server-side.
+- Use idempotency to prevent duplicate charges and bookings.
+- Do not confirm a booking solely because the payment screen returned success.
+- Handle pending, successful, failed, cancelled, and timed-out payments.
+- Release holds safely when payment fails or the hold expires.
+- Reconcile successful payments with booking records.
+- Generate a booking reference and confirmation screen only after the required server-side checks succeed.
+
+If payment configuration is missing, provide a clearly labelled test or assisted-booking flow. Never pretend a real payment was processed.
+
+8. BOOKING MANAGEMENT FOR CUSTOMERS
+
+Add a functional My Bookings area with:
+- Upcoming bookings.
+- Completed journeys.
+- Cancelled bookings.
+- Booking reference and current status.
+- Bus/operator, route and travel date.
+- Seats/berths and pickup/drop details.
+- Payment status and fare breakdown.
+- Invoice or booking confirmation export.
+- Cancellation request and policy information.
+- Support chat linked to the booking.
+
+Refresh from the repository so updates made by authorized Admins or Operators are reflected in the customer view.
+
+9. OPERATOR PORTAL — COMPLETE BUS CONTROL
+
+Operators must be able to manage only their own authorized inventory and bookings.
+
+BUS AND TRIP MANAGEMENT
+
+Allow operators to:
+- Add, edit and deactivate buses.
+- Configure bus name, registration/reference details, bus type and amenities.
+- Configure seater/sleeper layout, seat/berth identifiers and pricing.
+- Create routes and scheduled trips.
+- Set departure and arrival times.
+- Configure boarding and dropping points with times.
+- Set fares, availability and booking cut-off rules.
+- Upload and manage bus photos.
+- Set publication status: Draft, Pending Approval, Published or Rejected.
+- View upcoming and past trips.
+- View bookings and passenger/seat assignments permitted by their role.
+- Manage eligible cancellation and rescheduling requests.
+
+OPERATOR BOOKING DASHBOARD
+
+Provide:
+- Booking reference.
+- Trip and customer booking details.
+- Seat/berth numbers.
+- Booking and payment statuses.
+- Gross booking amount.
+- Platform commission.
+- Net operator payable.
+- Cancellation/refund status.
+- Booking filters and search.
+- CSV export of authorized records.
+
+Operators must not edit another operator's records, alter payment verification, grant themselves admin privileges, or mark unpaid bookings as paid.
+
+10. ADMIN PORTAL — CENTRALIZED CONTROL
+
+The Admin portal must manage the complete marketplace.
+
+BUS INVENTORY MANAGEMENT
+- Review, approve, reject and publish buses and trips.
+- Edit bus information and seat layouts.
+- Inspect individual seat/berth inventory.
+- Configure and review fares, routes, schedules, pickup/drop points and amenities.
+- Pause or deactivate listings.
+- Inspect inventory changes and booking history.
+- Identify conflicting schedules, duplicate seat IDs and invalid layouts.
+
+BOOKING MANAGEMENT
+- Search and filter all bookings.
+- Open a complete booking-detail screen.
+- Edit permitted booking fields.
+- Change booking status through validated transitions.
+- Record cancellation reasons and internal notes.
+- Process or track refunds only through the configured payment workflow.
+- See payment and inventory-restoration history.
+- Maintain an audit trail for every administrative change.
+
+Do not allow arbitrary status changes that bypass payment verification or booking rules.
+
+OTHER ADMINISTRATION
+- Manage operator onboarding and approval.
+- Configure platform commission and applicable fees.
+- Manage offers and coupons.
+- Review support conversations and reply to customers.
+- Export bookings, buses, operators, schedules, settlements and audit records.
+- Control customer-visible content and listing images.
+
+11. FIRESTORE DATA MODEL AND AUTHORIZATION
+
+Inspect the existing schema first. Reuse existing entities and repository methods when suitable instead of creating duplicate systems.
+
+Ensure the data model supports, as needed:
+- Operators.
+- Buses and bus layouts.
+- Routes and scheduled trips.
+- Seats/berths.
+- Pickup/drop points.
+- Seat holds.
+- Bookings and passengers.
+- Payments and refunds.
+- Operator ledgers and settlements.
+- Audit logs.
+
+Use stable document IDs and appropriate indexes.
+
+SECURITY REQUIREMENTS
+- Enforce ownership and role permissions in Firestore Security Rules and trusted backend operations.
+- Customers can access only their own private bookings and conversations.
+- Operators can access only their own authorized inventory and bookings.
+- Admin privileges must come from trusted server-controlled authorization, not an editable UI field or email comparison.
+- Sensitive payment verification and inventory allocation must not be client-authoritative.
+- Do not expose one customer's passenger or contact details to other customers.
+
+Review the actual deployed security configuration separately; changing a local rules file does not deploy it.
+
+12. UI QUALITY REQUIREMENTS
+
+Use the attached screenshots as the functional reference for:
+- Bus result cards.
+- Seater and sleeper maps.
+- Selected and sold seat states.
+- Pickup/drop selection.
+- Passenger details.
+- Fare summary and payment flow.
+
+Keep the existing RoamingIQ branding, navigation and design language. Make the screens responsive, polished and usable on Android phones.
+
+Requirements:
+- Consistent typography and spacing.
+- Accessible touch targets and contrast.
+- Loading, empty, error and retry states.
+- Confirmation dialogs for destructive actions.
+- Clear status badges.
+- Correct system back navigation.
+- No dead buttons or placeholder actions.
+- No horizontal overflow on common phone sizes.
+
+Do not copy another company's logo, brand identity, promotional claims, or proprietary assets from the screenshots.
+
+13. MANDATORY IMPLEMENTATION AND VERIFICATION
+
+First inspect the current codebase, data model, repositories, navigation, Admin portal, Operator portal and tests.
+
+Then implement the features in the existing project.
+
+Create automated tests covering:
+1. Seater layout rendering and seat selection.
+2. Sleeper lower/upper berth selection.
+3. Multiple-seat pricing.
+4. Preventing selection of unavailable seats.
+5. Concurrent holds for the same seat.
+6. Hold expiry and release.
+7. Pickup/drop validation.
+8. Passenger validation.
+9. Coupon and fare calculation.
+10. Payment success/failure/pending handling.
+11. Duplicate payment callback protection.
+12. Cancellation and inventory restoration.
+13. Operator ownership restrictions.
+14. Admin booking edits and audit logs.
+15. Data persistence after application restart.
+16. CSV export correctness.
+
+Run the appropriate Gradle build and test commands. Fix failures before reporting completion.
+
+Where possible, test the app on an actual Android device. Do not report physical-device testing unless it was actually performed.
+
+14. FINAL DELIVERABLES
+
+Provide:
+- Modified source files.
+- A summary of implemented features.
+- Database/schema and security-rule changes.
+- Configuration still required from me.
+- Exact build and test results.
+- Any remaining blockers.
+- A real downloadable APK artifact if the platform supports it.
+- A list of test cases that passed and failed.
+
+Clearly distinguish:
+- Implemented in code.
+- Verified by automated test.
+- Verified against real Firebase/backend data.
+- Verified on a physical Android device.
+- Blocked by missing credentials or external integrations.
+
+Do not simply write a report saying everything passed. Inspect, implement, execute the tests and report actual evidence.
+
+PRIORITY:
+Finish the full customer bus-booking journey and reliable inventory protection first, then complete Operator/Admin controls. Preserve existing working RoamingIQ functionality throughout.

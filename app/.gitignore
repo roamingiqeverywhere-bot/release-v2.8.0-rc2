@@ -1,0 +1,13 @@
+/build
+!/build/outputs/apk/debug/app-debug.apk
+key.properties
+signing.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pass
+*.password
+*passphrase*
+roamingiq-production-v2.jks
+roamingiq-production-v2.jks.enc

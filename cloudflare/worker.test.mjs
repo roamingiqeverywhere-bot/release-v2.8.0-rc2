@@ -1,0 +1,134 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker, { validateUpstreamBaseUrl } from "./worker.ts";
+
+test("validateUpstreamBaseUrl rejects secrets, DB URIs, placeholders, http, loopback and strips /api/v1", () => {
+  assert.equal(validateUpstreamBaseUrl("").valid, false);
+  assert.equal(validateUpstreamBaseUrl("AIzaSyFakeGoogleKey1234567890").valid, false);
+  assert.equal(validateUpstreamBaseUrl("postgresql://user:pass@host/db").valid, false);
+  assert.equal(validateUpstreamBaseUrl("eyJhbGciOiJIUzI1NiJ9.a.b").valid, false);
+  assert.equal(validateUpstreamBaseUrl("cf_secret_token_123").valid, false);
+  assert.equal(validateUpstreamBaseUrl("http://127.0.0.1:8080").valid, false);
+  assert.equal(validateUpstreamBaseUrl("https://localhost:8080").valid, false);
+  assert.equal(validateUpstreamBaseUrl("https://roamingiq.example.com").valid, false);
+  assert.equal(validateUpstreamBaseUrl("https://workers.dev").valid, false);
+  assert.equal(validateUpstreamBaseUrl("https://api.roamingiq.in/api/v1/").normalized, "https://api.roamingiq.in");
+});
+
+test("CORS OPTIONS preflight returns 204 with Access-Control-Allow headers", async () => {
+  const resp = await worker.fetch(
+    new Request("https://gateway.test.workers.dev/api/v1/auth/login", { method: "OPTIONS" }),
+    { ENVIRONMENT: "production" }
+  );
+  assert.equal(resp.status, 204);
+  assert.equal(resp.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.match(resp.headers.get("Access-Control-Allow-Methods") || "", /POST/);
+});
+
+test("Missing or invalid UPSTREAM_API_BASE returns 503 and never reports ready/healthy", async () => {
+  const env = { ENVIRONMENT: "production", UPSTREAM_API_BASE: "AIzaSyCorruptedSecret" };
+  const healthResp = await worker.fetch(new Request("https://gateway.test.workers.dev/api/v1/health"), env);
+  assert.equal(healthResp.status, 503);
+  const healthJson = await healthResp.json();
+  assert.equal(healthJson.upstream_configured, false);
+  assert.equal(healthJson.ready, false);
+  assert.equal(healthJson.status, "degraded_missing_upstream");
+
+  const readyResp = await worker.fetch(new Request("https://gateway.test.workers.dev/ready"), env);
+  assert.equal(readyResp.status, 503);
+  const readyJson = await readyResp.json();
+  assert.equal(readyJson.ready, false);
+});
+
+test("edge=1 probe distinguishes worker online from unchecked FastAPI", async () => {
+  const env = { ENVIRONMENT: "production", UPSTREAM_API_BASE: "https://origin.roamingiq.in" };
+  const resp = await worker.fetch(new Request("https://gateway.test.workers.dev/api/v1/health?edge=1"), env);
+  assert.equal(resp.status, 200);
+  const data = await resp.json();
+  assert.equal(data.worker_status, "online");
+  assert.equal(data.upstream_status, "unchecked");
+  assert.equal(data.fastapi_checked, false);
+  assert.equal(data.ready, false);
+
+  const readyEdge = await worker.fetch(new Request("https://gateway.test.workers.dev/api/v1/ready?edge=1"), env);
+  assert.equal(readyEdge.status, 503);
+});
+
+test("Forwards valid requests without /api/v1 duplication, sanitizes env headers, and blocks demo writes / unauth admin", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = "";
+  let capturedHeaders = null;
+
+  globalThis.fetch = async (req) => {
+    capturedUrl = req.url;
+    capturedHeaders = req.headers;
+    return new Response(JSON.stringify({ status: "ok", ready: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  try {
+    const prodEnv = { ENVIRONMENT: "production", UPSTREAM_API_BASE: "https://tunnel.roamingiq.in/api/v1" };
+    const resp = await worker.fetch(
+      new Request("https://gateway.test.workers.dev/api/v1/api/v1/auth/login?src=app", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-App-Environment": "demo",
+          "X-Environment": "demo",
+        },
+        body: JSON.stringify({ email: "a@b.com", password: "secret" }),
+      }),
+      prodEnv
+    );
+    assert.equal(resp.status, 200);
+    assert.equal(capturedUrl, "https://tunnel.roamingiq.in/api/v1/auth/login?src=app");
+    assert.equal(capturedHeaders.get("X-App-Environment"), null);
+    assert.equal(capturedHeaders.get("X-Environment"), null);
+    assert.equal(capturedHeaders.get("X-Verified-Environment"), "production");
+    assert.equal(resp.headers.get("Access-Control-Allow-Origin"), "*");
+
+    const demoBlocked = await worker.fetch(
+      new Request("https://gateway.test.workers.dev/api/v1/bookings", { method: "POST", body: "{}" }),
+      { ENVIRONMENT: "demo", UPSTREAM_API_BASE: "https://tunnel.roamingiq.in" }
+    );
+    assert.equal(demoBlocked.status, 403);
+
+    const adminUnauth = await worker.fetch(
+      new Request("https://gateway.test.workers.dev/api/v1/admin/status"),
+      prodEnv
+    );
+    assert.equal(adminUnauth.status, 401);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Upstream network failure returns 502 and AbortError returns 504", async () => {
+  const originalFetch = globalThis.fetch;
+  const prodEnv = { ENVIRONMENT: "production", UPSTREAM_API_BASE: "https://tunnel.roamingiq.in" };
+
+  try {
+    globalThis.fetch = async () => {
+      throw new Error("DNS/ECONNREFUSED");
+    };
+    const r502 = await worker.fetch(new Request("https://gateway.test.workers.dev/api/v1/health"), prodEnv);
+    assert.equal(r502.status, 502);
+    const j502 = await r502.json();
+    assert.equal(j502.status, "UPSTREAM_UNREACHABLE");
+    assert.equal(j502.ready, false);
+
+    globalThis.fetch = async () => {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      throw err;
+    };
+    const r504 = await worker.fetch(new Request("https://gateway.test.workers.dev/api/v1/health"), prodEnv);
+    assert.equal(r504.status, 504);
+    const j504 = await r504.json();
+    assert.equal(j504.status, "GATEWAY_TIMEOUT");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
