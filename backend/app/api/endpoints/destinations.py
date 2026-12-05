@@ -75,6 +75,13 @@ async def list_destinations_endpoint(
     Public callers only see PUBLISHED destinations; authenticated Admins may pass include_drafts=true.
     Supports server-side search, category filtering, and pagination via page/limit or offset/limit.
     """
+    search = getattr(search, "default", search)
+    category = getattr(category, "default", category)
+    status = getattr(status, "default", status)
+    include_drafts = getattr(include_drafts, "default", include_drafts)
+    page = getattr(page, "default", page)
+    limit = getattr(limit, "default", limit)
+    offset = getattr(offset, "default", offset)
     allow_drafts = bool(include_drafts) and _is_admin_header(authorization)
     effective_status = status if allow_drafts else None
     effective_offset = ((page - 1) * limit) if page is not None else offset
