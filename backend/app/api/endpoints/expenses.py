@@ -153,6 +153,8 @@ async def list_trip_expenses(
     category: Optional[str] = Query(default=None),
     current_user: dict = Depends(get_current_user),
 ):
+    trip_id = getattr(trip_id, "default", trip_id)
+    category = getattr(category, "default", category)
     uid = current_user.get("user_id") or current_user.get("sub") or ""
     with connect() as c:
         _ensure_expense_tables(c)
