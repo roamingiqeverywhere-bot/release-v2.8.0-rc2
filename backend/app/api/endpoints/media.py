@@ -280,6 +280,15 @@ async def upload_media(
     - OPERATOR: assigned property/listing photos only -> PENDING_APPROVAL.
     - CUSTOMER / USER: strictly 403 Forbidden.
     """
+    # Direct endpoint calls in unit tests bypass FastAPI dependency resolution,
+    # leaving Form(...) marker objects in optional parameters. Unwrap them here.
+    folder = getattr(folder, "default", folder)
+    listing_id = getattr(listing_id, "default", listing_id)
+    target_entity_type = getattr(target_entity_type, "default", target_entity_type)
+    folder = folder if isinstance(folder, str) and folder.strip() else "destinations"
+    listing_id = listing_id if isinstance(listing_id, str) else None
+    target_entity_type = target_entity_type if isinstance(target_entity_type, str) else None
+
     safe_folder = storage_service.sanitize_folder(folder)
     authz = _authorize_media_upload(
         current_user=current_user,
