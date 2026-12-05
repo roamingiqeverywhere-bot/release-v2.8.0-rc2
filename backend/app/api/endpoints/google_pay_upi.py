@@ -1271,6 +1271,11 @@ async def admin_reconcile_upi_payment(
     - Atomically validates amount, merchant VPA, duplicate UTR/UPI txn ID, booking payable state,
       and records invoice + financial ledger + membership/itinerary entitlements + payment_audit_logs.
     """
+    # Direct endpoint invocation bypasses FastAPI Header resolution.
+    authorization = getattr(authorization, "default", authorization)
+    x_bank_signature = getattr(x_bank_signature, "default", x_bank_signature)
+    authorization = authorization if isinstance(authorization, str) else None
+    x_bank_signature = x_bank_signature if isinstance(x_bank_signature, str) else None
     caller = await _require_verified_admin_jwt(authorization, require_db_user=True)
     admin_actor_id = str(caller.get("user_id") or "admin")
     actor_role = str(caller.get("role") or "ADMIN").upper()
