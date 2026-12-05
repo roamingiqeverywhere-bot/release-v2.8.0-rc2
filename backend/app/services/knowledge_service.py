@@ -626,6 +626,16 @@ class KnowledgeService:
         region: Optional[str] = None,
         tag: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
+        # FastAPI Query defaults can reach service methods during direct test invocation.
+        query = getattr(query, "default", query)
+        limit = getattr(limit, "default", limit)
+        category = getattr(category, "default", category)
+        region = getattr(region, "default", region)
+        tag = getattr(tag, "default", tag)
+        limit = max(1, min(int(limit or 6), 100))
+        category = category if isinstance(category, str) else None
+        region = region if isinstance(region, str) else None
+        tag = tag if isinstance(tag, str) else None
         words = [w.strip(".,?!:;()[]{}\"'").lower() for w in (query or "").split()]
         words = [w for w in words if len(w) > 2][:12]
         if not words:
@@ -741,6 +751,15 @@ class KnowledgeService:
         PostgreSQL/SQLite RAG retriever: combines enabled, verified knowledge documents/chunks
         with live published catalog records (destinations, itineraries, packages, activities, stays) and logs retrieval.
         """
+        # Normalize FastAPI defaults for direct service/test invocation.
+        query = getattr(query, "default", query)
+        destination = getattr(destination, "default", destination)
+        limit = getattr(limit, "default", limit)
+        category = getattr(category, "default", category)
+        limit = max(1, min(int(limit or 5), 100))
+        destination = destination if isinstance(destination, str) else None
+        category = category if isinstance(category, str) else None
+        query = query if isinstance(query, str) else ""
         search_q = f"{destination or ''} {query or ''}".strip()
         docs = self.search_documents(search_q, limit=limit, category=category)
         dest_clean = (destination or "").strip().lower()
