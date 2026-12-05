@@ -32,6 +32,11 @@ async def knowledge_list_documents(
     region: Optional[str] = Query(default=None),
     enabled_only: bool = Query(default=False),
 ):
+    limit = getattr(limit, "default", limit)
+    offset = getattr(offset, "default", offset)
+    category = getattr(category, "default", category)
+    region = getattr(region, "default", region)
+    enabled_only = getattr(enabled_only, "default", enabled_only)
     docs = knowledge_service.list_documents(
         limit=limit,
         offset=offset,
