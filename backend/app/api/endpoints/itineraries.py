@@ -129,6 +129,14 @@ async def list_itineraries(
     offset: int = Query(default=0, ge=0),
     authorization: Optional[str] = Header(default=None),
 ):
+    destination_id = getattr(destination_id, "default", destination_id)
+    destination_name = getattr(destination_name, "default", destination_name)
+    package_id = getattr(package_id, "default", package_id)
+    status = getattr(status, "default", status)
+    search = getattr(search, "default", search)
+    include_drafts = getattr(include_drafts, "default", include_drafts)
+    limit = getattr(limit, "default", limit)
+    offset = getattr(offset, "default", offset)
     allow_drafts = bool(include_drafts) and _is_admin_header(authorization)
     safe_limit = max(1, min(int(limit or 50), 200))
     safe_offset = max(0, int(offset or 0))
