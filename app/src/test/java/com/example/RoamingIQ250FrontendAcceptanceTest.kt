@@ -114,7 +114,12 @@ class RoamingIQ250FrontendAcceptanceTest {
         // Never falsely display VERIFIED before both health AND authentication succeed
         composeTestRule.onNodeWithText("VERIFIED").assertDoesNotExist()
 
-        // Staff portals are now directly visible on LoginScreen
+        // Production staff portals must remain hidden until the intentional five-tap unlock.
+        composeTestRule.onNodeWithTag("staff_portals_container").assertDoesNotExist()
+        repeat(5) {
+            composeTestRule.onNodeWithTag("login_brand_logo").performClick()
+        }
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("staff_portals_container").assertExists()
         composeTestRule.onNodeWithTag("admin_portal_button").performScrollTo().performClick()
         assertTrue(navigatedToAdminLogin)
