@@ -667,12 +667,12 @@ fun DirectUpiPaymentDialog(
         }
 
         // Launch UPI App Button
-        if (paymentLiveEnabled && canRetry && upiApps.isNotEmpty()) {
+        if ((paymentLiveEnabled && canRetry && upiApps.isNotEmpty()) || isDemoBlocked) {
           Button(
             onClick = {
               launchUpiAppCheckout(selectedUpiApp, forceNewAttempt = currentTxn != null && currentTxn?.verificationStatus != "INITIATED")
             },
-            enabled = !isDemoBlocked && !isBusy && !isRefreshing,
+            enabled = paymentLiveEnabled && !isDemoBlocked && !isBusy && !isRefreshing,
             colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier
