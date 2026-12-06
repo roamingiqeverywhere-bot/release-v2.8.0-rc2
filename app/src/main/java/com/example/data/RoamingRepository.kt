@@ -4290,6 +4290,11 @@ object RoamingRepository {
   private val _activeUpiConfigFlow = MutableStateFlow(BackendActiveUpiConfigResponse())
   val activeUpiConfigFlow: StateFlow<BackendActiveUpiConfigResponse> = _activeUpiConfigFlow.asStateFlow()
 
+  @VisibleForTesting
+  internal fun setActiveUpiConfigForTesting(config: BackendActiveUpiConfigResponse) {
+    _activeUpiConfigFlow.value = config
+  }
+
   private val _adminObserverObservationsFlow = MutableStateFlow(BackendAdminObserverObservationsResponse())
   val adminObserverObservationsFlow: StateFlow<BackendAdminObserverObservationsResponse> = _adminObserverObservationsFlow.asStateFlow()
 
