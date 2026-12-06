@@ -498,6 +498,14 @@ async def initiate_google_pay_upi_payment(
     if normalize_environment(settings.ENVIRONMENT) == "demo" or str(user_id).lower() in ("demo_explorer", "demo_customer_999") or role == "DEMO_EXPLORER":
         raise HTTPException(status_code=403, detail="Demo Mode: Real Google Pay payments are disabled.")
 
+    # Production checkout is fail-closed until a verified administrator explicitly enables it.
+    payment_config = _load_dynamic_upi_config_from_db()
+    if not bool(payment_config.get("live_payments_enabled", False)):
+        raise HTTPException(
+            status_code=403,
+            detail="Live UPI payments are currently disabled by RoamingIQ. Please contact support.",
+        )
+
     booking_id = (req.booking_id or "").strip()
     if not booking_id:
         raise HTTPException(status_code=400, detail="booking_id is required.")
