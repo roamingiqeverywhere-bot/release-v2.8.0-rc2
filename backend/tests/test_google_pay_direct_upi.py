@@ -150,6 +150,33 @@ class TestGooglePayDirectUpi(unittest.IsolatedAsyncioTestCase):
         settings.BANK_RECONCILIATION_SECRET = "test_bank_hmac_secret"
 
         init_db(force_ddl=True, force_seed=True)
+        # Existing payment-flow tests opt in explicitly; production remains fail-closed by default.
+        with connect() as c:
+            c.execute(
+                "INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+                (
+                    "upi_config",
+                    json.dumps({
+                        "upi_id": "roamingiq@ptyes",
+                        "payee_name": "RoamingIQ",
+                        "bank_name": "DBS Bank",
+                        "account_mode": "MERCHANT",
+                        "configuration_status": "ACTIVE",
+                        "verification_status": "VERIFIED",
+                        "live_payments_enabled": True,
+                        "observer_enabled": False,
+                        "automatic_payment_approval": False,
+                        "supported_apps": [
+                            {"code": "GPAY", "name": "Google Pay", "package": "com.google.android.apps.nbu.paisa.user", "enabled": True},
+                            {"code": "PHONEPE", "name": "PhonePe", "package": "com.phonepe.app", "enabled": True},
+                            {"code": "PAYTM", "name": "Paytm", "package": "net.one97.paytm", "enabled": True},
+                            {"code": "BHIM", "name": "BHIM / Any UPI App", "package": "in.org.npci.upiapp", "enabled": True},
+                            {"code": "QR_UPI", "name": "Dynamic UPI QR & Copy VPA", "package": "", "enabled": True},
+                        ],
+                    }),
+                    time.time(),
+                ),
+            )
         upi_initiate_rate_limiter.reset()
         upi_response_rate_limiter.reset()
 
@@ -208,6 +235,20 @@ class TestGooglePayDirectUpi(unittest.IsolatedAsyncioTestCase):
         settings.DIRECT_UPI_PAYEE_NAME = self._orig_payee
         settings.BANK_RECONCILIATION_SECRET = self._orig_bank_secret
         self._tmp_dir.cleanup()
+
+    async def test_00_live_payments_are_blocked_until_admin_enables_them(self):
+        with connect() as c:
+            c.execute(
+                "UPDATE platform_settings SET value_json=?, updated_at=? WHERE key='upi_config'",
+                (json.dumps({"upi_id": "roamingiq@ptyes", "payee_name": "RoamingIQ", "live_payments_enabled": False}), time.time()),
+            )
+        with self.assertRaises(HTTPException) as disabled:
+            await initiate_google_pay_upi_payment(
+                GooglePayUpiInitiateRequest(booking_id="BK_STAY_1"),
+                current_user=self.cust1,
+            )
+        self.assertEqual(disabled.exception.status_code, 403)
+        self.assertIn("Live UPI payments are currently disabled", disabled.exception.detail)
 
     async def test_01_initiate_valid_payment_and_upi_uri_params(self):
         res = await initiate_google_pay_upi_payment(
