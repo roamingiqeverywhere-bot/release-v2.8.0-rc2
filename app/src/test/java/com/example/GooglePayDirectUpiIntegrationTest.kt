@@ -70,6 +70,18 @@ class GooglePayDirectUpiIntegrationTest {
         BackendClient.reset()
         GooglePayDirectUpiManager.resetForTesting()
         RoamingRepository.initializeWithContext(context)
+        RoamingRepository.setActiveUpiConfigForTesting(
+            BackendActiveUpiConfigResponse(
+                live_payments_enabled = true,
+                supported_apps = listOf(
+                    BackendSupportedUpiAppDto("BHIM", "BHIM / Any UPI App", "in.org.npci.upiapp", true),
+                    BackendSupportedUpiAppDto("GPAY", "Google Pay", "com.google.android.apps.nbu.paisa.user", true),
+                    BackendSupportedUpiAppDto("PHONEPE", "PhonePe", "com.phonepe.app", true),
+                    BackendSupportedUpiAppDto("PAYTM", "Paytm", "net.one97.paytm", true),
+                    BackendSupportedUpiAppDto("QR_UPI", "Dynamic UPI QR & Copy VPA", "", true)
+                )
+            )
+        )
         AuthSessionStore.clearAllEnvironments()
         RoamingRepository.switchEnvironment(AppEnvironment.PRODUCTION, clearSession = true)
         RoamingRepository.setAuthenticatedTestSession(
