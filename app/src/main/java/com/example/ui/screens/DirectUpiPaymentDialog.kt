@@ -404,16 +404,14 @@ fun DirectUpiPaymentDialog(
     else -> PrimaryTeal
   }
 
+  val paymentLiveEnabled = activeUpiConfig.live_payments_enabled
+  val upiApps = remember(activeUpiConfig.supported_apps) {
+    activeUpiConfig.supported_apps
+      .filter { it.enabled }
+      .map { app -> Triple(app.code.uppercase(), app.name, true) }
+      .filter { it.first in setOf("BHIM", "GPAY", "PHONEPE", "PAYTM", "QR_UPI") }
+  }
   var selectedUpiApp by remember { mutableStateOf("BHIM") }
-  val paymentConfig by RoamingRepository.paymentProviderConfigFlow.collectAsState()
-  val allUpiApps = listOf(
-    Triple("BHIM", "Pay using Any UPI App (Chooser)", paymentConfig.bhimEnabled),
-    Triple("GPAY", "Google Pay", paymentConfig.googlePayEnabled),
-    Triple("PHONEPE", "PhonePe UPI", paymentConfig.phonePeEnabled),
-    Triple("PAYTM", "Paytm UPI", paymentConfig.paytmEnabled),
-    Triple("QR_UPI", "Scan Dynamic UPI QR & Copy VPA", paymentConfig.qrUpiEnabled)
-  )
-  val upiApps = allUpiApps.filter { it.third }
   if (upiApps.isNotEmpty() && upiApps.none { it.first == selectedUpiApp }) {
     LaunchedEffect(upiApps) {
       selectedUpiApp = upiApps.first().first
@@ -584,7 +582,20 @@ fun DirectUpiPaymentDialog(
         }
 
         // 2. Multi-UPI Application Selector
-        if (upiApps.isEmpty()) {
+        if (!paymentLiveEnabled) {
+          Surface(
+            color = StatusRed.copy(alpha = 0.15f),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, StatusRed)
+          ) {
+            Text(
+              "Live payments are currently disabled by RoamingIQ. Please try again later or contact support.",
+              fontSize = 12.sp,
+              color = StatusRed,
+              modifier = Modifier.padding(12.dp)
+            )
+          }
+        } else if (upiApps.isEmpty()) {
           Surface(
             color = StatusRed.copy(alpha = 0.15f),
             shape = RoundedCornerShape(10.dp),
@@ -656,12 +667,12 @@ fun DirectUpiPaymentDialog(
         }
 
         // Launch UPI App Button
-        if (canRetry && upiApps.isNotEmpty()) {
+        if ((paymentLiveEnabled && canRetry && upiApps.isNotEmpty()) || isDemoBlocked) {
           Button(
             onClick = {
               launchUpiAppCheckout(selectedUpiApp, forceNewAttempt = currentTxn != null && currentTxn?.verificationStatus != "INITIATED")
             },
-            enabled = !isDemoBlocked && !isBusy && !isRefreshing,
+            enabled = paymentLiveEnabled && !isDemoBlocked && !isBusy && !isRefreshing,
             colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier
@@ -692,7 +703,7 @@ fun DirectUpiPaymentDialog(
         }
 
         // 3. Dynamic Scannable UPI QR Code Card (Always visible so customer can scan from any device)
-        Card(
+        if (paymentLiveEnabled) Card(
           shape = RoundedCornerShape(10.dp),
           colors = CardDefaults.cardColors(containerColor = DarkNavyBg),
           border = BorderStroke(1.dp, CardBorder),

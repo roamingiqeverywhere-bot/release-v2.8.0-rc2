@@ -3336,6 +3336,7 @@ data class BackendAdminUpiConfigUpdateRequest(
     val observer_enabled: Boolean = false,
     val automatic_payment_approval: Boolean = false,
     val whitelisted_bank_packages: List<String>? = null,
+    val supported_apps: List<BackendSupportedUpiAppDto>? = null,
     val reauth_confirmed: Boolean = true
 )
 

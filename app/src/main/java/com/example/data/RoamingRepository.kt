@@ -4290,6 +4290,10 @@ object RoamingRepository {
   private val _activeUpiConfigFlow = MutableStateFlow(BackendActiveUpiConfigResponse())
   val activeUpiConfigFlow: StateFlow<BackendActiveUpiConfigResponse> = _activeUpiConfigFlow.asStateFlow()
 
+  internal fun setActiveUpiConfigForTesting(config: BackendActiveUpiConfigResponse) {
+    _activeUpiConfigFlow.value = config
+  }
+
   private val _adminObserverObservationsFlow = MutableStateFlow(BackendAdminObserverObservationsResponse())
   val adminObserverObservationsFlow: StateFlow<BackendAdminObserverObservationsResponse> = _adminObserverObservationsFlow.asStateFlow()
 
@@ -4310,6 +4314,17 @@ object RoamingRepository {
         if (resp.whitelisted_bank_packages.isNotEmpty()) {
           MerchantUpiObserverService.updateWhitelistedPackages(resp.whitelisted_bank_packages)
         }
+        val enabledApps = resp.supported_apps.associateBy { it.code.uppercase() }
+        updatePaymentProviderConfig(
+          PaymentProviderConfig(
+            googlePayEnabled = enabledApps["GPAY"]?.enabled ?: true,
+            phonePeEnabled = enabledApps["PHONEPE"]?.enabled ?: true,
+            paytmEnabled = enabledApps["PAYTM"]?.enabled ?: true,
+            bhimEnabled = enabledApps["BHIM"]?.enabled ?: true,
+            qrUpiEnabled = enabledApps["QR_UPI"]?.enabled ?: true,
+            razorpayEnabled = platformSettings.paymentProviders.razorpayEnabled
+          )
+        )
         _activeUpiConfigFlow.value = resp
         Result.success(resp)
       } catch (e: Exception) {
@@ -4327,7 +4342,8 @@ object RoamingRepository {
     bankName: String = "DBS Bank",
     accountMode: String = "MERCHANT",
     livePaymentsEnabled: Boolean = false,
-    observerEnabled: Boolean = false
+    observerEnabled: Boolean = false,
+    supportedApps: List<BackendSupportedUpiAppDto>? = null
   ): Result<BackendActiveUpiConfigResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
     val cleanVpa = upiId.trim().lowercase()
     val cleanPayee = payeeName.trim()
@@ -4362,7 +4378,8 @@ object RoamingRepository {
           account_mode = accountMode,
           live_payments_enabled = livePaymentsEnabled,
           observer_enabled = observerEnabled,
-          automatic_payment_approval = false
+          automatic_payment_approval = false,
+          supported_apps = supportedApps
         )
       )
       GooglePayDirectUpiManager.updateMerchantConfig(resp.upi_id, resp.payee_name, resp.bank_name)

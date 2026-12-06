@@ -2059,6 +2059,36 @@ fun AdminPortalScreen(
           item {
             Spacer(modifier = Modifier.height(12.dp))
             val paymentConfig by RoamingRepository.paymentProviderConfigFlow.collectAsState()
+            val activeUpiCfg by RoamingRepository.activeUpiConfigFlow.collectAsState()
+            var isSavingProviders by remember { mutableStateOf(false) }
+
+            fun persistProviderConfig(next: PaymentProviderConfig) {
+              RoamingRepository.updatePaymentProviderConfig(next)
+              isSavingProviders = true
+              val supportedApps = listOf(
+                BackendSupportedUpiAppDto("GPAY", "Google Pay", "com.google.android.apps.nbu.paisa.user", next.googlePayEnabled),
+                BackendSupportedUpiAppDto("PHONEPE", "PhonePe", "com.phonepe.app", next.phonePeEnabled),
+                BackendSupportedUpiAppDto("PAYTM", "Paytm", "net.one97.paytm", next.paytmEnabled),
+                BackendSupportedUpiAppDto("BHIM", "BHIM / Any UPI App", "in.org.npci.upiapp", next.bhimEnabled),
+                BackendSupportedUpiAppDto("QR_UPI", "Dynamic UPI QR & Copy VPA", "", next.qrUpiEnabled)
+              )
+              adminScope.launch {
+                RoamingRepository.updateAdminUpiConfigWithBackend(
+                  upiId = activeUpiCfg.upi_id.ifBlank { GooglePayDirectUpiManager.MERCHANT_VPA },
+                  payeeName = activeUpiCfg.payee_name.ifBlank { GooglePayDirectUpiManager.MERCHANT_PAYEE_NAME },
+                  bankName = activeUpiCfg.bank_name.ifBlank { "DBS Bank" },
+                  accountMode = activeUpiCfg.account_mode.ifBlank { "MERCHANT" },
+                  livePaymentsEnabled = activeUpiCfg.live_payments_enabled,
+                  observerEnabled = activeUpiCfg.observer_enabled,
+                  supportedApps = supportedApps
+                ).onFailure { err ->
+                  Toast.makeText(context, err.message ?: "Unable to save payment provider settings.", Toast.LENGTH_LONG).show()
+                  RoamingRepository.fetchActiveUpiConfigWithBackend()
+                }
+                isSavingProviders = false
+              }
+            }
+
             Card(
               shape = RoundedCornerShape(14.dp),
               colors = CardDefaults.cardColors(containerColor = DarkNavyCard),
@@ -2072,22 +2102,22 @@ fun AdminPortalScreen(
 
                 val toggles = listOf(
                   Triple("Google Pay (Direct UPI)", paymentConfig.googlePayEnabled) { v: Boolean ->
-                    RoamingRepository.updatePaymentProviderConfig(paymentConfig.copy(googlePayEnabled = v))
+                    persistProviderConfig(paymentConfig.copy(googlePayEnabled = v))
                   },
                   Triple("PhonePe UPI", paymentConfig.phonePeEnabled) { v: Boolean ->
-                    RoamingRepository.updatePaymentProviderConfig(paymentConfig.copy(phonePeEnabled = v))
+                    persistProviderConfig(paymentConfig.copy(phonePeEnabled = v))
                   },
                   Triple("Paytm Business / UPI", paymentConfig.paytmEnabled) { v: Boolean ->
-                    RoamingRepository.updatePaymentProviderConfig(paymentConfig.copy(paytmEnabled = v))
+                    persistProviderConfig(paymentConfig.copy(paytmEnabled = v))
                   },
                   Triple("BHIM / Universal UPI Chooser", paymentConfig.bhimEnabled) { v: Boolean ->
-                    RoamingRepository.updatePaymentProviderConfig(paymentConfig.copy(bhimEnabled = v))
+                    persistProviderConfig(paymentConfig.copy(bhimEnabled = v))
                   },
                   Triple("Scan QR & UPI ID Transfer", paymentConfig.qrUpiEnabled) { v: Boolean ->
-                    RoamingRepository.updatePaymentProviderConfig(paymentConfig.copy(qrUpiEnabled = v))
+                    persistProviderConfig(paymentConfig.copy(qrUpiEnabled = v))
                   },
                   Triple("Razorpay Payment Gateway", paymentConfig.razorpayEnabled) { v: Boolean ->
-                    RoamingRepository.updatePaymentProviderConfig(paymentConfig.copy(razorpayEnabled = v))
+                    Toast.makeText(context, "Razorpay is not configured for production checkout.", Toast.LENGTH_LONG).show()
                   }
                 )
 
@@ -2101,6 +2131,7 @@ fun AdminPortalScreen(
                     Switch(
                       checked = isEnabled,
                       onCheckedChange = { onToggle(it) },
+                      enabled = !isSavingProviders,
                       colors = SwitchDefaults.colors(checkedThumbColor = DarkNavyBg, checkedTrackColor = PrimaryTeal)
                     )
                   }
