@@ -4327,7 +4327,8 @@ object RoamingRepository {
     bankName: String = "DBS Bank",
     accountMode: String = "MERCHANT",
     livePaymentsEnabled: Boolean = false,
-    observerEnabled: Boolean = false
+    observerEnabled: Boolean = false,
+    supportedApps: List<BackendSupportedUpiAppDto>? = null
   ): Result<BackendActiveUpiConfigResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
     val cleanVpa = upiId.trim().lowercase()
     val cleanPayee = payeeName.trim()
@@ -4362,7 +4363,8 @@ object RoamingRepository {
           account_mode = accountMode,
           live_payments_enabled = livePaymentsEnabled,
           observer_enabled = observerEnabled,
-          automatic_payment_approval = false
+          automatic_payment_approval = false,
+          supported_apps = supportedApps
         )
       )
       GooglePayDirectUpiManager.updateMerchantConfig(resp.upi_id, resp.payee_name, resp.bank_name)
