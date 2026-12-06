@@ -551,11 +551,11 @@ val verifyReleaseSigningConfig by tasks.registering(VerifyReleaseSigningConfigTa
   keyAliasValue.set(rel.keyAlias ?: "")
 }
 
-// tasks.matching {
-//   it.name in setOf("packageRelease", "assembleRelease", "bundleRelease", "validateSigningRelease")
-// }.configureEach {
-//   dependsOn(verifyReleaseSigningConfig)
-// }
+tasks.matching {
+  it.name in setOf("packageRelease", "assembleRelease", "bundleRelease", "validateSigningRelease")
+}.configureEach {
+  dependsOn(verifyReleaseSigningConfig)
+}
 
 abstract class SyncApkDeliverablesTask : DefaultTask() {
   @get:Internal

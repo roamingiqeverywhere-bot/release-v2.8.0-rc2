@@ -385,20 +385,20 @@ class MessagingAndSupportRepairTest {
         }
 
         // Send text-only message
-        composeTestRule.onNodeWithTag("direct_chat_input").performTextInput("Yes, see you at 5 PM!")
+        composeTestRule.onNodeWithTag("direct_chat_message_input").performTextInput("Yes, see you at 5 PM!")
         composeTestRule.onNodeWithTag("direct_chat_send_button").performClick()
         composeTestRule.waitUntil(5000) {
             composeTestRule.onAllNodesWithText("Yes, see you at 5 PM!").fetchSemanticsNodes().isNotEmpty()
         }
 
         // Manual refresh fetches Bob's new incoming reply
-        composeTestRule.onNodeWithTag("chat_thread_refresh_button").performClick()
+        composeTestRule.onNodeWithTag("direct_chat_thread_refresh").performClick()
         composeTestRule.waitUntil(5000) {
             composeTestRule.onAllNodesWithText("Awesome, meet at pier 3!").fetchSemanticsNodes().isNotEmpty()
         }
 
         // Return to list -> unread badge 2 is gone!
-        composeTestRule.onNodeWithTag("chat_back_to_list").performClick()
+        composeTestRule.onNodeWithTag("direct_chat_thread_back").performClick()
         composeTestRule.waitUntil(5000) {
             composeTestRule.onAllNodesWithTag("conv_card_conv_1").fetchSemanticsNodes().isNotEmpty()
         }

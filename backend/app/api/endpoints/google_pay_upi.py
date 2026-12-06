@@ -1155,6 +1155,15 @@ async def admin_list_upi_payments(
     (optionally filtered by verification_status) plus historical Razorpay records
     count for audit continuity.
     """
+    # Direct endpoint invocation in tests bypasses FastAPI parameter resolution.
+    verification_status = getattr(verification_status, "default", verification_status)
+    include_legacy = getattr(include_legacy, "default", include_legacy)
+    limit = getattr(limit, "default", limit)
+    authorization = getattr(authorization, "default", authorization)
+    verification_status = verification_status if isinstance(verification_status, str) else None
+    include_legacy = bool(include_legacy) if isinstance(include_legacy, (bool, int)) else True
+    limit = max(1, min(int(limit or 100), 500))
+    authorization = authorization if isinstance(authorization, str) else None
     caller = await _require_verified_admin_jwt(authorization, require_db_user=True)
     status_filter = (verification_status or "").strip().upper()
     if status_filter and status_filter not in VERIFICATION_STATUSES and status_filter != "ALL":
@@ -1262,6 +1271,11 @@ async def admin_reconcile_upi_payment(
     - Atomically validates amount, merchant VPA, duplicate UTR/UPI txn ID, booking payable state,
       and records invoice + financial ledger + membership/itinerary entitlements + payment_audit_logs.
     """
+    # Direct endpoint invocation bypasses FastAPI Header resolution.
+    authorization = getattr(authorization, "default", authorization)
+    x_bank_signature = getattr(x_bank_signature, "default", x_bank_signature)
+    authorization = authorization if isinstance(authorization, str) else None
+    x_bank_signature = x_bank_signature if isinstance(x_bank_signature, str) else None
     caller = await _require_verified_admin_jwt(authorization, require_db_user=True)
     admin_actor_id = str(caller.get("user_id") or "admin")
     actor_role = str(caller.get("role") or "ADMIN").upper()

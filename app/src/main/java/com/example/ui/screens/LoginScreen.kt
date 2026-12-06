@@ -542,7 +542,7 @@ fun LoginScreen(
           }
         }
 
-        if (activeEnv.allowsStaffPortals) {
+        if (activeEnv.allowsStaffPortals && (activeEnv != AppEnvironment.PRODUCTION || staffPortalsUnlocked)) {
           Spacer(modifier = Modifier.height(16.dp))
           Surface(
             shape = RoundedCornerShape(20.dp),
