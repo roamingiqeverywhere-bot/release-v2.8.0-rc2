@@ -4310,6 +4310,17 @@ object RoamingRepository {
         if (resp.whitelisted_bank_packages.isNotEmpty()) {
           MerchantUpiObserverService.updateWhitelistedPackages(resp.whitelisted_bank_packages)
         }
+        val enabledApps = resp.supported_apps.associateBy { it.code.uppercase() }
+        updatePaymentProviderConfig(
+          PaymentProviderConfig(
+            googlePayEnabled = enabledApps["GPAY"]?.enabled ?: true,
+            phonePeEnabled = enabledApps["PHONEPE"]?.enabled ?: true,
+            paytmEnabled = enabledApps["PAYTM"]?.enabled ?: true,
+            bhimEnabled = enabledApps["BHIM"]?.enabled ?: true,
+            qrUpiEnabled = enabledApps["QR_UPI"]?.enabled ?: true,
+            razorpayEnabled = platformSettings.paymentProviders.razorpayEnabled
+          )
+        )
         _activeUpiConfigFlow.value = resp
         Result.success(resp)
       } catch (e: Exception) {
