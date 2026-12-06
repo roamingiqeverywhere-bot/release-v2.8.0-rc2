@@ -1655,6 +1655,7 @@ class AdminUpiConfigUpdateRequest(BaseModel):
     observer_enabled: Optional[bool] = False
     automatic_payment_approval: Optional[bool] = False
     whitelisted_bank_packages: Optional[List[str]] = None
+    supported_apps: Optional[List[Dict[str, Any]]] = None
     reauth_confirmed: Optional[bool] = True
 
 
@@ -1748,7 +1749,7 @@ async def admin_update_upi_configuration(
         # Strictly enforce mandatory admin verification until bank webhook is active
         "automatic_payment_approval": False,
         "whitelisted_bank_packages": req.whitelisted_bank_packages or prev_cfg.get("whitelisted_bank_packages") or DEFAULT_WHITELISTED_BANK_PACKAGES,
-        "supported_apps": prev_cfg.get("supported_apps") or [],
+        "supported_apps": req.supported_apps if req.supported_apps is not None else (prev_cfg.get("supported_apps") or []),
         "updated_by": admin_id,
         "updated_at": now,
     }
