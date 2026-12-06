@@ -498,6 +498,14 @@ async def initiate_google_pay_upi_payment(
     if normalize_environment(settings.ENVIRONMENT) == "demo" or str(user_id).lower() in ("demo_explorer", "demo_customer_999") or role == "DEMO_EXPLORER":
         raise HTTPException(status_code=403, detail="Demo Mode: Real Google Pay payments are disabled.")
 
+    # Production checkout is fail-closed until a verified administrator explicitly enables it.
+    payment_config = _load_dynamic_upi_config_from_db()
+    if not bool(payment_config.get("live_payments_enabled", False)):
+        raise HTTPException(
+            status_code=403,
+            detail="Live UPI payments are currently disabled by RoamingIQ. Please contact support.",
+        )
+
     booking_id = (req.booking_id or "").strip()
     if not booking_id:
         raise HTTPException(status_code=400, detail="booking_id is required.")
@@ -1647,6 +1655,7 @@ class AdminUpiConfigUpdateRequest(BaseModel):
     observer_enabled: Optional[bool] = False
     automatic_payment_approval: Optional[bool] = False
     whitelisted_bank_packages: Optional[List[str]] = None
+    supported_apps: Optional[List[Dict[str, Any]]] = None
     reauth_confirmed: Optional[bool] = True
 
 
@@ -1740,7 +1749,7 @@ async def admin_update_upi_configuration(
         # Strictly enforce mandatory admin verification until bank webhook is active
         "automatic_payment_approval": False,
         "whitelisted_bank_packages": req.whitelisted_bank_packages or prev_cfg.get("whitelisted_bank_packages") or DEFAULT_WHITELISTED_BANK_PACKAGES,
-        "supported_apps": prev_cfg.get("supported_apps") or [],
+        "supported_apps": req.supported_apps if req.supported_apps is not None else (prev_cfg.get("supported_apps") or []),
         "updated_by": admin_id,
         "updated_at": now,
     }
