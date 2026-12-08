@@ -101,6 +101,13 @@ class Settings:
         self.RAZORPAY_WEBHOOK_SECRET: str = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
         self.razorpay_webhook_secret: str = self.RAZORPAY_WEBHOOK_SECRET
 
+        # PayU v2 Hosted Checkout: sandbox-only until explicit production approval.
+        self.PAYU_SANDBOX_ENABLED: bool = os.getenv("PAYU_SANDBOX_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+        self.PAYU_TEST_KEY: str = os.getenv("PAYU_TEST_KEY", "").strip()
+        self.PAYU_TEST_SALT: str = os.getenv("PAYU_TEST_SALT", "")
+        self.PAYU_CALLBACK_BASE_URL: str = os.getenv("PAYU_CALLBACK_BASE_URL", "").strip().rstrip("/")
+        self.PAYU_LIVE_ENABLED: bool = False
+
         # Direct UPI Bank Reconciliation Secret (Authoritative webhook verification)
         self.BANK_RECONCILIATION_SECRET: str = os.getenv("BANK_RECONCILIATION_SECRET", "").strip()
         self.DIRECT_UPI_VPA: str = os.getenv("DIRECT_UPI_VPA", "roamingiq@ptyes").strip()

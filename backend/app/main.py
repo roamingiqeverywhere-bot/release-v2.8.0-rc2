@@ -68,7 +68,7 @@ from .api.endpoints import (
     ai, chat, planner, destinations, admin, research, knowledge, trips,
     bus_routes, auth, bookings, operators, payments, expenses,
     packages, activities, community, chat_community, support, media, notifications,
-    itineraries, excel, private_storage, google_pay_upi, wallet
+    itineraries, excel, private_storage, google_pay_upi, wallet, payu
 )
 
 @asynccontextmanager
@@ -891,6 +891,7 @@ app.include_router(wallet.router, prefix="/api/v1")
 app.include_router(bookings.router, prefix="/api/v1")
 app.include_router(operators.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")
+app.include_router(payu.router, prefix="/api/v1")
 app.include_router(google_pay_upi.router, prefix="/api")
 
 # Packages & Activities Endpoints
