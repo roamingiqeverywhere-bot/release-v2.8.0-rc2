@@ -150,9 +150,13 @@ def main() -> int:
         ).decode("utf-8", errors="replace")
 
         apk_signer_hex = ""
+        # apksigner output differs across Android Build Tools versions:
+        # older versions print "Signer #1 certificate SHA-256 digest:",
+        # newer versions print e.g. "V3.0 Signer: certificate SHA-256 digest:".
+        fingerprint_marker = "certificate SHA-256 digest:"
         for line in signer_out.splitlines():
-            if "Signer #1 certificate SHA-256 digest:" in line:
-                apk_signer_hex = line.split(":", 1)[1].strip().lower()
+            if fingerprint_marker in line:
+                apk_signer_hex = line.split(fingerprint_marker, 1)[1].strip().replace(":", "").lower()
                 break
 
         if apk_signer_hex != actual_sha256_hex:
