@@ -637,7 +637,7 @@ class TestGooglePayDirectUpi(unittest.IsolatedAsyncioTestCase):
                 ),
                 current_user=self.cust1,
             )
-        self.assertEqual(rzp_exc.exception.status_code, 403)
+        self.assertEqual(rzp_exc.exception.status_code, 410)
 
     async def test_09_reservation_30_min_expiry_preserves_verified_and_pending_bookings(self):
         now = time.time()

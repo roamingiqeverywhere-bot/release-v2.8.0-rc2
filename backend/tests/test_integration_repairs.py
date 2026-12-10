@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from backend.app.core.auth import HTTPException, create_jwt_token, get_current_user, hash_password, require_admin_key
 from backend.app.core.config import settings
-from backend.app.core.db import connect, init_db
+from backend.app.core.db import connect, connect_write_tx, init_db
 from backend.app.api.endpoints.auth import (
     LoginRequest,
     get_me,
@@ -231,188 +231,169 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
         )
         bk2 = created2["booking_id"]
 
-        # 1. Initiate leaves booking in AWAITING_UPI_VERIFICATION
-        init1 = await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(booking_id=bk1, amount_inr=4899),
-            current_user=self.user1_ctx,
-        )
-        self.assertEqual(init1["status"], "AWAITING_UPI_VERIFICATION")
-        self.assertEqual(init1["upi_id"], settings.DIRECT_UPI_VPA)
-        txn1 = init1["transaction_id"]
+        # 1. Direct UPI is retired -> raises 410 Gone without modifying booking or ledger
+        with self.assertRaises(HTTPException) as ctx:
+            await initiate_direct_upi_payment(
+                DirectUpiInitiateRequest(booking_id=bk1, amount_inr=4899),
+                current_user=self.user1_ctx,
+            )
+        self.assertEqual(ctx.exception.status_code, 410)
 
-        init2 = await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(booking_id=bk2, amount_inr=7499),
-            current_user=self.user1_ctx,
-        )
-        txn2 = init2["transaction_id"]
+        with self.assertRaises(HTTPException) as ctx_rec_410:
+            await reconcile_direct_upi_payment(
+                BankReconcileRequest(transaction_id="txn_retired_1", utr_number="UTR555000111", credited_amount_inr=4899),
+                x_bank_signature="any",
+                authorization=f"Bearer {self.admin_token}",
+            )
+        self.assertEqual(ctx_rec_410.exception.status_code, 410)
 
         with connect() as c:
             bk_row = c.execute("SELECT status, payment_mode FROM bookings WHERE id=?", (bk1,)).fetchone()
-            self.assertEqual(bk_row["status"], "AWAITING_UPI_VERIFICATION")
-            self.assertEqual(bk_row["payment_mode"], "DIRECT_UPI")
+            self.assertEqual(bk_row["status"], "REQUESTED")
+            self.assertEqual(bk_row["payment_mode"], "UNPAID")
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM financial_ledger WHERE booking_id=?", (bk1,)).fetchone()[0], 0)
 
-        orig_secret = settings.BANK_RECONCILIATION_SECRET
+        # 2. Verify active PayPur workflow & financial ledger enforce strict auth, RBAC, HMAC, amount, idempotency & replay
+        from unittest.mock import patch
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            PayPurInitiateRequest,
+            _process_paypur_settlement,
+            admin_reconcile_paypur_transaction,
+            calculate_paypur_callback_signature,
+            initiate_paypur_payment,
+        )
+
+        class _DummyReq:
+            base_url = "https://api.roamingiq.in"
+
+        class _FakeInitResp:
+            def __init__(self, pay_url: str):
+                self._payload = json.dumps({"pay_url": pay_url, "token": "tok_repair"}).encode("utf-8")
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self): return self._payload
+
+        orig_enabled = settings.PAYPUR_ENABLED
+        orig_key = settings.PAYPUR_API_KEY
+        orig_sec = settings.PAYPUR_SIGNING_SECRET
         try:
-            # 2a. Missing authentication on reconcile and financial-ledger -> 401 Unauthorized
-            with self.assertRaises(HTTPException) as missing_auth_rec:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(transaction_id=txn1, utr_number="UTR555000111", credited_amount_inr=4899),
-                    x_bank_signature="any",
-                    authorization=None,
+            # 2a. Missing PayPur credentials -> 503 fail closed
+            settings.PAYPUR_ENABLED = True
+            settings.PAYPUR_API_KEY = ""
+            settings.PAYPUR_SIGNING_SECRET = ""
+            with self.assertRaises(HTTPException) as uncfg_pp:
+                await initiate_paypur_payment(
+                    _DummyReq(),
+                    PayPurInitiateRequest(booking_id=bk1, amount_inr=4899, category="MEMBERSHIP"),
+                    current_user=self.user1_ctx,
                 )
+            self.assertEqual(uncfg_pp.exception.status_code, 503)
+
+            settings.PAYPUR_API_KEY = "test_repair_paypur_key"
+            settings.PAYPUR_SIGNING_SECRET = "test_repair_paypur_secret"
+
+            with patch("urllib.request.urlopen", return_value=_FakeInitResp("https://upi.paypur.in/pay/repair1")):
+                pp1 = await initiate_paypur_payment(
+                    _DummyReq(),
+                    PayPurInitiateRequest(booking_id=bk1, amount_inr=4899, category="MEMBERSHIP"),
+                    current_user=self.user1_ctx,
+                )
+            order1 = pp1["order_id"]
+
+            with patch("urllib.request.urlopen", return_value=_FakeInitResp("https://upi.paypur.in/pay/repair2")):
+                pp2 = await initiate_paypur_payment(
+                    _DummyReq(),
+                    PayPurInitiateRequest(booking_id=bk2, amount_inr=7499, category="PACKAGE"),
+                    current_user=self.user1_ctx,
+                )
+            order2 = pp2["order_id"]
+
+            # 2b. Missing authentication on PayPur admin reconcile and financial-ledger -> 401 Unauthorized
+            with self.assertRaises(HTTPException) as missing_auth_rec:
+                await admin_reconcile_paypur_transaction(order1, authorization=None)
             self.assertEqual(missing_auth_rec.exception.status_code, 401)
 
             with self.assertRaises(HTTPException) as missing_auth_ldg:
                 await list_financial_ledger(authorization=None)
             self.assertEqual(missing_auth_ldg.exception.status_code, 401)
 
-            # 2b. Invalid JWT and Expired JWT on reconcile and financial-ledger -> 401 Unauthorized
+            # 2c. Invalid JWT and Expired JWT -> 401 Unauthorized
             expired_admin_token = create_jwt_token(
                 {"sub": "user_admin_001", "email": "admin@roamingiq.in", "role": "ADMIN", "exp": time.time() - 3600}
             )
             for bad_bearer in ("Bearer invalid.tampered.jwt", f"Bearer {expired_admin_token}"):
                 with self.assertRaises(HTTPException) as bad_jwt_rec:
-                    await reconcile_direct_upi_payment(
-                        BankReconcileRequest(transaction_id=txn1, utr_number="UTR555000111", credited_amount_inr=4899),
-                        x_bank_signature="any",
-                        authorization=bad_bearer,
-                    )
+                    await admin_reconcile_paypur_transaction(order1, authorization=bad_bearer)
                 self.assertEqual(bad_jwt_rec.exception.status_code, 401)
 
                 with self.assertRaises(HTTPException) as bad_jwt_ldg:
                     await list_financial_ledger(authorization=bad_bearer)
                 self.assertEqual(bad_jwt_ldg.exception.status_code, 401)
 
-            # 2c. Customer or Operator attempting reconciliation (even with client-supplied role="ADMIN" / status="PAID") -> 403 Forbidden
-            with self.assertRaises(HTTPException) as cust_rec_ctx:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(
-                        transaction_id=txn1,
-                        utr_number="UTR555000111",
-                        credited_amount_inr=4899,
-                        role="ADMIN",
-                        status="PAID",
-                    ),
-                    x_bank_signature="any",
-                    authorization=f"Bearer {self.customer_token}",
-                )
-            self.assertEqual(cust_rec_ctx.exception.status_code, 403)
+            # 2d. Customer or Operator attempting PayPur admin reconciliation -> 403 Forbidden
+            for non_admin_tok in (self.customer_token, self.operator_token):
+                with self.assertRaises(HTTPException) as forb_ctx:
+                    await admin_reconcile_paypur_transaction(order1, authorization=f"Bearer {non_admin_tok}")
+                self.assertEqual(forb_ctx.exception.status_code, 403)
 
-            with self.assertRaises(HTTPException) as op_rec_ctx:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(
-                        transaction_id=txn1,
-                        utr_number="UTR555000111",
-                        credited_amount_inr=4899,
-                        role="ADMIN",
-                        status="PAID",
-                    ),
-                    x_bank_signature="any",
-                    authorization=f"Bearer {self.operator_token}",
-                )
-            self.assertEqual(op_rec_ctx.exception.status_code, 403)
+            # Server-authoritative membership pricing ignores client-supplied 4899 and enforces plan_six_month = 1999.00
+            authoritative_amt1 = pp1["amount"]
+            self.assertEqual(authoritative_amt1, "1999.00")
 
-            # 3. Unconfigured reconciliation secret -> 503 BLOCKED fail closed even for Admin, preserving PENDING status
-            settings.BANK_RECONCILIATION_SECRET = ""
-            q_res = await list_direct_upi_transactions(current_user=self.admin_ctx)
-            self.assertFalse(q_res["reconciliation_configured"])
-            with self.assertRaises(HTTPException) as uncfg:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(transaction_id=txn1, utr_number="UTR555000111", credited_amount_inr=4899),
-                    x_bank_signature="any",
-                    authorization=f"Bearer {self.admin_token}",
-                )
-            self.assertEqual(uncfg.exception.status_code, 503)
-            self.assertIn("BLOCKED", uncfg.exception.detail)
-            with connect() as c:
-                self.assertEqual(
-                    c.execute("SELECT status FROM bookings WHERE id=?", (bk1,)).fetchone()["status"],
-                    "AWAITING_UPI_VERIFICATION",
-                )
+            # 3. Bad callback HMAC signature -> INVALID_SIGNATURE fail closed
+            bad_cb = _process_paypur_settlement({
+                "order_id": order1,
+                "txn_id": "PP_TXN_REPAIR_1",
+                "status": "paid",
+                "amount": authoritative_amt1,
+                "signature": "deadbeef",
+            })
+            self.assertEqual(bad_cb["status"], "INVALID_SIGNATURE")
 
-            # 4. Configured secret + bad HMAC -> 401 fail closed
-            secret = "test_bank_recon_hmac_secret_2026"
-            settings.BANK_RECONCILIATION_SECRET = secret
-            with self.assertRaises(HTTPException) as bad_sig:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(transaction_id=txn1, utr_number="UTR555000111", credited_amount_inr=4899),
-                    x_bank_signature="deadbeef",
-                    authorization=f"Bearer {self.admin_token}",
+            # 4. Altered amount (underpayment and overpayment) with valid HMAC -> AMOUNT_MISMATCH fail closed
+            for altered_amt in ("1500.00", "4899.00", "9999.00"):
+                alt_sig = calculate_paypur_callback_signature(
+                    "PP_TXN_REPAIR_1", order1, "paid", altered_amt, settings.PAYPUR_SIGNING_SECRET
                 )
-            self.assertEqual(bad_sig.exception.status_code, 401)
+                alt_res = _process_paypur_settlement({
+                    "order_id": order1,
+                    "txn_id": "PP_TXN_REPAIR_1",
+                    "status": "paid",
+                    "amount": altered_amt,
+                    "signature": alt_sig,
+                })
+                self.assertEqual(alt_res["status"], "AMOUNT_MISMATCH")
 
-            # 5a. Incorrect merchant UPI ID -> 400 fail closed
-            ok_msg = f"{txn1}|UTR555000111|4899".encode("utf-8")
-            ok_sig = hmac.new(secret.encode("utf-8"), ok_msg, hashlib.sha256).hexdigest()
-            with self.assertRaises(HTTPException) as wrong_vpa_ctx:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(
-                        transaction_id=txn1,
-                        utr_number="UTR555000111",
-                        credited_amount_inr=4899,
-                        merchant_upi_id="impostor@okhdfcbank",
-                    ),
-                    x_bank_signature=ok_sig,
-                    authorization=f"Bearer {self.admin_token}",
-                )
-            self.assertEqual(wrong_vpa_ctx.exception.status_code, 400)
-
-            # 5b. Incorrect transaction ID -> 404 fail closed
-            missing_txn_msg = "UPI-NONEXISTENT|UTR555000111|4899".encode("utf-8")
-            missing_txn_sig = hmac.new(secret.encode("utf-8"), missing_txn_msg, hashlib.sha256).hexdigest()
-            with self.assertRaises(HTTPException) as wrong_txn_ctx:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(
-                        transaction_id="UPI-NONEXISTENT",
-                        utr_number="UTR555000111",
-                        credited_amount_inr=4899,
-                    ),
-                    x_bank_signature=missing_txn_sig,
-                    authorization=f"Bearer {self.admin_token}",
-                )
-            self.assertEqual(wrong_txn_ctx.exception.status_code, 404)
-
-            # 5c. Altered amount (both underpayment and overpayment) with valid HMAC -> 400 fail closed
-            for altered_amt in (4000, 9999):
-                alt_msg = f"{txn1}|UTR555000111|{altered_amt}".encode("utf-8")
-                alt_sig = hmac.new(secret.encode("utf-8"), alt_msg, hashlib.sha256).hexdigest()
-                with self.assertRaises(HTTPException) as alt_ctx:
-                    await reconcile_direct_upi_payment(
-                        BankReconcileRequest(transaction_id=txn1, utr_number="UTR555000111", credited_amount_inr=altered_amt),
-                        x_bank_signature=alt_sig,
-                        authorization=f"Bearer {self.admin_token}",
-                    )
-                self.assertEqual(alt_ctx.exception.status_code, 400)
-
-            # 6. Exact valid HMAC + Admin JWT + matching merchant UPI ID -> 200 VERIFIED + booking + invoice + ledger + membership entitlement
-            rec = await reconcile_direct_upi_payment(
-                BankReconcileRequest(
-                    transaction_id=txn1,
-                    utr_number="UTR555000111",
-                    credited_amount_inr=4899,
-                    merchant_upi_id=settings.DIRECT_UPI_VPA,
-                ),
-                x_bank_signature=ok_sig,
-                authorization=f"Bearer {self.admin_token}",
+            # 5. Valid HMAC + merchant-status verification -> SUCCESS + booking + invoice + ledger + membership entitlement
+            ok_sig = calculate_paypur_callback_signature(
+                "PP_TXN_REPAIR_1", order1, "paid", authoritative_amt1, settings.PAYPUR_SIGNING_SECRET
             )
-            self.assertEqual(rec["status"], "VERIFIED")
-            self.assertEqual(rec["booking_status"], "PAID")
-            self.assertEqual(rec["initiated_by"], "user_repair_1")
-            self.assertEqual(rec["confirmed_by"], "user_admin_001")
-            self.assertIsNotNone(rec["booking"])
-            self.assertIsNotNone(rec["invoice"])
-            self.assertIsNotNone(rec["ledger_entry"])
-            self.assertIsNotNone(rec["membership_entitlement"])
-            self.assertEqual(rec["membership_entitlement"]["status"], "ACTIVE")
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1"}):
+                settled = _process_paypur_settlement({
+                    "order_id": order1,
+                    "txn_id": "PP_TXN_REPAIR_1",
+                    "status": "paid",
+                    "amount": authoritative_amt1,
+                    "signature": ok_sig,
+                })
+            self.assertEqual(settled["status"], "SUCCESS")
+            self.assertEqual(settled["booking_status"], "CONFIRMED")
+            self.assertIsNotNone(settled["invoice"])
+            self.assertIsNotNone(settled["ledger_entry"])
+            self.assertIsNotNone(settled["membership_entitlement"])
+            self.assertEqual(settled["membership_entitlement"]["status"], "ACTIVE")
 
-            # 7. Replayed / duplicate settlement of already verified transaction -> 409 Conflict, zero duplicate rows
-            with self.assertRaises(HTTPException) as replay_ctx:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(transaction_id=txn1, utr_number="UTR555000111", credited_amount_inr=4899),
-                    x_bank_signature=ok_sig,
-                    authorization=f"Bearer {self.admin_token}",
-                )
-            self.assertEqual(replay_ctx.exception.status_code, 409)
+            # 6. Replayed / duplicate settlement of already verified transaction -> idempotent, zero duplicate rows
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1"}):
+                replay_res = _process_paypur_settlement({
+                    "order_id": order1,
+                    "txn_id": "PP_TXN_REPAIR_1",
+                    "status": "paid",
+                    "amount": authoritative_amt1,
+                    "signature": ok_sig,
+                })
+            self.assertTrue(replay_res.get("duplicate_prevented"))
 
             with connect() as c:
                 inv_count = c.execute("SELECT COUNT(*) n FROM invoices WHERE booking_id=?", (bk1,)).fetchone()["n"]
@@ -422,18 +403,25 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ldg_count, 1)
                 self.assertEqual(ent_count, 1)
 
-            # 8. Duplicate UTR reuse on another transaction -> 409 conflict
-            dup_msg = f"{txn2}|UTR555000111|7499".encode("utf-8")
-            dup_sig = hmac.new(secret.encode("utf-8"), dup_msg, hashlib.sha256).hexdigest()
-            with self.assertRaises(HTTPException) as dup_ctx:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(transaction_id=txn2, utr_number="UTR555000111", credited_amount_inr=7499),
-                    x_bank_signature=dup_sig,
-                    authorization=f"Bearer {self.admin_token}",
-                )
-            self.assertEqual(dup_ctx.exception.status_code, 409)
+            # 7. Cross-booking txn_id replay on bk2 -> REPLAY_REJECTED, bk2 remains unpaid
+            dup_sig = calculate_paypur_callback_signature(
+                "PP_TXN_REPAIR_1", order2, "paid", "7499.00", settings.PAYPUR_SIGNING_SECRET
+            )
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1"}):
+                dup_res = _process_paypur_settlement({
+                    "order_id": order2,
+                    "txn_id": "PP_TXN_REPAIR_1",
+                    "status": "paid",
+                    "amount": "7499.00",
+                    "signature": dup_sig,
+                })
+            self.assertEqual(dup_res["status"], "REPLAY_REJECTED")
+            with connect() as c:
+                self.assertEqual(c.execute("SELECT status FROM bookings WHERE id=?", (bk2,)).fetchone()["status"], "REQUESTED")
         finally:
-            settings.BANK_RECONCILIATION_SECRET = orig_secret
+            settings.PAYPUR_ENABLED = orig_enabled
+            settings.PAYPUR_API_KEY = orig_key
+            settings.PAYPUR_SIGNING_SECRET = orig_sec
 
     async def test_05_media_upload_and_delete_fail_closed_without_cloudinary_config(self):
         orig_test_dir = storage_service.test_storage_dir
@@ -511,10 +499,8 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(op_upd_ctx.exception.status_code, 403)
 
         # 3. Assigned Operator (op_vrl) cannot confirm a booking that is AWAITING_UPI_VERIFICATION
-        await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(booking_id=bk_id, amount_inr=1450),
-            current_user=self.user1_ctx,
-        )
+        with connect_write_tx() as c:
+            c.execute("UPDATE bookings SET status='AWAITING_UPI_VERIFICATION' WHERE id=?", (bk_id,))
         with self.assertRaises(HTTPException) as op_conf_ctx:
             await update_booking_status(bk_id, UpdateStatusRequest(status="CONFIRMED"), current_user=self.operator_vrl_ctx)
         self.assertEqual(op_conf_ctx.exception.status_code, 403)

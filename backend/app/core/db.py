@@ -92,6 +92,9 @@ _TABLE_PRIMARY_KEYS: Dict[str, List[str]] = {
     "saved_trips": ["id"],
     "user_wallets": ["user_id"],
     "wallet_transactions": ["id"],
+    "payu_transactions": ["id"],
+    "paypur_transactions": ["id"],
+    "payment_gateway_settings": ["id"],
 }
 
 # Exactly TWO approved fresh-start example destination records (no banned seeded destinations).
@@ -1871,6 +1874,108 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
         CREATE UNIQUE INDEX IF NOT EXISTS idx_payment_orders_payment_id_unique ON payment_orders(payment_id) WHERE payment_id IS NOT NULL AND payment_id != '';
         CREATE INDEX IF NOT EXISTS idx_ai_retrieval_logs_user ON ai_retrieval_logs(user_id, created_at DESC);
         """)
+
+        # PayU Primary Gateway tables and non-destructive schema additions
+        c.executescript("""
+        CREATE TABLE IF NOT EXISTS payu_transactions (
+            id TEXT PRIMARY KEY,
+            txnid TEXT NOT NULL UNIQUE,
+            booking_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            amount_inr REAL NOT NULL,
+            original_amount_inr REAL NOT NULL DEFAULT 0,
+            discount_amount_inr REAL NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'INR',
+            product_info TEXT NOT NULL,
+            firstname TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            phone TEXT NOT NULL DEFAULT '',
+            gateway_reference_id TEXT DEFAULT '',
+            bank_ref_num TEXT DEFAULT '',
+            payment_mode TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'INITIATED',
+            verification_status TEXT NOT NULL DEFAULT 'PENDING_VERIFICATION',
+            environment TEXT NOT NULL DEFAULT 'TEST',
+            request_hash TEXT NOT NULL DEFAULT '',
+            response_hash TEXT DEFAULT '',
+            error_message TEXT DEFAULT '',
+            raw_response_json TEXT DEFAULT '{}',
+            callback_at REAL,
+            verified_at REAL,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS payment_gateway_settings (
+            id TEXT PRIMARY KEY,
+            primary_gateway TEXT NOT NULL DEFAULT 'PAYPUR',
+            payu_enabled INTEGER NOT NULL DEFAULT 0,
+            payu_env TEXT NOT NULL DEFAULT 'TEST',
+            direct_upi_fallback_enabled INTEGER NOT NULL DEFAULT 0,
+            merchant_key_configured INTEGER NOT NULL DEFAULT 0,
+            merchant_salt_configured INTEGER NOT NULL DEFAULT 0,
+            updated_by TEXT NOT NULL DEFAULT 'SYSTEM',
+            updated_at REAL NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_payu_transactions_booking ON payu_transactions(booking_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_payu_transactions_user ON payu_transactions(user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_payu_transactions_status ON payu_transactions(status, verification_status);
+        CREATE INDEX IF NOT EXISTS idx_payu_transactions_gateway_ref ON payu_transactions(gateway_reference_id);
+
+        CREATE TABLE IF NOT EXISTS paypur_transactions (
+            id TEXT PRIMARY KEY,
+            order_id TEXT NOT NULL UNIQUE,
+            txn_id TEXT UNIQUE,
+            booking_id TEXT NOT NULL,
+            user_id TEXT NOT NULL,
+            amount_inr REAL NOT NULL,
+            currency TEXT NOT NULL DEFAULT 'INR',
+            product_info TEXT NOT NULL,
+            firstname TEXT NOT NULL DEFAULT '',
+            email TEXT NOT NULL DEFAULT '',
+            phone TEXT NOT NULL DEFAULT '',
+            pay_url TEXT NOT NULL DEFAULT '',
+            cancel_token TEXT DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'INITIATED',
+            verification_status TEXT NOT NULL DEFAULT 'PENDING_VERIFICATION',
+            response_json TEXT DEFAULT '{}',
+            callback_at REAL,
+            verified_at REAL,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_paypur_transactions_booking ON paypur_transactions(booking_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_paypur_transactions_user ON paypur_transactions(user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_paypur_transactions_status ON paypur_transactions(status, verification_status);
+        CREATE INDEX IF NOT EXISTS idx_paypur_transactions_txn_id ON paypur_transactions(txn_id);
+        """)
+
+        # Non-destructive schema evolution for payment_orders and bookings
+        po_cols = {r["name"] for r in c.execute("PRAGMA table_info(payment_orders)").fetchall()}
+        if "gateway_txnid" not in po_cols:
+            c.execute("ALTER TABLE payment_orders ADD COLUMN gateway_txnid TEXT DEFAULT ''")
+        if "gateway_ref_id" not in po_cols:
+            c.execute("ALTER TABLE payment_orders ADD COLUMN gateway_ref_id TEXT DEFAULT ''")
+        if "paypur_order_id" not in po_cols:
+            c.execute("ALTER TABLE payment_orders ADD COLUMN paypur_order_id TEXT DEFAULT ''")
+        if "paypur_txn_id" not in po_cols:
+            c.execute("ALTER TABLE payment_orders ADD COLUMN paypur_txn_id TEXT DEFAULT ''")
+
+        bk_cols = {r["name"] for r in c.execute("PRAGMA table_info(bookings)").fetchall()}
+        if "payment_gateway" not in bk_cols:
+            c.execute("ALTER TABLE bookings ADD COLUMN payment_gateway TEXT DEFAULT 'LEGACY'")
+
+        # Ensure default gateway configuration row exists (PayPur primary, legacy gateways disabled)
+        c.execute("""
+            INSERT OR IGNORE INTO payment_gateway_settings (
+                id, primary_gateway, payu_enabled, payu_env, direct_upi_fallback_enabled,
+                merchant_key_configured, merchant_salt_configured, updated_by, updated_at
+            ) VALUES (
+                'global_gateway_config', 'PAYPUR', 0, 'TEST', 0, 0, 0, 'SYSTEM', ?
+            )
+        """, (time.time(),))
 
         seed_fresh_start_destinations(c)
         _seed_membership_plans_if_needed(c)

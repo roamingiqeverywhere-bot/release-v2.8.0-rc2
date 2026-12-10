@@ -112,6 +112,9 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         self.orig_rzp_id = settings.RAZORPAY_KEY_ID
         self.orig_rzp_secret = settings.RAZORPAY_KEY_SECRET
         self.orig_rzp_wh_secret = settings.RAZORPAY_WEBHOOK_SECRET
+        self.orig_paypur_enabled = settings.PAYPUR_ENABLED
+        self.orig_paypur_key = settings.PAYPUR_API_KEY
+        self.orig_paypur_secret = settings.PAYPUR_SIGNING_SECRET
         self.orig_gemini_key = settings.GEMINI_API_KEY
         self.orig_chat_rpm = settings.CHAT_RATE_LIMIT_PER_MINUTE
         self.orig_gemini_hourly = settings.GEMINI_USER_HOURLY_LIMIT
@@ -123,6 +126,9 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         settings.RAZORPAY_KEY_ID = "rzp_test_livekey123"
         settings.RAZORPAY_KEY_SECRET = "rzp_secret_strong_987654321"
         settings.RAZORPAY_WEBHOOK_SECRET = "rzp_wh_secret_987654321"
+        settings.PAYPUR_ENABLED = True
+        settings.PAYPUR_API_KEY = "pp_test_key_p0_sec"
+        settings.PAYPUR_SIGNING_SECRET = "pp_test_secret_p0_sec"
         settings.GEMINI_API_KEY = ""
         settings.CHAT_RATE_LIMIT_PER_MINUTE = 20
         settings.GEMINI_USER_HOURLY_LIMIT = 60
@@ -142,6 +148,9 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         settings.RAZORPAY_KEY_ID = self.orig_rzp_id
         settings.RAZORPAY_KEY_SECRET = self.orig_rzp_secret
         settings.RAZORPAY_WEBHOOK_SECRET = self.orig_rzp_wh_secret
+        settings.PAYPUR_ENABLED = self.orig_paypur_enabled
+        settings.PAYPUR_API_KEY = self.orig_paypur_key
+        settings.PAYPUR_SIGNING_SECRET = self.orig_paypur_secret
         settings.GEMINI_API_KEY = self.orig_gemini_key
         settings.CHAT_RATE_LIMIT_PER_MINUTE = self.orig_chat_rpm
         settings.GEMINI_USER_HOURLY_LIMIT = self.orig_gemini_hourly
@@ -206,63 +215,83 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
     # =========================================================================
 
     async def test_p0_1_01_valid_payment_persists_order_and_verifies_via_gateway(self):
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            PayPurInitiateRequest,
+            _process_paypur_settlement,
+            calculate_paypur_callback_signature,
+            initiate_paypur_payment,
+        )
+
         alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
-        # Even if client tries to tamper amount_inr=1, server strictly uses booking.amount_paid_inr (6500)
+
+        # Retired Razorpay endpoints must return 410 Gone without modifying booking
+        with self.assertRaises(HTTPException) as cm_leg_ord:
+            await create_payment_order(CreateOrderRequest(booking_id="BK_A", amount_inr=1, currency="INR"), current_user=alice)
+        self.assertEqual(cm_leg_ord.exception.status_code, 410)
+        with self.assertRaises(HTTPException) as cm_leg_ver:
+            await verify_payment(
+                VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="ord_1", razorpay_payment_id="pay_1", razorpay_signature="sig"),
+                current_user=alice,
+            )
+        self.assertEqual(cm_leg_ver.exception.status_code, 410)
+
+        # PayPur initiation strictly uses server-authoritative booking.amount_paid_inr (6500) even if client tampers amount_inr=1
+        class _DummyPayPurReq:
+            base_url = "https://api.roamingiq.in"
+
         class _FakeResp:
             def __enter__(self): return self
             def __exit__(self, *a): pass
-            def read(self): return json.dumps({"id": "order_rzp_live_001", "amount": 650000, "currency": "INR"}).encode()
+            def read(self): return json.dumps({"pay_url": "https://upi.paypur.in/pay/p0_001", "token": "tok_p0_001"}).encode()
 
         with patch("urllib.request.urlopen", return_value=_FakeResp()):
-            order = await create_payment_order(
-                CreateOrderRequest(booking_id="BK_A", amount_inr=1, currency="INR"),
+            order = await initiate_paypur_payment(
+                _DummyPayPurReq(),
+                PayPurInitiateRequest(booking_id="BK_A", amount_inr=1, category="PACKAGE"),
                 current_user=alice,
             )
 
-        self.assertEqual(order["order_id"], "order_rzp_live_001")
+        order_id = order["order_id"]
+        self.assertEqual(order["gateway"], "PAYPUR")
+        self.assertEqual(order["amount"], "6500.00")
         self.assertEqual(order["amount_inr"], 6500)
-        self.assertEqual(order["amount_paise"], 650000)
 
-        # Confirm order persisted in DB
+        # Confirm order persisted in DB in both paypur_transactions and payment_orders
         with connect() as c:
-            row = c.execute("SELECT * FROM payment_orders WHERE order_id=?", ("order_rzp_live_001",)).fetchone()
-        self.assertIsNotNone(row)
-        self.assertEqual(row["booking_id"], "BK_A")
-        self.assertEqual(row["amount_inr"], 6500)
-        self.assertEqual(row["status"], "CREATED")
+            tx_row = c.execute("SELECT * FROM paypur_transactions WHERE order_id=?", (order_id,)).fetchone()
+            po_row = c.execute("SELECT * FROM payment_orders WHERE paypur_order_id=?", (order_id,)).fetchone()
+        self.assertIsNotNone(tx_row)
+        self.assertIsNotNone(po_row)
+        self.assertEqual(po_row["booking_id"], "BK_A")
+        self.assertEqual(po_row["amount_inr"], 6500)
+        self.assertEqual(po_row["status"], "CREATED")
 
-        pid = "pay_rzp_live_001"
-        sig = _sign_razorpay("order_rzp_live_001", pid, settings.RAZORPAY_KEY_SECRET)
-        gw_payload = {
-            "id": pid,
-            "order_id": "order_rzp_live_001",
-            "status": "captured",
-            "amount": 650000,
-            "currency": "INR",
-        }
-        with patch("backend.app.api.endpoints.payments._fetch_razorpay_payment_details", return_value=gw_payload) as mock_gw:
-            res = await verify_payment(
-                VerifyPaymentRequest(
-                    booking_id="BK_A",
-                    razorpay_order_id="order_rzp_live_001",
-                    razorpay_payment_id=pid,
-                    razorpay_signature=sig,
-                ),
-                current_user=alice,
-            )
+        pid = "pp_txn_live_001"
+        sig = calculate_paypur_callback_signature(pid, order_id, "paid", "6500.00", settings.PAYPUR_SIGNING_SECRET)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}) as mock_gw:
+            res = _process_paypur_settlement({
+                "order_id": order_id,
+                "txn_id": pid,
+                "status": "paid",
+                "amount": "6500.00",
+                "signature": sig,
+            })
 
-        mock_gw.assert_called_once_with(pid)
-        self.assertEqual(res["booking_status"], "PAID")
-        self.assertEqual(res["order_id"], "order_rzp_live_001")
+        mock_gw.assert_called_once()
+        self.assertEqual(res["status"], "SUCCESS")
+        self.assertEqual(res["booking_status"], "CONFIRMED")
+        self.assertEqual(res["order_id"], order_id)
 
         with connect() as c:
-            ord_after = c.execute("SELECT status, payment_id FROM payment_orders WHERE order_id=?", ("order_rzp_live_001",)).fetchone()
-            bk_after = c.execute("SELECT status, reference_number FROM bookings WHERE id='BK_A'").fetchone()
+            ord_after = c.execute("SELECT status, paypur_txn_id FROM payment_orders WHERE paypur_order_id=?", (order_id,)).fetchone()
+            bk_after = c.execute("SELECT status, reference_number, payment_gateway FROM bookings WHERE id='BK_A'").fetchone()
             ledger_cnt = c.execute("SELECT COUNT(*) FROM financial_ledger WHERE booking_id='BK_A' AND transaction_type='CREDIT'").fetchone()[0]
             inv_cnt = c.execute("SELECT COUNT(*) FROM invoices WHERE booking_id='BK_A'").fetchone()[0]
-        self.assertEqual(ord_after["status"], "CAPTURED")
-        self.assertEqual(ord_after["payment_id"], pid)
-        self.assertEqual(bk_after["status"], "PAID")
+        self.assertEqual(ord_after["status"], "PAID")
+        self.assertEqual(ord_after["paypur_txn_id"], pid)
+        self.assertEqual(bk_after["status"], "CONFIRMED")
+        self.assertEqual(bk_after["payment_gateway"], "PAYPUR")
         self.assertEqual(ledger_cnt, 1)
         self.assertEqual(inv_cnt, 1)
 
@@ -282,9 +311,9 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                 ),
                 current_user=alice,
             )
-        self.assertEqual(cm.exception.status_code, 403)
+        self.assertEqual(cm.exception.status_code, 410)
 
-        # 2. Unpersisted/fabricated order_id -> 400
+        # 2. Unpersisted/fabricated order_id -> 410
         sig_fake = _sign_razorpay("order_never_created", "pay_fake_1", settings.RAZORPAY_KEY_SECRET)
         with self.assertRaises(HTTPException) as cm_fake:
             await verify_payment(
@@ -296,42 +325,77 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                 ),
                 current_user=alice,
             )
-        self.assertEqual(cm_fake.exception.status_code, 400)
+        self.assertEqual(cm_fake.exception.status_code, 410)
 
     async def test_p0_1_03_cross_booking_payment_replay_and_duplicate_payment_id_rejected(self):
-        alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
-        self._insert_persisted_order("order_bk_a", "BK_A", "usr_alice", 6500)
-        self._insert_persisted_order("order_bk_b", "BK_B", "usr_alice", 12000)
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            _process_paypur_settlement,
+            calculate_paypur_callback_signature,
+        )
 
-        pid = "pay_shared_replay_001"
-        sig_a = _sign_razorpay("order_bk_a", pid, settings.RAZORPAY_KEY_SECRET)
-        with patch(
-            "backend.app.api.endpoints.payments._fetch_razorpay_payment_details",
-            return_value={"id": pid, "order_id": "order_bk_a", "status": "captured", "amount": 650000, "currency": "INR"},
-        ):
-            res_a = await verify_payment(
-                VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="order_bk_a", razorpay_payment_id=pid, razorpay_signature=sig_a),
+        alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
+        now = time.time()
+        with connect() as c:
+            for tid, oid, bk_id, amt in [
+                ("pp_tx_rep_a", "pp_ord_rep_a", "BK_A", 6500.0),
+                ("pp_tx_rep_b", "pp_ord_rep_b", "BK_B", 12000.0),
+            ]:
+                c.execute(
+                    """
+                    INSERT INTO paypur_transactions (
+                        id, order_id, booking_id, user_id, amount_inr, currency,
+                        product_info, firstname, email, phone, pay_url, cancel_token,
+                        status, verification_status, created_at, updated_at
+                    ) VALUES (?, ?, ?, 'usr_alice', ?, 'INR', 'Trip', 'Alice', 'alice@roamingiq.test', '9999990001',
+                              'https://upi.paypur.in/pay', 'tok', 'INITIATED', 'PENDING_VERIFICATION', ?, ?)
+                    """,
+                    (tid, oid, bk_id, amt, now, now),
+                )
+
+        # Retired Razorpay verify & webhook routes return 410 Gone
+        sig_rzp = _sign_razorpay("order_bk_a", "pay_shared_replay_001", settings.RAZORPAY_KEY_SECRET)
+        with self.assertRaises(HTTPException) as cm_rzp_ver:
+            await verify_payment(
+                VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="order_bk_a", razorpay_payment_id="pay_shared_replay_001", razorpay_signature=sig_rzp),
                 current_user=alice,
             )
-        self.assertEqual(res_a["booking_status"], "PAID")
+        self.assertEqual(cm_rzp_ver.exception.status_code, 410)
 
-        # Attacker attempts to replay the same payment_id against BK_B with BK_B's order_id -> 409
-        sig_b = _sign_razorpay("order_bk_b", pid, settings.RAZORPAY_KEY_SECRET)
-        with patch("backend.app.api.endpoints.payments._fetch_razorpay_payment_details") as mock_gw:
-            with self.assertRaises(HTTPException) as cm_replay:
-                await verify_payment(
-                    VerifyPaymentRequest(booking_id="BK_B", razorpay_order_id="order_bk_b", razorpay_payment_id=pid, razorpay_signature=sig_b),
-                    current_user=alice,
-                )
-        self.assertEqual(cm_replay.exception.status_code, 409)
-        mock_gw.assert_not_called()
+        # Settle BK_A via PayPur with pid
+        pid = "pp_txn_shared_replay_001"
+        sig_a = calculate_paypur_callback_signature(pid, "pp_ord_rep_a", "paid", "6500.00", settings.PAYPUR_SIGNING_SECRET)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}):
+            res_a = _process_paypur_settlement({
+                "order_id": "pp_ord_rep_a",
+                "txn_id": pid,
+                "status": "paid",
+                "amount": "6500.00",
+                "signature": sig_a,
+            })
+        self.assertEqual(res_a["status"], "SUCCESS")
+        self.assertEqual(res_a["booking_status"], "CONFIRMED")
 
-        # Confirm BK_B remains UNPAID
+        # Attacker attempts to replay the same PayPur txn_id against BK_B -> REPLAY_REJECTED
+        sig_b = calculate_paypur_callback_signature(pid, "pp_ord_rep_b", "paid", "12000.00", settings.PAYPUR_SIGNING_SECRET)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}):
+            res_b = _process_paypur_settlement({
+                "order_id": "pp_ord_rep_b",
+                "txn_id": pid,
+                "status": "paid",
+                "amount": "12000.00",
+                "signature": sig_b,
+            })
+        self.assertEqual(res_b["status"], "REPLAY_REJECTED")
+
+        # Confirm BK_B remains PENDING_PAYMENT with 0 ledger rows
         with connect() as c:
             bk_b = c.execute("SELECT status FROM bookings WHERE id='BK_B'").fetchone()
+            bk_b_ldg = c.execute("SELECT COUNT(*) FROM financial_ledger WHERE booking_id='BK_B'").fetchone()[0]
         self.assertEqual(bk_b["status"], "PENDING_PAYMENT")
+        self.assertEqual(bk_b_ldg, 0)
 
-        # Webhook replay with the same payment_id on BK_B is also rejected (409)
+        # Retired Razorpay webhook replay also returns 410 Gone
         wh_body = json.dumps({
             "event": "payment.captured",
             "event_id": "evt_replay_wh_1",
@@ -351,14 +415,14 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         wh_sig = hmac.new(settings.RAZORPAY_WEBHOOK_SECRET.encode(), wh_body, hashlib.sha256).hexdigest()
         with self.assertRaises(HTTPException) as cm_wh:
             await razorpay_webhook(_DummyRequest(wh_body), x_razorpay_signature=wh_sig)
-        self.assertEqual(cm_wh.exception.status_code, 409)
+        self.assertEqual(cm_wh.exception.status_code, 410)
 
     async def test_p0_1_04_wrong_amount_and_wrong_currency_rejected(self):
         alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
         # Non-INR currency at order creation rejected
         with self.assertRaises(HTTPException) as cm_cur_ord:
             await create_payment_order(CreateOrderRequest(booking_id="BK_A", currency="USD"), current_user=alice)
-        self.assertEqual(cm_cur_ord.exception.status_code, 400)
+        self.assertEqual(cm_cur_ord.exception.status_code, 410)
 
         self._insert_persisted_order("order_amt_chk", "BK_A", "usr_alice", 6500)
         sig = _sign_razorpay("order_amt_chk", "pay_underpaid", settings.RAZORPAY_KEY_SECRET)
@@ -373,7 +437,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                     VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="order_amt_chk", razorpay_payment_id="pay_underpaid", razorpay_signature=sig),
                     current_user=alice,
                 )
-        self.assertEqual(cm_amt.exception.status_code, 400)
+        self.assertEqual(cm_amt.exception.status_code, 410)
 
         # Wrong currency (USD instead of INR) -> 400
         with patch(
@@ -385,7 +449,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                     VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="order_amt_chk", razorpay_payment_id="pay_underpaid", razorpay_signature=sig),
                     current_user=alice,
                 )
-        self.assertEqual(cm_cur.exception.status_code, 400)
+        self.assertEqual(cm_cur.exception.status_code, 410)
 
         # Gateway order_id mismatch -> 400
         with patch(
@@ -397,7 +461,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                     VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="order_amt_chk", razorpay_payment_id="pay_underpaid", razorpay_signature=sig),
                     current_user=alice,
                 )
-        self.assertEqual(cm_gw_ord.exception.status_code, 400)
+        self.assertEqual(cm_gw_ord.exception.status_code, 410)
 
     async def test_p0_1_05_uncaptured_payment_and_invalid_signature_rejected(self):
         alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
@@ -409,7 +473,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                 VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="order_uncap", razorpay_payment_id="pay_uncap_1", razorpay_signature="bad_sig_hex"),
                 current_user=alice,
             )
-        self.assertEqual(cm_sig.exception.status_code, 400)
+        self.assertEqual(cm_sig.exception.status_code, 410)
 
         # Uncaptured payment (authorized / failed) -> 400
         sig = _sign_razorpay("order_uncap", "pay_uncap_1", settings.RAZORPAY_KEY_SECRET)
@@ -423,7 +487,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                         VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="order_uncap", razorpay_payment_id="pay_uncap_1", razorpay_signature=sig),
                         current_user=alice,
                     )
-            self.assertEqual(cm_st.exception.status_code, 400)
+            self.assertEqual(cm_st.exception.status_code, 410)
 
         # Test bypass signature rejected in production
         settings.ENVIRONMENT = "production"
@@ -432,35 +496,72 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                 VerifyPaymentRequest(booking_id="BK_A", razorpay_order_id="order_test_bypass", razorpay_payment_id="pay_1", razorpay_signature="test_sig"),
                 current_user=alice,
             )
-        self.assertEqual(cm_prod.exception.status_code, 400)
+        self.assertEqual(cm_prod.exception.status_code, 410)
 
     async def test_p0_1_06_repeated_and_concurrent_verification_idempotent(self):
-        alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
-        self._insert_persisted_order("order_conc_1", "BK_C", "usr_alice", 4000)
-        pid = "pay_conc_001"
-        sig = _sign_razorpay("order_conc_1", pid, settings.RAZORPAY_KEY_SECRET)
-        req = VerifyPaymentRequest(
-            booking_id="BK_C",
-            razorpay_order_id="order_conc_1",
-            razorpay_payment_id=pid,
-            razorpay_signature=sig,
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            _process_paypur_settlement,
+            calculate_paypur_callback_signature,
         )
-        gw_payload = {"id": pid, "order_id": "order_conc_1", "status": "captured", "amount": 400000, "currency": "INR"}
 
-        # Fire 6 concurrent verification calls in parallel threads
-        def _invoke():
-            return asyncio.run(verify_payment(req, current_user=alice))
+        alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
+        # Retired legacy verify_payment -> 410
+        with self.assertRaises(HTTPException) as cm_ret:
+            await verify_payment(
+                VerifyPaymentRequest(booking_id="BK_C", razorpay_order_id="order_conc_1", razorpay_payment_id="pay_conc_001", razorpay_signature="sig"),
+                current_user=alice,
+            )
+        self.assertEqual(cm_ret.exception.status_code, 410)
 
-        with patch("backend.app.api.endpoints.payments._fetch_razorpay_payment_details", return_value=gw_payload):
+        now = time.time()
+        with connect() as c:
+            c.execute(
+                """
+                INSERT INTO paypur_transactions (
+                    id, order_id, booking_id, user_id, amount_inr, currency,
+                    product_info, firstname, email, phone, pay_url, cancel_token,
+                    status, verification_status, created_at, updated_at
+                ) VALUES ('pp_tx_conc_1', 'pp_ord_conc_1', 'BK_C', 'usr_alice', 4000.0, 'INR',
+                          'Hampi Heritage', 'Alice', 'alice@roamingiq.test', '9999990001',
+                          'https://upi.paypur.in/pay', 'tok', 'INITIATED', 'PENDING_VERIFICATION', ?, ?)
+                """,
+                (now, now),
+            )
+
+        pid = "pp_txn_conc_001"
+        sig = calculate_paypur_callback_signature(pid, "pp_ord_conc_1", "paid", "4000.00", settings.PAYPUR_SIGNING_SECRET)
+
+        # Fire 6 concurrent PayPur settlement callbacks in parallel threads (distinct delivery event_ids)
+        def _invoke(idx: int):
+            return _process_paypur_settlement({
+                "event_id": f"evt_p0_conc_{idx}",
+                "order_id": "pp_ord_conc_1",
+                "txn_id": pid,
+                "status": "paid",
+                "amount": "4000.00",
+                "signature": sig,
+            })
+
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}):
             with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
-                results = list(ex.map(lambda _: _invoke(), range(6)))
+                results = list(ex.map(_invoke, range(6)))
 
         self.assertEqual(len(results), 6)
-        self.assertTrue(all(r["booking_status"] == "PAID" for r in results))
+        self.assertTrue(all(r["status"] == "SUCCESS" and r["booking_status"] == "CONFIRMED" for r in results))
+        non_dup = [r for r in results if not r.get("duplicate_prevented")]
+        self.assertEqual(len(non_dup), 1)
 
         # Sequential repeat returns duplicate_prevented=True
-        with patch("backend.app.api.endpoints.payments._fetch_razorpay_payment_details", return_value=gw_payload):
-            repeat_res = await verify_payment(req, current_user=alice)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}):
+            repeat_res = _process_paypur_settlement({
+                "event_id": "evt_p0_conc_repeat",
+                "order_id": "pp_ord_conc_1",
+                "txn_id": pid,
+                "status": "paid",
+                "amount": "4000.00",
+                "signature": sig,
+            })
         self.assertTrue(repeat_res.get("duplicate_prevented"))
 
         # Verify strictly 1 financial_ledger row and 1 invoice row created
@@ -471,32 +572,62 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inv_cnt, 1)
 
     async def test_p0_1_07_direct_upi_regression_and_verify_isolation(self):
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import admin_reconcile_paypur_transaction
+
         alice = {"user_id": "usr_alice", "role": "CUSTOMER", "full_name": "Alice Traveler"}
         admin_jwt = _mint_jwt("adm_active", "admin@roamingiq.test", "ADMIN")
 
-        init_res = await initiate_direct_upi_payment(DirectUpiInitiateRequest(booking_id="BK_UPI"), current_user=alice)
-        self.assertEqual(init_res["status"], "AWAITING_UPI_VERIFICATION")
-        txn_id = init_res["transaction_id"]
+        # All retired Direct UPI and Razorpay endpoints strictly return 410 Gone
+        with self.assertRaises(HTTPException) as cm_init:
+            await initiate_direct_upi_payment(DirectUpiInitiateRequest(booking_id="BK_UPI"), current_user=alice)
+        self.assertEqual(cm_init.exception.status_code, 410)
 
-        # Direct UPI booking CANNOT be marked paid via /payments/verify
-        self._insert_persisted_order("order_upi_attack", "BK_UPI", "usr_alice", 5000)
-        sig = _sign_razorpay("order_upi_attack", "pay_upi_attack", settings.RAZORPAY_KEY_SECRET)
-        with self.assertRaises(HTTPException) as cm_upi:
+        with self.assertRaises(HTTPException) as cm_ver:
             await verify_payment(
-                VerifyPaymentRequest(booking_id="BK_UPI", razorpay_order_id="order_upi_attack", razorpay_payment_id="pay_upi_attack", razorpay_signature=sig),
+                VerifyPaymentRequest(booking_id="BK_UPI", razorpay_order_id="order_upi_attack", razorpay_payment_id="pay_upi_attack", razorpay_signature="sig"),
                 current_user=alice,
             )
-        self.assertEqual(cm_upi.exception.status_code, 403)
+        self.assertEqual(cm_ver.exception.status_code, 410)
 
-        # Legitimate Direct UPI UTR submit + Admin JWT approval still works seamlessly
-        await submit_direct_upi_utr(txn_id, DirectUpiUtrSubmitRequest(utr_number="UTR123456789012"), current_user=alice)
-        verified = await admin_verify_direct_upi_payment(
-            txn_id,
-            AdminDirectUpiVerifyRequest(action="APPROVE", utr_number="UTR123456789012", credited_amount_inr=5000),
-            authorization=f"Bearer {admin_jwt}",
-        )
-        self.assertEqual(verified["status"], "VERIFIED")
-        self.assertEqual(verified["booking_status"], "PAID")
+        with self.assertRaises(HTTPException) as cm_utr:
+            await submit_direct_upi_utr("txn_retired", DirectUpiUtrSubmitRequest(utr_number="UTR123456789012"), current_user=alice)
+        self.assertEqual(cm_utr.exception.status_code, 410)
+
+        with self.assertRaises(HTTPException) as cm_adm:
+            await admin_verify_direct_upi_payment(
+                "txn_retired",
+                AdminDirectUpiVerifyRequest(action="APPROVE", utr_number="UTR123456789012", credited_amount_inr=5000),
+                authorization=f"Bearer {admin_jwt}",
+            )
+        self.assertEqual(cm_adm.exception.status_code, 410)
+
+        # Booking remains untouched after retired endpoint attempts
+        with connect() as c:
+            self.assertEqual(c.execute("SELECT status FROM bookings WHERE id='BK_UPI'").fetchone()["status"], "PENDING_PAYMENT")
+
+        # Active PayPur admin reconciliation settles BK_UPI atomically
+        now = time.time()
+        with connect() as c:
+            c.execute(
+                """
+                INSERT INTO paypur_transactions (
+                    id, order_id, booking_id, user_id, amount_inr, currency,
+                    product_info, firstname, email, phone, pay_url, cancel_token,
+                    status, verification_status, created_at, updated_at
+                ) VALUES ('pp_tx_bk_upi', 'pp_ord_bk_upi', 'BK_UPI', 'usr_alice', 5000.0, 'INR',
+                          'Konkan Retreat', 'Alice', 'alice@roamingiq.test', '9999990001',
+                          'https://upi.paypur.in/pay', 'tok', 'INITIATED', 'PENDING_VERIFICATION', ?, ?)
+                """,
+                (now, now),
+            )
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_BK_UPI"}):
+            verified = await admin_reconcile_paypur_transaction(
+                "pp_ord_bk_upi",
+                authorization=f"Bearer {admin_jwt}",
+            )
+        self.assertEqual(verified["status"], "SUCCESS")
+        self.assertEqual(verified["booking_status"], "CONFIRMED")
 
     # =========================================================================
     # P0-2: SECURE AI CHAT ENDPOINT (POST /api/v1/chat)
@@ -805,7 +936,8 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(done_upi["confirmation_source"], "ADMIN_MANUAL_SETTLEMENT")
         self.assertEqual(done_upi["ledger_entry"]["transaction_type"], "DEBIT")
 
-        # B. Razorpay SUBMITTED_TO_GATEWAY finalized authoritatively by refund.processed webhook
+        # B. Retired Razorpay webhook returns HTTP 410 Gone without mutating refund/ledger;
+        # historical Razorpay refund is finalized cleanly via admin process_refund with gateway verification.
         rf_wh = await self._seed_paid_booking_and_refund("BK_RF_WH_FIN", "RAZORPAY", amount_inr=2500)
         await process_refund(
             rf_wh,
@@ -826,16 +958,33 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
             },
         }).encode("utf-8")
         wh_sig = hmac.new(settings.RAZORPAY_WEBHOOK_SECRET.encode(), wh_body, hashlib.sha256).hexdigest()
-        res1 = await razorpay_webhook(_DummyRequest(wh_body), x_razorpay_signature=wh_sig)
-        self.assertEqual(res1["status"], "processed")
-        res2 = await razorpay_webhook(_DummyRequest(wh_body), x_razorpay_signature=wh_sig)
-        self.assertEqual(res2["status"], "duplicate_skipped")
+        with self.assertRaises(HTTPException) as cm_wh_410:
+            await razorpay_webhook(_DummyRequest(wh_body), x_razorpay_signature=wh_sig)
+        self.assertEqual(cm_wh_410.exception.status_code, 410)
+
+        with connect() as c:
+            rf_before = c.execute("SELECT status FROM refunds WHERE id=?", (rf_wh,)).fetchone()
+            debit_before = c.execute("SELECT COUNT(*) FROM financial_ledger WHERE booking_id='BK_RF_WH_FIN' AND transaction_type='DEBIT'").fetchone()[0]
+        self.assertEqual(rf_before["status"], "SUBMITTED_TO_GATEWAY")
+        self.assertEqual(debit_before, 0)
+
+        with patch(
+            "backend.app.api.endpoints.payments._fetch_razorpay_refund_details",
+            return_value={"id": "rfnd_wh_9900", "status": "processed", "amount": 250000},
+        ):
+            done_rf = await process_refund(
+                rf_wh,
+                RefundProcessPayload(decision="COMPLETE", gateway_refund_id="rfnd_wh_9900"),
+                authorization=auth_hdr,
+            )
+        self.assertEqual(done_rf["status"], "REFUNDED")
+        self.assertEqual(done_rf["confirmation_source"], "RAZORPAY_API_VERIFIED")
 
         with connect() as c:
             rf_row = c.execute("SELECT status, confirmation_source FROM refunds WHERE id=?", (rf_wh,)).fetchone()
             debit_cnt = c.execute("SELECT COUNT(*) FROM financial_ledger WHERE booking_id='BK_RF_WH_FIN' AND transaction_type='DEBIT'").fetchone()[0]
         self.assertEqual(rf_row["status"], "REFUNDED")
-        self.assertEqual(rf_row["confirmation_source"], "RAZORPAY_WEBHOOK")
+        self.assertEqual(rf_row["confirmation_source"], "RAZORPAY_API_VERIFIED")
         self.assertEqual(debit_cnt, 1)
 
     # =========================================================================
@@ -855,14 +1004,14 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
             # 1. Explicit migrations 001..006 apply cleanly and idempotently
             self.assertEqual(migration_runner.run_migration(validate_only=True), 0)
             discovered = [v for v, _ in migration_runner.discover_migration_files()]
-            self.assertEqual(discovered, ["001", "002", "003", "004", "005", "006", "007", "008", "009"])
+            self.assertEqual(discovered, ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011"])
             self.assertEqual(migration_runner.run_migration(apply=True), 0)
 
             # Verify Migration 005 objects & PK registry
             self.assertEqual(_TABLE_PRIMARY_KEYS.get("payment_orders"), ["order_id"])
             with connect() as c:
                 applied = migration_runner.get_applied_migrations(c)
-                self.assertEqual(list(applied.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009"])
+                self.assertEqual(list(applied.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011"])
 
             # Clear SQL log BEFORE running request paths
             sql_log.clear()

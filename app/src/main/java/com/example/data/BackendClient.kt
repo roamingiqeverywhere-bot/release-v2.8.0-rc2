@@ -333,6 +333,80 @@ data class BackendFinancialLedgerEntryDto(
     val created_at: Double = 0.0
 )
 
+// PayPur Primary Payment Gateway DTOs
+data class BackendPayPurInitiateRequest(
+    val booking_id: String,
+    val amount_inr: Double? = null,
+    val item_title: String? = null,
+    val category: String? = null,
+    val plan_id: String? = null,
+    val firstname: String? = null,
+    val email: String? = null,
+    val phone: String? = null
+)
+
+data class BackendPayPurInitiateResponse(
+    val status: String = "",
+    val order_id: String = "",
+    val booking_id: String = "",
+    val pay_url: String = "",
+    val amount: String = "",
+    val amount_inr: Int = 0,
+    val gateway: String = "PAYPUR",
+    val detail: String? = null
+)
+
+data class BackendPayPurStatusResponse(
+    val status: String = "",
+    val verification_status: String = "",
+    val order_id: String = "",
+    val txn_id: String? = null,
+    val booking_id: String = "",
+    val amount_inr: Double = 0.0
+)
+
+data class BackendPayPurAdminConfigResponse(
+    val primary_gateway: String = "PAYPUR",
+    val paypur_enabled: Boolean = false,
+    val payu_enabled: Boolean = false,
+    val api_key_configured: Boolean = false,
+    val signing_secret_configured: Boolean = false,
+    val masked_api_key: String = "",
+    val base_url: String = "",
+    val fallback_direct_upi_enabled: Boolean = false,
+    val legacy_razorpay_read_only: Boolean = true
+)
+
+data class BackendPayPurTransactionDto(
+    val id: String = "",
+    val order_id: String = "",
+    val txn_id: String? = null,
+    val booking_id: String = "",
+    val user_id: String = "",
+    val amount_inr: Double = 0.0,
+    val currency: String = "INR",
+    val product_info: String = "",
+    val status: String = "",
+    val verification_status: String = "",
+    val created_at: Double = 0.0,
+    val updated_at: Double = 0.0
+)
+
+data class BackendPayPurAdminTransactionsResponse(
+    val transactions: List<BackendPayPurTransactionDto> = emptyList(),
+    val count: Int = 0
+)
+
+data class BackendPayPurAdminReconcileResponse(
+    val status: String = "",
+    val order_id: String = "",
+    val txn_id: String? = null,
+    val booking_id: String? = null,
+    val booking_status: String? = null,
+    val duplicate_prevented: Boolean = false,
+    val reason: String? = null
+)
+
 data class BackendMembershipEntitlementDto(
     val id: String = "",
     val user_id: String = "",
@@ -341,6 +415,114 @@ data class BackendMembershipEntitlementDto(
     val status: String = "ACTIVE",
     val granted_by: String = "",
     val granted_at: Double = 0.0
+)
+
+// ==========================================
+// PAYU HOSTED CHECKOUT & GATEWAY GOVERNANCE DTOs
+// ==========================================
+
+data class BackendPayUCreateOrderRequest(
+    val booking_id: String,
+    val amount_inr: Int? = null,
+    val item_title: String? = null,
+    val category: String? = null,
+    val plan_id: String? = null,
+    val firstname: String = "",
+    val email: String = "",
+    val phone: String = ""
+)
+
+data class BackendPayUCreateOrderResponse(
+    val status: String = "",
+    val txnid: String = "",
+    val booking_id: String = "",
+    val amount_inr: Int = 0,
+    val original_amount_inr: Int = 0,
+    val discount_amount_inr: Int = 0,
+    val action_url: String = "",
+    val key: String = "",
+    val productinfo: String = "",
+    val firstname: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val surl: String = "",
+    val furl: String = "",
+    val hash: String = "",
+    val udf1: String = "",
+    val udf2: String = "",
+    val udf3: String = "",
+    val udf4: String = "",
+    val udf5: String = "",
+    val message: String = ""
+)
+
+data class BackendPayUVerifyRequest(
+    val txnid: String
+)
+
+data class BackendPayUVerifyResponse(
+    val status: String = "",
+    val txnid: String = "",
+    val booking_id: String = "",
+    val booking_status: String = "",
+    val amount_inr: Int = 0,
+    val bank_ref_num: String = "",
+    val payment_mode: String = "",
+    val message: String = ""
+)
+
+data class BackendGatewayConfigResponse(
+    val primary_gateway: String = "PAYU",
+    val payu_enabled: Boolean = true,
+    val payu_env: String = "test",
+    val direct_upi_fallback_enabled: Boolean = true,
+    val merchant_key_configured: Boolean = false,
+    val merchant_salt_configured: Boolean = false,
+    val active_receiving_upi: String = "roamingiq@dbs",
+    val updated_at: Double = 0.0
+)
+
+data class BackendGatewayConfigUpdateRequest(
+    val primary_gateway: String,
+    val payu_enabled: Boolean,
+    val payu_env: String,
+    val direct_upi_fallback_enabled: Boolean
+)
+
+data class BackendPayUTransactionDto(
+    val id: String = "",
+    val txnid: String = "",
+    val booking_id: String = "",
+    val user_id: String = "",
+    val amount_inr: Double = 0.0,
+    val original_amount_inr: Double = 0.0,
+    val discount_amount_inr: Double = 0.0,
+    val currency: String = "INR",
+    val product_info: String = "",
+    val firstname: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val gateway_reference_id: String? = "",
+    val bank_ref_num: String? = "",
+    val payment_mode: String? = "",
+    val status: String = "INITIATED",
+    val verification_status: String = "PENDING_VERIFICATION",
+    val environment: String = "TEST",
+    val created_at: Double = 0.0,
+    val verified_at: Double? = null
+)
+
+data class BackendPayUTransactionsListResponse(
+    val count: Int = 0,
+    val transactions: List<BackendPayUTransactionDto> = emptyList()
+)
+
+data class BackendPayUReconcileResponse(
+    val status: String = "",
+    val txnid: String = "",
+    val booking_status: String = "",
+    val ledger_credited: Boolean = false,
+    val message: String = ""
 )
 
 data class BackendDirectUpiReconcileResponse(
@@ -2076,6 +2258,16 @@ data class BackendAdminStatusUpdateRequest(
     val reason: String? = ""
 )
 
+data class BackendAdminAllotCoinsRequest(
+    val coins_delta: Int,
+    val reason: String = "Admin allotment"
+)
+
+data class BackendAdminAllotWalletRequest(
+    val amount_inr: Double,
+    val reason: String = "Admin promotional credit"
+)
+
 // ==========================================
 // RETROFIT API INTERFACE
 // ==========================================
@@ -2211,7 +2403,38 @@ interface RoamingAuthoritativeApi {
         @Path("booking_id") bookingId: String
     ): BackendInvoiceResponse
 
-    // Direct UPI Payments, Memberships & Reconciliation
+    // PayPur Primary Payment Gateway
+    @POST("api/v1/payments/paypur/initiate")
+    suspend fun initiatePayPurPayment(
+        @Header("Authorization") token: String,
+        @Body request: BackendPayPurInitiateRequest
+    ): BackendPayPurInitiateResponse
+
+    @GET("api/v1/payments/paypur/status/{txn_id}")
+    suspend fun getPayPurPaymentStatus(
+        @Header("Authorization") token: String,
+        @Path("txn_id") txnIdOrOrderId: String
+    ): BackendPayPurStatusResponse
+
+    @GET("api/v1/admin/payments/paypur/config")
+    suspend fun adminGetPayPurConfig(
+        @Header("Authorization") token: String
+    ): BackendPayPurAdminConfigResponse
+
+    @GET("api/v1/admin/payments/paypur/transactions")
+    suspend fun adminListPayPurTransactions(
+        @Header("Authorization") token: String,
+        @Query("status") status: String? = null,
+        @Query("limit") limit: Int = 50
+    ): BackendPayPurAdminTransactionsResponse
+
+    @POST("api/v1/admin/payments/paypur/{txn_id}/reconcile")
+    suspend fun adminReconcilePayPurTransaction(
+        @Header("Authorization") token: String,
+        @Path("txn_id") orderId: String
+    ): BackendPayPurAdminReconcileResponse
+
+    // Memberships & Historical Payment Lookup (Read-Only)
     @GET("api/v1/payments/memberships/plans")
     suspend fun listMembershipPlans(): BackendMembershipPlansResponse
 
@@ -2278,77 +2501,6 @@ interface RoamingAuthoritativeApi {
         @Header("Authorization") token: String,
         @Body request: BackendRazorpayVerifyRequest
     ): BackendRazorpayVerifyResponse
-
-    // Google Pay–Only Direct UPI Endpoints (/api/payments/upi/* & /api/admin/payments/*)
-    @POST("api/payments/upi/initiate")
-    suspend fun initiateGooglePayUpi(
-        @Header("Authorization") token: String,
-        @Body request: BackendGooglePayUpiInitiateRequest
-    ): BackendGooglePayUpiInitiateResponse
-
-    @POST("api/payments/upi/response")
-    suspend fun submitGooglePayUpiResponse(
-        @Header("Authorization") token: String,
-        @Body request: BackendGooglePayUpiResponseRequest
-    ): BackendGooglePayPaymentDto
-
-    @GET("api/payments/{payment_id}/status")
-    suspend fun getGooglePayPaymentStatus(
-        @Header("Authorization") token: String,
-        @Path("payment_id") paymentId: String
-    ): BackendGooglePayPaymentDto
-
-    @GET("api/bookings/{booking_id}/payment-status")
-    suspend fun getBookingPaymentStatus(
-        @Header("Authorization") token: String,
-        @Path("booking_id") bookingId: String
-    ): BackendBookingPaymentStatusResponse
-
-    @GET("api/admin/payments/upi")
-    suspend fun adminListGooglePayUpiPayments(
-        @Header("Authorization") token: String,
-        @Query("verification_status") verificationStatus: String? = null,
-        @Query("include_legacy") includeLegacy: Boolean = true
-    ): BackendAdminGooglePayListResponse
-
-    @GET("api/admin/payments/{payment_id}/audit-history")
-    suspend fun adminGetPaymentAuditHistory(
-        @Header("Authorization") token: String,
-        @Path("payment_id") paymentId: String
-    ): BackendAdminPaymentAuditHistoryResponse
-
-    @POST("api/admin/payments/{payment_id}/reconcile")
-    suspend fun adminReconcileGooglePayPayment(
-        @Header("Authorization") token: String,
-        @Path("payment_id") paymentId: String,
-        @Body request: BackendAdminGooglePayReconcileRequest
-    ): BackendAdminGooglePayReconcileResponse
-
-    @GET("api/payments/upi/config")
-    suspend fun getActiveUpiConfig(): BackendActiveUpiConfigResponse
-
-    @POST("api/admin/payments/upi/config")
-    suspend fun adminUpdateUpiConfig(
-        @Header("Authorization") token: String,
-        @Body request: BackendAdminUpiConfigUpdateRequest
-    ): BackendActiveUpiConfigResponse
-
-    @POST("api/payments/observer/register-device")
-    suspend fun registerObserverDevice(
-        @Header("Authorization") token: String,
-        @Body request: BackendObserverDeviceRegisterRequest
-    ): BackendObserverDeviceRegisterResponse
-
-    @POST("api/payments/observer/ingest")
-    suspend fun ingestObserverCreditNotification(
-        @Header("Authorization") token: String,
-        @Body request: BackendObserverCreditIngestRequest
-    ): BackendObserverCreditIngestResponse
-
-    @GET("api/admin/payments/observer/observations")
-    suspend fun adminListObserverObservations(
-        @Header("Authorization") token: String
-    ): BackendAdminObserverObservationsResponse
 
     // Trips, AI Planner & Saved Itineraries
     @POST("api/v1/trips/requests")
@@ -2718,6 +2870,20 @@ interface RoamingAuthoritativeApi {
         @Header("Authorization") token: String,
         @Path("user_id") userId: String,
         @Body request: BackendAdminStatusUpdateRequest
+    ): BackendGenericStatusResponse
+
+    @POST("api/v1/admin/users/{user_id}/allot-coins")
+    suspend fun adminAllotCoins(
+        @Header("Authorization") token: String,
+        @Path("user_id") userId: String,
+        @Body request: BackendAdminAllotCoinsRequest
+    ): BackendGenericStatusResponse
+
+    @POST("api/v1/admin/users/{user_id}/allot-wallet")
+    suspend fun adminAllotWallet(
+        @Header("Authorization") token: String,
+        @Path("user_id") userId: String,
+        @Body request: BackendAdminAllotWalletRequest
     ): BackendGenericStatusResponse
 
     @GET("api/v1/admin/operators")

@@ -292,25 +292,74 @@ class TestFreshStartBlueprintBackend(unittest.TestCase):
                 (now,),
             )
 
-        # Approve txn 1 using Admin Bearer JWT (no BANK_RECONCILIATION_SECRET required on mobile UI)
-        approved = asyncio.run(admin_verify_direct_upi_payment(
-            "upi_txn_1",
-            AdminDirectUpiVerifyRequest(action="APPROVE", utr_number="UTR429001122334", credited_amount_inr=7500, notes="Bank credit confirmed"),
-            authorization=f"Bearer {self.admin_token}",
-        ))
-        self.assertEqual(approved["status"], "VERIFIED")
-        self.assertEqual(approved["booking_status"], "PAID")
-        self.assertIsNotNone(approved["invoice"])
-        self.assertIsNotNone(approved["ledger_entry"])
+        # Retired Direct UPI admin verification endpoints must return HTTP 410 Gone
+        # without mutating historical bookings or financial ledger records.
+        with self.assertRaises(HTTPException) as cm_app:
+            asyncio.run(admin_verify_direct_upi_payment(
+                "upi_txn_1",
+                AdminDirectUpiVerifyRequest(action="APPROVE", utr_number="UTR429001122334", credited_amount_inr=7500, notes="Bank credit confirmed"),
+                authorization=f"Bearer {self.admin_token}",
+            ))
+        self.assertEqual(cm_app.exception.status_code, 410)
 
-        # Reject txn 2
-        rejected = asyncio.run(admin_verify_direct_upi_payment(
-            "upi_txn_2",
-            AdminDirectUpiVerifyRequest(action="REJECT", notes="UTR not credited in HDFC statement"),
-            authorization=f"Bearer {self.admin_token}",
-        ))
-        self.assertEqual(rejected["status"], "REJECTED")
-        self.assertEqual(rejected["booking_status"], "PAYMENT_REJECTED")
+        with self.assertRaises(HTTPException) as cm_rej:
+            asyncio.run(admin_verify_direct_upi_payment(
+                "upi_txn_2",
+                AdminDirectUpiVerifyRequest(action="REJECT", notes="UTR not credited in HDFC statement"),
+                authorization=f"Bearer {self.admin_token}",
+            ))
+        self.assertEqual(cm_rej.exception.status_code, 410)
+
+        # Verify historical records remain untouched and readable in read-only mode
+        from backend.app.api.endpoints.payments import get_direct_upi_transaction_status, list_direct_upi_transactions
+        hist_list = asyncio.run(list_direct_upi_transactions(current_user=self.admin))
+        self.assertGreaterEqual(len(hist_list["transactions"]), 2)
+        hist_tx1 = asyncio.run(get_direct_upi_transaction_status("upi_txn_1", current_user=self.admin))
+        self.assertEqual(hist_tx1["transaction_id"], "upi_txn_1")
+        self.assertEqual(hist_tx1["booking_status"], "AWAITING_UPI_VERIFICATION")
+
+        with connect() as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM financial_ledger WHERE booking_id IN ('bk_upi_1','bk_upi_2')").fetchone()[0], 0)
+
+        # Active PayPur admin reconciliation settles atomically with invoice & ledger entry
+        from unittest.mock import patch
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import admin_reconcile_paypur_transaction
+
+        orig_key = settings.PAYPUR_API_KEY
+        settings.PAYPUR_API_KEY = "test_paypur_key_fresh"
+        try:
+            with connect() as c:
+                c.execute(
+                    """
+                    INSERT INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, created_at)
+                    VALUES ('bk_pp_1', 'usr_cust', 'usr_op_a', 'pkg_goa', 'Goa Escape PayPur', 'PACKAGE', 7500, 'PAYMENT_PENDING', '2026-12-10', 'REF_PP1', 'Real Traveller', ?)
+                    """,
+                    (now,),
+                )
+                c.execute(
+                    """
+                    INSERT INTO paypur_transactions (
+                        id, order_id, booking_id, user_id, amount_inr, currency,
+                        product_info, firstname, email, phone, pay_url, cancel_token,
+                        status, verification_status, created_at, updated_at
+                    ) VALUES ('pp_tx_1', 'pp_ord_fresh_1', 'bk_pp_1', 'usr_cust', 7500.0, 'INR',
+                              'Goa Escape PayPur', 'Real', 'cust@roamingiq.test', '9999999999',
+                              'https://upi.paypur.in/pay/1', 'tok_1', 'INITIATED', 'PENDING_VERIFICATION', ?, ?)
+                    """,
+                    (now, now),
+                )
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_FRESH_1"}):
+                settled = asyncio.run(admin_reconcile_paypur_transaction(
+                    "pp_ord_fresh_1",
+                    authorization=f"Bearer {self.admin_token}",
+                ))
+            self.assertEqual(settled["status"], "SUCCESS")
+            self.assertEqual(settled["booking_status"], "CONFIRMED")
+            self.assertIsNotNone(settled["invoice"])
+            self.assertIsNotNone(settled["ledger_entry"])
+        finally:
+            settings.PAYPUR_API_KEY = orig_key
 
     # 4. PHASE 4 — F3 Moderation Action Normalization & F6 Credit Wallet Ledger
     def test_04_moderation_normalization_and_credit_wallet_ledger(self):

@@ -142,10 +142,10 @@ fun LazyListScope.adminDashboardSection(
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(StatusGreen))
-            Text("Direct UPI (HDFC Bank)", fontSize = 12.sp, color = TextPrimary)
+            Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(PrimaryTeal))
+            Text("PayPur Payment Gateway", fontSize = 12.sp, color = TextPrimary)
           }
-          Text("Admin Reconciliation Active", fontSize = 11.5.sp, color = StatusGreen, fontWeight = FontWeight.Bold)
+          Text("Primary Gateway (Legacy 410)", fontSize = 11.5.sp, color = PrimaryTeal, fontWeight = FontWeight.Bold)
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

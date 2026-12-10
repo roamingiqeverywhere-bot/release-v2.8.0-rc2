@@ -199,10 +199,10 @@ class TestApiStartupAndRoutes(unittest.IsolatedAsyncioTestCase):
 
             # Verify CORS middleware and all 26 routers were wired (25 on /api/v1 + google_pay_upi on /api)
             if shims:
-                self.assertEqual(len(main_mod.app.included_routers), 26)
+                self.assertEqual(len(main_mod.app.included_routers), 27)
                 v1_routers = [r for r, prefix in main_mod.app.included_routers if prefix == "/api/v1"]
                 api_routers = [r for r, prefix in main_mod.app.included_routers if prefix == "/api"]
-                self.assertEqual(len(v1_routers), 25)
+                self.assertEqual(len(v1_routers), 26)
                 self.assertEqual(len(api_routers), 1)
                 self.assertTrue(any(cls.__name__ == "ShimCORSMiddleware" for cls, _ in main_mod.app.middleware_calls))
                 self.assertIn(("GET", "/health"), main_mod.app.routes)
@@ -237,14 +237,14 @@ class TestApiStartupAndRoutes(unittest.IsolatedAsyncioTestCase):
                     ),
                     current_user=test_caller,
                 )
-            self.assertEqual(ctx1.exception.status_code, 400)
+            self.assertEqual(ctx1.exception.status_code, 410)
 
             # Webhook missing signature must be rejected in production
             with self.assertRaises(CoreHTTPException) as ctx2:
                 await razorpay_webhook(DummyWebhookRequest(b"{}"), x_razorpay_signature=None)
-            self.assertEqual(ctx2.exception.status_code, 400)
+            self.assertEqual(ctx2.exception.status_code, 410)
 
-            # Missing secret in production fails closed (503)
+            # Missing secret in production fails closed (410 for retired endpoint)
             settings.RAZORPAY_KEY_SECRET = ""
             with self.assertRaises(CoreHTTPException) as ctx3:
                 await verify_payment(
@@ -256,7 +256,7 @@ class TestApiStartupAndRoutes(unittest.IsolatedAsyncioTestCase):
                     ),
                     current_user=test_caller,
                 )
-            self.assertEqual(ctx3.exception.status_code, 503)
+            self.assertEqual(ctx3.exception.status_code, 410)
         finally:
             settings.ENVIRONMENT = orig_env
             settings.RAZORPAY_KEY_SECRET = orig_secret

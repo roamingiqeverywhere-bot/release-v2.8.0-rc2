@@ -1703,6 +1703,15 @@ async def get_active_upi_configuration():
     }
 
 
+@router.get("/admin/payments/upi/config")
+async def admin_get_upi_configuration(
+    authorization: Optional[str] = Header(default=None),
+):
+    """Admin endpoint to retrieve the active receiving UPI configuration."""
+    await _require_verified_admin_jwt(authorization, require_db_user=True)
+    return await get_active_upi_configuration()
+
+
 @router.post("/admin/payments/upi/config")
 async def admin_update_upi_configuration(
     req: AdminUpiConfigUpdateRequest,

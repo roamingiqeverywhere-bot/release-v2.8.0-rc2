@@ -101,6 +101,34 @@ class Settings:
         self.RAZORPAY_WEBHOOK_SECRET: str = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
         self.razorpay_webhook_secret: str = self.RAZORPAY_WEBHOOK_SECRET
 
+        # PayU Primary Gateway Configuration
+        self.PAYU_ENV: str = os.getenv("PAYU_ENV", "test").strip().lower()
+        self.payu_env: str = self.PAYU_ENV
+        self.PAYU_MERCHANT_KEY: str = os.getenv("PAYU_MERCHANT_KEY", "").strip()
+        self.payu_merchant_key: str = self.PAYU_MERCHANT_KEY
+        self.PAYU_MERCHANT_SALT: str = os.getenv("PAYU_MERCHANT_SALT", "").strip()
+        self.payu_merchant_salt: str = self.PAYU_MERCHANT_SALT
+        self.PAYU_SUCCESS_URL: str = os.getenv("PAYU_SUCCESS_URL", "").strip()
+        self.payu_success_url: str = self.PAYU_SUCCESS_URL
+        self.PAYU_FAILURE_URL: str = os.getenv("PAYU_FAILURE_URL", "").strip()
+        self.payu_failure_url: str = self.PAYU_FAILURE_URL
+        self.PAYU_WEBHOOK_SECRET: str = os.getenv("PAYU_WEBHOOK_SECRET", "").strip()
+        self.payu_webhook_secret: str = self.PAYU_WEBHOOK_SECRET
+
+        # PayPur UPI Gateway Configuration
+        self.PAYPUR_ENABLED: bool = os.getenv("PAYPUR_ENABLED", "false").strip().lower() in ("1", "true", "yes")
+        self.paypur_enabled: bool = self.PAYPUR_ENABLED
+        self.PAYPUR_BASE_URL: str = os.getenv("PAYPUR_BASE_URL", "https://upi.paypur.in").strip().rstrip("/")
+        self.paypur_base_url: str = self.PAYPUR_BASE_URL
+        self.PAYPUR_API_KEY: str = os.getenv("PAYPUR_API_KEY", "").strip()
+        self.paypur_api_key: str = self.PAYPUR_API_KEY
+        self.PAYPUR_SIGNING_SECRET: str = os.getenv("PAYPUR_SIGNING_SECRET", "").strip()
+        self.paypur_signing_secret: str = self.PAYPUR_SIGNING_SECRET
+        self.PAYPUR_SUCCESS_URL: str = os.getenv("PAYPUR_SUCCESS_URL", "").strip()
+        self.paypur_success_url: str = self.PAYPUR_SUCCESS_URL
+        self.PAYPUR_FAILURE_URL: str = os.getenv("PAYPUR_FAILURE_URL", "").strip()
+        self.paypur_failure_url: str = self.PAYPUR_FAILURE_URL
+
         # Direct UPI Bank Reconciliation Secret (Authoritative webhook verification)
         self.BANK_RECONCILIATION_SECRET: str = os.getenv("BANK_RECONCILIATION_SECRET", "").strip()
         self.DIRECT_UPI_VPA: str = os.getenv("DIRECT_UPI_VPA", "roamingiq@ptyes").strip()

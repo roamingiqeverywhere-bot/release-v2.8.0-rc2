@@ -77,8 +77,8 @@ fun PlannedItineraryScreen(
   var adultsCount by remember { mutableIntStateOf(2) }
   var childrenCount by remember { mutableIntStateOf(0) }
   var isProcessingPayment by remember { mutableStateOf(false) }
-  var pendingDirectUpiBooking by remember { mutableStateOf<BookingRecord?>(null) }
-  var pendingDirectUpiCategory by remember { mutableStateOf("") }
+  var pendingPayPurBooking by remember { mutableStateOf<BookingRecord?>(null) }
+  var pendingPayPurCategory by remember { mutableStateOf("") }
 
   val dayPlans = remember(destination) { destination.dayItinerary }
 
@@ -288,7 +288,7 @@ fun PlannedItineraryScreen(
                   }
                   Text("Curated Itinerary Locked", style = MaterialTheme.typography.titleMedium, color = TextLight)
                   Text(
-                    text = "Unlock ${destination.name}'s complete day-wise route permanently via Direct UPI or subscribe to a RoamingIQ Membership.",
+                    text = "Unlock ${destination.name}'s complete day-wise route permanently via PayPur or subscribe to a RoamingIQ Membership.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextMuted,
                     textAlign = TextAlign.Center
@@ -613,7 +613,7 @@ fun PlannedItineraryScreen(
           }
           Surface(shape = RoundedCornerShape(10.dp), color = RoamingCardSurface) {
             Text(
-              "Direct UPI payment will be created on the RoamingIQ server and remain awaiting bank verification until reconciled.",
+              "PayPur checkout will be created on the RoamingIQ server and booking confirms after authoritative server verification.",
               style = MaterialTheme.typography.bodySmall,
               color = TextMuted,
               modifier = Modifier.padding(10.dp)
@@ -638,7 +638,7 @@ fun PlannedItineraryScreen(
                 quantity = (adultsCount + childrenCount).coerceAtLeast(1),
                 guestName = travelerName,
                 amountInr = totalAmount,
-                paymentMode = "GOOGLE_PAY_DIRECT_UPI",
+                paymentMode = "PAYPUR",
                 datesSubtitleOverride = "$selectedTravelDate • ${adultsCount + childrenCount} Guest(s)"
               )
               isProcessingPayment = false
@@ -648,8 +648,8 @@ fun PlannedItineraryScreen(
                   Toast.makeText(context, "Demo booking simulated (${backendBooking.bookingId}).", Toast.LENGTH_LONG).show()
                   onNavigateToBookings()
                 } else {
-                  pendingDirectUpiCategory = "PACKAGE"
-                  pendingDirectUpiBooking = backendBooking
+                  pendingPayPurCategory = "PACKAGE"
+                  pendingPayPurBooking = backendBooking
                 }
               }.onFailure { err ->
                 Toast.makeText(context, err.message ?: "Unable to create package booking.", Toast.LENGTH_LONG).show()
@@ -663,7 +663,7 @@ fun PlannedItineraryScreen(
           if (isProcessingPayment) {
             CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
           } else {
-            Text("Pay via UPI / QR (₹$totalAmount)", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Pay ₹$totalAmount with PayPur", color = Color.White, fontWeight = FontWeight.Bold)
           }
         }
       },
@@ -685,7 +685,7 @@ fun PlannedItineraryScreen(
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
           Text("One-Time Purchase: ₹${accessCheck.priceInr}", style = MaterialTheme.typography.titleSmall, color = RoamingOrange, fontWeight = FontWeight.Bold)
           Text(
-            "Receive permanent lifetime access to this complete itinerary guide, day-by-day plans, maps and attractions once your Direct UPI transfer is reconciled.",
+            "Receive permanent lifetime access to this complete itinerary guide, day-by-day plans, maps and attractions once your PayPur payment is verified on the server.",
             style = MaterialTheme.typography.bodySmall,
             color = TextSecondaryLight
           )
@@ -706,7 +706,7 @@ fun PlannedItineraryScreen(
                 quantity = 1,
                 guestName = travelerName,
                 amountInr = accessCheck.priceInr,
-                paymentMode = "GOOGLE_PAY_DIRECT_UPI",
+                paymentMode = "PAYPUR",
                 datesSubtitleOverride = "Lifetime Single Destination Access"
               )
               isUnlocking = false
@@ -715,8 +715,8 @@ fun PlannedItineraryScreen(
                 if (backendBooking.status == "SIMULATED") {
                   Toast.makeText(context, "Demo Mode: Real ₹${accessCheck.priceInr} unlock requires Preview or Production account.", Toast.LENGTH_LONG).show()
                 } else {
-                  pendingDirectUpiCategory = "ITINERARY"
-                  pendingDirectUpiBooking = backendBooking
+                  pendingPayPurCategory = "ITINERARY"
+                  pendingPayPurBooking = backendBooking
                 }
               }.onFailure { err ->
                 Toast.makeText(context, err.message ?: "Unable to initiate itinerary unlock.", Toast.LENGTH_LONG).show()
@@ -730,7 +730,7 @@ fun PlannedItineraryScreen(
           if (isUnlocking) {
             CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
           } else {
-            Text("Pay via UPI / QR (₹${accessCheck.priceInr})", color = Color.White, fontWeight = FontWeight.Bold)
+            Text("Pay ₹${accessCheck.priceInr} with PayPur", color = Color.White, fontWeight = FontWeight.Bold)
           }
         }
       },
@@ -742,25 +742,18 @@ fun PlannedItineraryScreen(
     )
   }
 
-  pendingDirectUpiBooking?.let { pendingBooking ->
-    DirectUpiPaymentDialog(
-      booking = pendingBooking,
-      onPaymentSubmitted = { txn ->
-        pendingDirectUpiBooking = null
-        accessCheck = RoamingRepository.checkItineraryAccess(destination.id, currentUserId)
-        Toast.makeText(
-          context,
-          "UPI payment submitted (${txn.transactionId}). Status: ${txn.verificationStatus}",
-          Toast.LENGTH_LONG
-        ).show()
-        if (pendingDirectUpiCategory == "PACKAGE") {
+  pendingPayPurBooking?.let { bk ->
+    PayPurPaymentDialog(
+      booking = bk,
+      onPaymentStatusUpdated = {
+        pendingPayPurBooking = null
+        if (pendingPayPurCategory == "PACKAGE") {
           onNavigateToBookings()
         }
       },
-      onDismiss = {
-        pendingDirectUpiBooking = null
-        accessCheck = RoamingRepository.checkItineraryAccess(destination.id, currentUserId)
-      }
+      onDismiss = { pendingPayPurBooking = null },
+      itemTitleOverride = bk.itemTitle,
+      categoryOverride = pendingPayPurCategory.ifBlank { bk.category }
     )
   }
 }

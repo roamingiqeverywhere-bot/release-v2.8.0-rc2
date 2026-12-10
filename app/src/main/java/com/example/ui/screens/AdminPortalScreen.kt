@@ -72,6 +72,7 @@ fun AdminPortalScreen(
   var auditDialogPaymentId by remember { mutableStateOf<String?>(null) }
   var isLoadingAuditHistory by remember { mutableStateOf(false) }
   var updatingOperatorId by remember { mutableStateOf<String?>(null) }
+  var isRefreshingOperators by remember { mutableStateOf(false) }
   var mutatingPackageId by remember { mutableStateOf<String?>(null) }
   var platformCommission by remember { mutableIntStateOf(RoamingRepository.platformSettings.defaultCommissionRate) }
   var isSavingAdminSettings by remember { mutableStateOf(false) }
@@ -987,14 +988,84 @@ fun AdminPortalScreen(
         4 -> { // 5. OPERATORS & COMPLIANCE
           item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-              Text("Operator Onboarding & Verification", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
-              OutlinedButton(
-                onClick = { CsvExportHelper.exportOperatorsCsv(context, adminOperators) },
-                border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal)
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Operator Onboarding & Verification", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                Text("${adminOperators.size} operator profiles tracked", fontSize = 11.sp, color = TextSecondary)
+              }
+              Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                  onClick = {
+                    isRefreshingOperators = true
+                    adminScope.launch {
+                      RoamingRepository.fetchAdminOperatorsFromBackend()
+                      isRefreshingOperators = false
+                    }
+                  },
+                  border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                  modifier = Modifier.heightIn(min = 36.dp).testTag("refresh_operators_btn")
+                ) {
+                  if (isRefreshingOperators) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), color = PrimaryTeal, strokeWidth = 2.dp)
+                  } else {
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh Operators", tint = PrimaryTeal, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Refresh", fontSize = 11.sp, color = PrimaryTeal)
+                  }
+                }
+                OutlinedButton(
+                  onClick = { CsvExportHelper.exportOperatorsCsv(context, adminOperators) },
+                  border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal),
+                  contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                  modifier = Modifier.heightIn(min = 36.dp).testTag("export_operators_csv_btn")
+                ) {
+                  Icon(Icons.Default.Download, contentDescription = "Export Operators CSV", tint = PrimaryTeal, modifier = Modifier.size(14.dp))
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text("Export", fontSize = 11.sp, color = PrimaryTeal)
+                }
+              }
+            }
+          }
+
+          if (adminOperators.isEmpty()) {
+            item {
+              Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = DarkNavyCard),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
+                modifier = Modifier.fillMaxWidth().testTag("operators_empty_state_card")
               ) {
-                Icon(Icons.Default.Download, contentDescription = null, tint = PrimaryTeal, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Export Operators CSV", fontSize = 11.sp, color = PrimaryTeal)
+                Column(
+                  modifier = Modifier.padding(24.dp).fillMaxWidth(),
+                  horizontalAlignment = Alignment.CenterHorizontally,
+                  verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                  Icon(Icons.Default.Engineering, contentDescription = null, tint = PrimaryTeal, modifier = Modifier.size(40.dp))
+                  Text("No Operator Applications in Queue", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                  Text(
+                    "All tour and transport operator applications have been reviewed. When new vendors apply through the Operator Portal, their business licenses, bank accounts, and compliance documents will appear here for verification.",
+                    fontSize = 12.sp,
+                    color = TextSecondary,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    lineHeight = 17.sp
+                  )
+                  Button(
+                    onClick = {
+                      isRefreshingOperators = true
+                      adminScope.launch {
+                        RoamingRepository.fetchAdminOperatorsFromBackend()
+                        isRefreshingOperators = false
+                      }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.padding(top = 4.dp)
+                  ) {
+                    Icon(Icons.Default.Refresh, contentDescription = null, tint = DarkNavyBg, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Check for New Applications", color = DarkNavyBg, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                  }
+                }
               }
             }
           }
@@ -1790,350 +1861,172 @@ fun AdminPortalScreen(
           }
         }
 
-        108 -> { // PAYMENT MANAGEMENT & UPI SETTINGS
+        108 -> { // PAYMENT MANAGEMENT: PAYPUR GATEWAY GOVERNANCE & HISTORICAL ARCHIVE
           item {
-            val activeUpiCfg by RoamingRepository.activeUpiConfigFlow.collectAsState()
-            val observerData by RoamingRepository.adminObserverObservationsFlow.collectAsState()
-            var adminUpiIdInput by remember(activeUpiCfg.upi_id) { mutableStateOf(activeUpiCfg.upi_id.ifBlank { GooglePayDirectUpiManager.MERCHANT_VPA }) }
-            var adminPayeeInput by remember(activeUpiCfg.payee_name) { mutableStateOf(activeUpiCfg.payee_name.ifBlank { GooglePayDirectUpiManager.MERCHANT_PAYEE_NAME }) }
-            var adminBankInput by remember(activeUpiCfg.bank_name) { mutableStateOf(activeUpiCfg.bank_name.ifBlank { "DBS Bank" }) }
-            var adminAccountMode by remember(activeUpiCfg.account_mode) { mutableStateOf(activeUpiCfg.account_mode.ifBlank { "MERCHANT" }) }
-            var livePaymentsToggle by remember(activeUpiCfg.live_payments_enabled) { mutableStateOf(activeUpiCfg.live_payments_enabled) }
-            var observerToggle by remember(activeUpiCfg.observer_enabled) { mutableStateOf(activeUpiCfg.observer_enabled) }
-            var isSavingUpi by remember { mutableStateOf(false) }
-            var upiSaveMsg by remember { mutableStateOf<String?>(null) }
-            var upiSaveErr by remember { mutableStateOf<String?>(null) }
+            val payPurCfg by RoamingRepository.payPurAdminConfigFlow.collectAsState()
+            val payPurTxns by RoamingRepository.payPurAdminTransactionsFlow.collectAsState()
+            var isRefreshingPayPur by remember { mutableStateOf(false) }
+            var reconcilingOrderId by remember { mutableStateOf<String?>(null) }
+            var payPurStatusMessage by remember { mutableStateOf<String?>(null) }
+            var payPurErrorMessage by remember { mutableStateOf<String?>(null) }
 
             LaunchedEffect(Unit) {
-              RoamingRepository.fetchActiveUpiConfigWithBackend()
-              RoamingRepository.fetchAdminObserverObservationsWithBackend()
+              RoamingRepository.fetchAdminPayPurConfigWithBackend()
+              RoamingRepository.fetchAdminPayPurTransactionsWithBackend()
             }
 
             Card(
               shape = RoundedCornerShape(14.dp),
               colors = CardDefaults.cardColors(containerColor = DarkNavyCard),
               border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
-              modifier = Modifier.fillMaxWidth().testTag("admin_upi_settings_card")
+              modifier = Modifier.fillMaxWidth().testTag("admin_paypur_settings_card")
             ) {
               Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text("Payment Management → UPI Settings", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
-                    Text("Configure active receiving UPI ID, Payee Name, Bank & Safety Controls", fontSize = 11.sp, color = TextSecondary)
-                  }
-                  Surface(color = StatusGreen.copy(alpha = 0.15f), shape = RoundedCornerShape(6.dp)) {
-                    Text("Active / Verified", color = StatusGreen, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                  }
-                }
-                HorizontalDivider(color = CardBorder)
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text("Bank Name", fontSize = 11.sp, color = TextSecondary)
-                    Text(adminBankInput.ifBlank { "DBS Bank" }, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-                  }
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text("Account Mode", fontSize = 11.sp, color = TextSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                      listOf("MERCHANT", "PERSONAL").forEach { mode ->
-                        FilterChip(
-                          selected = adminAccountMode.equals(mode, ignoreCase = true),
-                          onClick = { adminAccountMode = mode },
-                          label = { Text(mode, fontSize = 10.sp) }
-                        )
-                      }
-                    }
-                  }
-                }
-
-                OutlinedTextField(
-                  value = adminUpiIdInput,
-                  onValueChange = { adminUpiIdInput = it },
-                  label = { Text("Receiving UPI ID (VPA)") },
-                  singleLine = true,
-                  colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = PrimaryTeal,
-                    unfocusedBorderColor = CardBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                  ),
-                  modifier = Modifier.fillMaxWidth().testTag("admin_upi_id_input")
-                )
-
-                OutlinedTextField(
-                  value = adminPayeeInput,
-                  onValueChange = { adminPayeeInput = it },
-                  label = { Text("Payee Display Name") },
-                  singleLine = true,
-                  colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = PrimaryTeal,
-                    unfocusedBorderColor = CardBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                  ),
-                  modifier = Modifier.fillMaxWidth().testTag("admin_payee_name_input")
-                )
-
-                OutlinedTextField(
-                  value = adminBankInput,
-                  onValueChange = { adminBankInput = it },
-                  label = { Text("Bank Name") },
-                  singleLine = true,
-                  colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = PrimaryTeal,
-                    unfocusedBorderColor = CardBorder,
-                    focusedTextColor = TextPrimary,
-                    unfocusedTextColor = TextPrimary
-                  ),
-                  modifier = Modifier.fillMaxWidth().testTag("admin_bank_name_input")
-                )
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text("Live Payments Enabled", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                    Text("Default OFF for safety until super-admin enables live production settlement", fontSize = 10.sp, color = TextMuted)
-                  }
-                  Switch(checked = livePaymentsToggle, onCheckedChange = { livePaymentsToggle = it })
-                }
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text("Merchant Bank Notification Observer", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                    Text("Ingest whitelisted bank credit notifications for candidate matching (auto-approval always OFF)", fontSize = 10.sp, color = TextMuted)
-                  }
-                  Switch(checked = observerToggle, onCheckedChange = { observerToggle = it })
-                }
-
-                Button(
-                  onClick = {
-                    isSavingUpi = true
-                    upiSaveMsg = null
-                    upiSaveErr = null
-                    adminScope.launch {
-                      val res = RoamingRepository.updateAdminUpiConfigWithBackend(
-                        upiId = adminUpiIdInput,
-                        payeeName = adminPayeeInput,
-                        bankName = adminBankInput,
-                        accountMode = adminAccountMode,
-                        livePaymentsEnabled = livePaymentsToggle,
-                        observerEnabled = observerToggle
-                      )
-                      isSavingUpi = false
-                      res.onSuccess { saved ->
-                        upiSaveMsg = saved.message ?: "UPI Settings saved to Backend & Firestore! Active VPA: ${saved.upi_id} (${saved.payee_name})"
-                      }.onFailure { err ->
-                        upiSaveErr = err.message ?: "Failed to update UPI configuration."
-                      }
-                    }
-                  },
-                  enabled = !isSavingUpi && adminUpiIdInput.isNotBlank() && adminPayeeInput.isNotBlank(),
-                  colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
-                  shape = RoundedCornerShape(10.dp),
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_upi_settings_btn")
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
                 ) {
-                  if (isSavingUpi) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = DarkNavyBg, strokeWidth = 2.dp)
-                  } else {
-                    Icon(Icons.Default.Save, contentDescription = null, tint = DarkNavyBg, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Save & Update Receiving UPI Details", color = DarkNavyBg, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                  }
-                }
-
-                upiSaveMsg?.let { msg ->
-                  Surface(
-                    color = StatusGreen.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusGreen)
-                  ) {
-                    Text(msg, fontSize = 11.sp, color = StatusGreen, modifier = Modifier.padding(8.dp))
-                  }
-                }
-                upiSaveErr?.let { err ->
-                  Surface(
-                    color = StatusRed.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusRed)
-                  ) {
-                    Text(err, fontSize = 11.sp, color = StatusRed, modifier = Modifier.padding(8.dp))
-                  }
-                }
-              }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            Card(
-              shape = RoundedCornerShape(14.dp),
-              colors = CardDefaults.cardColors(containerColor = DarkNavyCard),
-              border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
-              modifier = Modifier.fillMaxWidth().testTag("admin_observer_status_card")
-            ) {
-              val listenerGranted = remember { MerchantUpiObserverService.isNotificationAccessGranted(context) }
-              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                   Column(modifier = Modifier.weight(1f)) {
-                    Text("Merchant Bank Credit Observer & Candidate Matching", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
-                    Text("Monitors whitelisted bank apps only • Ignores OTPs/PINs/Chats • Mandatory Admin Approval", fontSize = 11.sp, color = TextSecondary)
+                    Text("Payment Management → PayPur Gateway", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                    Text("PayPur is the sole active checkout gateway. Direct UPI, PayU, and Razorpay are retired (HTTP 410).", fontSize = 11.sp, color = TextSecondary)
                   }
                   Surface(
-                    color = if (listenerGranted) StatusGreen.copy(alpha = 0.15f) else AccentOrange.copy(alpha = 0.15f),
+                    color = if (payPurCfg.paypur_enabled) StatusGreen.copy(alpha = 0.15f) else AccentOrange.copy(alpha = 0.15f),
                     shape = RoundedCornerShape(6.dp)
                   ) {
                     Text(
-                      if (listenerGranted) "LISTENER READY" else "PERMISSION NEEDED",
-                      color = if (listenerGranted) StatusGreen else AccentOrange,
-                      fontSize = 10.sp,
+                      if (payPurCfg.paypur_enabled) "PAYPUR LIVE" else "PAYPUR STANDBY",
+                      color = if (payPurCfg.paypur_enabled) StatusGreen else AccentOrange,
+                      fontSize = 11.sp,
                       fontWeight = FontWeight.Bold,
                       modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                   }
                 }
                 HorizontalDivider(color = CardBorder)
-                Text(
-                  "Active VPA: ${GooglePayDirectUpiManager.MERCHANT_VPA} (${GooglePayDirectUpiManager.MERCHANT_PAYEE_NAME} • ${GooglePayDirectUpiManager.MERCHANT_BANK_NAME})",
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.SemiBold,
-                  color = PrimaryTeal
-                )
-                Text(
-                  "Observations: ${observerData.observations.size} • Unmatched Credits: ${observerData.unmatched_credits.size} • Duplicate Alerts: ${observerData.duplicate_alerts.size}",
-                  fontSize = 11.sp,
-                  color = TextSecondary
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  OutlinedButton(
-                    onClick = {
-                      try {
-                        context.startActivity(android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                      } catch (_: Exception) {
-                        Toast.makeText(context, "Open Android Settings -> Notification Access to enable RoamingIQ Observer.", Toast.LENGTH_LONG).show()
-                      }
-                    },
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal),
-                    modifier = Modifier.weight(1f)
-                  ) {
-                    Text("Notification Access", fontSize = 11.sp, color = PrimaryTeal)
-                  }
-                  OutlinedButton(
-                    onClick = {
-                      adminScope.launch {
-                        RoamingRepository.registerObserverDeviceWithBackend(
-                          deviceId = "OBS-ADMIN-ANDROID",
-                          deviceName = android.os.Build.MODEL ?: "Merchant Android",
-                          permissionGranted = MerchantUpiObserverService.isNotificationAccessGranted(context)
-                        )
-                        RoamingRepository.fetchAdminObserverObservationsWithBackend()
-                      }
-                    },
-                    border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal),
-                    modifier = Modifier.weight(1f)
-                  ) {
-                    Text("Sync Observer Feed", fontSize = 11.sp, color = PrimaryTeal)
-                  }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                  Text("Primary Gateway", fontSize = 12.sp, color = TextSecondary)
+                  Text(payPurCfg.primary_gateway.ifBlank { "PAYPUR" }, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PrimaryTeal)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                  Text("PAYPUR_ENABLED", fontSize = 12.sp, color = TextSecondary)
+                  Text(
+                    if (payPurCfg.paypur_enabled) "true" else "false",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (payPurCfg.paypur_enabled) StatusGreen else AccentOrange
+                  )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                  Text("API Key / Signing Secret", fontSize = 12.sp, color = TextSecondary)
+                  Text(
+                    "${if (payPurCfg.api_key_configured) "Key OK (${payPurCfg.masked_api_key})" else "Key Missing"} • ${if (payPurCfg.signing_secret_configured) "Secret OK" else "Secret Missing"}",
+                    fontSize = 11.sp,
+                    color = TextPrimary
+                  )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                  Text("Legacy Gateways (Razorpay / PayU / Direct UPI)", fontSize = 12.sp, color = TextSecondary)
+                  Text("Read-Only Archive (410)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextMuted)
                 }
 
-                observerData.observations.take(5).forEach { obs ->
-                  Surface(
-                    color = DarkNavyBg,
-                    shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(
-                      1.dp,
-                      if (obs.duplicate_alert) StatusRed.copy(alpha = 0.6f) else PrimaryTeal.copy(alpha = 0.35f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                  ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("₹${obs.amount_inr} • UTR: ${obs.utr_number.ifBlank { "N/A" }}", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TextPrimary)
-                        Text(obs.match_type, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (obs.duplicate_alert) StatusRed else PrimaryTeal)
-                      }
-                      Text("Confidence: ${obs.confidence} • Matched Order: ${obs.matched_booking_id ?: "Unmatched"}", fontSize = 11.sp, color = TextSecondary)
-                      Text("Source: ${obs.bank_package}", fontSize = 10.sp, color = TextMuted)
+                OutlinedButton(
+                  onClick = {
+                    isRefreshingPayPur = true
+                    payPurErrorMessage = null
+                    adminScope.launch {
+                      RoamingRepository.fetchAdminPayPurConfigWithBackend()
+                        .onFailure { payPurErrorMessage = it.message }
+                      RoamingRepository.fetchAdminPayPurTransactionsWithBackend()
+                        .onFailure { payPurErrorMessage = it.message }
+                      isRefreshingPayPur = false
                     }
-                  }
+                  },
+                  enabled = !isRefreshingPayPur,
+                  border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal),
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_paypur_refresh_btn")
+                ) {
+                  Text(
+                    if (isRefreshingPayPur) "Refreshing PayPur Status..." else "Refresh PayPur Config & Transactions",
+                    color = PrimaryTeal,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                  )
                 }
-              }
-            }
-          }
 
-          item {
-            Spacer(modifier = Modifier.height(12.dp))
-            val paymentConfig by RoamingRepository.paymentProviderConfigFlow.collectAsState()
-            val activeUpiCfg by RoamingRepository.activeUpiConfigFlow.collectAsState()
-            var isSavingProviders by remember { mutableStateOf(false) }
-
-            fun persistProviderConfig(next: PaymentProviderConfig) {
-              RoamingRepository.updatePaymentProviderConfig(next)
-              isSavingProviders = true
-              val supportedApps = listOf(
-                BackendSupportedUpiAppDto("GPAY", "Google Pay", "com.google.android.apps.nbu.paisa.user", next.googlePayEnabled),
-                BackendSupportedUpiAppDto("PHONEPE", "PhonePe", "com.phonepe.app", next.phonePeEnabled),
-                BackendSupportedUpiAppDto("PAYTM", "Paytm", "net.one97.paytm", next.paytmEnabled),
-                BackendSupportedUpiAppDto("BHIM", "BHIM / Any UPI App", "in.org.npci.upiapp", next.bhimEnabled),
-                BackendSupportedUpiAppDto("QR_UPI", "Dynamic UPI QR & Copy VPA", "", next.qrUpiEnabled)
-              )
-              adminScope.launch {
-                RoamingRepository.updateAdminUpiConfigWithBackend(
-                  upiId = activeUpiCfg.upi_id.ifBlank { GooglePayDirectUpiManager.MERCHANT_VPA },
-                  payeeName = activeUpiCfg.payee_name.ifBlank { GooglePayDirectUpiManager.MERCHANT_PAYEE_NAME },
-                  bankName = activeUpiCfg.bank_name.ifBlank { "DBS Bank" },
-                  accountMode = activeUpiCfg.account_mode.ifBlank { "MERCHANT" },
-                  livePaymentsEnabled = activeUpiCfg.live_payments_enabled,
-                  observerEnabled = activeUpiCfg.observer_enabled,
-                  supportedApps = supportedApps
-                ).onFailure { err ->
-                  Toast.makeText(context, err.message ?: "Unable to save payment provider settings.", Toast.LENGTH_LONG).show()
-                  RoamingRepository.fetchActiveUpiConfigWithBackend()
-                }
-                isSavingProviders = false
-              }
-            }
-
-            Card(
-              shape = RoundedCornerShape(14.dp),
-              colors = CardDefaults.cardColors(containerColor = DarkNavyCard),
-              border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
-              modifier = Modifier.fillMaxWidth().testTag("admin_payment_providers_config_card")
-            ) {
-              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Payment Provider Enable/Disable Toggles", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
-                Text("Toggle which payment methods are available to customers at checkout across the app.", fontSize = 11.sp, color = TextSecondary)
-                HorizontalDivider(color = CardBorder)
-
-                val toggles = listOf(
-                  Triple("Google Pay (Direct UPI)", paymentConfig.googlePayEnabled) { v: Boolean ->
-                    persistProviderConfig(paymentConfig.copy(googlePayEnabled = v))
-                  },
-                  Triple("PhonePe UPI", paymentConfig.phonePeEnabled) { v: Boolean ->
-                    persistProviderConfig(paymentConfig.copy(phonePeEnabled = v))
-                  },
-                  Triple("Paytm Business / UPI", paymentConfig.paytmEnabled) { v: Boolean ->
-                    persistProviderConfig(paymentConfig.copy(paytmEnabled = v))
-                  },
-                  Triple("BHIM / Universal UPI Chooser", paymentConfig.bhimEnabled) { v: Boolean ->
-                    persistProviderConfig(paymentConfig.copy(bhimEnabled = v))
-                  },
-                  Triple("Scan QR & UPI ID Transfer", paymentConfig.qrUpiEnabled) { v: Boolean ->
-                    persistProviderConfig(paymentConfig.copy(qrUpiEnabled = v))
-                  },
-                  Triple("Razorpay Payment Gateway", paymentConfig.razorpayEnabled) { v: Boolean ->
-                    Toast.makeText(context, "Razorpay is not configured for production checkout.", Toast.LENGTH_LONG).show()
-                  }
-                )
-
-                toggles.forEach { (label, isEnabled, onToggle) ->
-                  Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                payPurStatusMessage?.let { msg ->
+                  Surface(
+                    color = StatusGreen.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusGreen)
                   ) {
-                    Text(label, fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.Medium)
-                    Switch(
-                      checked = isEnabled,
-                      onCheckedChange = { onToggle(it) },
-                      enabled = !isSavingProviders,
-                      colors = SwitchDefaults.colors(checkedThumbColor = DarkNavyBg, checkedTrackColor = PrimaryTeal)
-                    )
+                    Text(msg, fontSize = 11.sp, color = StatusGreen, modifier = Modifier.padding(8.dp))
+                  }
+                }
+                payPurErrorMessage?.let { err ->
+                  Surface(
+                    color = StatusRed.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusRed)
+                  ) {
+                    Text(err, fontSize = 11.sp, color = StatusRed, modifier = Modifier.padding(8.dp))
+                  }
+                }
+
+                if (payPurTxns.isNotEmpty()) {
+                  HorizontalDivider(color = CardBorder)
+                  Text("Recent PayPur Transactions (${payPurTxns.size})", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
+                  payPurTxns.take(10).forEach { ppTx ->
+                    val ppUpper = ppTx.status.uppercase()
+                    val isPending = ppUpper in setOf("INITIATED", "PENDING")
+                    Surface(
+                      color = DarkNavyBg,
+                      shape = RoundedCornerShape(10.dp),
+                      border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (ppUpper == "SUCCESS" || ppUpper == "PAID") StatusGreen.copy(alpha = 0.45f) else AccentOrange.copy(alpha = 0.45f)
+                      ),
+                      modifier = Modifier.fillMaxWidth().testTag("admin_paypur_txn_${ppTx.order_id}")
+                    ) {
+                      Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                          Text(ppTx.order_id, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TextPrimary)
+                          Text("₹${ppTx.amount_inr.toInt()} • $ppUpper", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (ppUpper == "SUCCESS") StatusGreen else AccentOrange)
+                        }
+                        Text("Booking: ${ppTx.booking_id} • Verification: ${ppTx.verification_status}", fontSize = 11.sp, color = TextSecondary)
+                        if (isPending) {
+                          Button(
+                            onClick = {
+                              reconcilingOrderId = ppTx.order_id
+                              payPurStatusMessage = null
+                              payPurErrorMessage = null
+                              adminScope.launch {
+                                RoamingRepository.reconcileAdminPayPurWithBackend(ppTx.order_id)
+                                  .onSuccess { res ->
+                                    payPurStatusMessage = "PayPur ${ppTx.order_id}: ${res.status} (booking: ${res.booking_status ?: "unchanged"})"
+                                  }
+                                  .onFailure { err ->
+                                    payPurErrorMessage = err.message ?: "PayPur reconciliation failed."
+                                  }
+                                reconcilingOrderId = null
+                              }
+                            },
+                            enabled = reconcilingOrderId == null,
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                          ) {
+                            Text(
+                              if (reconcilingOrderId == ppTx.order_id) "Verifying with PayPur..." else "Reconcile via PayPur Merchant Status",
+                              color = DarkNavyBg,
+                              fontWeight = FontWeight.Bold,
+                              fontSize = 12.sp
+                            )
+                          }
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -2144,13 +2037,13 @@ fun AdminPortalScreen(
           item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Payment Verification Queue", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                Text("Historical Payment Archive (Read-Only)", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                   Surface(color = AccentOrange.copy(alpha = 0.2f), shape = RoundedCornerShape(6.dp)) {
                     val pendingCount = directUpiTxns.count {
                       it.verificationStatus.uppercase() in setOf("PENDING_VERIFICATION", "MANUAL_REVIEW") || it.status == "AWAITING_VERIFICATION"
                     }
-                    Text("$pendingCount Pending", color = AccentOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                    Text("$pendingCount Historical", color = AccentOrange, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                   }
                   OutlinedButton(
                     onClick = {
@@ -2195,25 +2088,15 @@ fun AdminPortalScreen(
                 }
               }
 
-              val webhookStatusColor = when (reconciliationConfigured) {
-                true -> StatusGreen
-                false -> AccentOrange
-                null -> AccentOrange
-              }
-              val webhookStatusText = when (reconciliationConfigured) {
-                true -> "Automated Bank Verification: CONFIGURED (HMAC-SHA256) — Admin manual reconciliation also requires evidence."
-                false -> "Automated Bank Verification: NOT CONFIGURED — Transactions stay PENDING_VERIFICATION until Admin reconciles with bank evidence."
-                null -> "Direct UPI payments remain pending until Admin verifies bank credit evidence or signed bank webhook settles."
-              }
               Surface(
-                color = webhookStatusColor.copy(alpha = 0.12f),
+                color = PrimaryTeal.copy(alpha = 0.12f),
                 shape = RoundedCornerShape(8.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, webhookStatusColor.copy(alpha = 0.4f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Text(
-                  webhookStatusText,
-                  color = webhookStatusColor,
+                  "Historical Direct UPI & Razorpay records are preserved read-only for financial audit. All new payments settle exclusively via PayPur.",
+                  color = PrimaryTeal,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.SemiBold,
                   modifier = Modifier.padding(10.dp)
@@ -2247,7 +2130,7 @@ fun AdminPortalScreen(
                   modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
                 ) {
                   Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text("No Google Pay Direct UPI transactions match filter '$selectedUpiFilter'.", color = TextSecondary, fontSize = 13.sp)
+                    Text("No historical payment records match filter '$selectedUpiFilter'.", color = TextSecondary, fontSize = 13.sp)
                   }
                 }
               }
@@ -3047,7 +2930,7 @@ fun AdminPortalScreen(
             val amt = adminWalletGrantAmountText.toDoubleOrNull() ?: 0.0
             if (amt > 0.0) {
               RoamingRepository.adminGrantWalletCredits(tr.userId, amt, adminWalletGrantReasonText)
-              Toast.makeText(context, "₹$amt granted to ${tr.name}!", Toast.LENGTH_SHORT).show()
+              Toast.makeText(context, "₹$amt granted to ${tr.name} and posted to ledger!", Toast.LENGTH_SHORT).show()
               adminSelectedTravelerForWallet = null
             }
           },
@@ -3096,7 +2979,7 @@ fun AdminPortalScreen(
             val coins = adminCoinsGrantAmountText.toIntOrNull() ?: 0
             if (coins > 0) {
               RoamingRepository.adminGrantRewardCoins(tr.userId, coins, adminCoinsGrantReasonText)
-              Toast.makeText(context, "$coins RoamingCoins awarded to ${tr.name}!", Toast.LENGTH_SHORT).show()
+              Toast.makeText(context, "$coins RoamingCoins awarded to ${tr.name} and synced!", Toast.LENGTH_SHORT).show()
               adminSelectedTravelerForCoins = null
             }
           },

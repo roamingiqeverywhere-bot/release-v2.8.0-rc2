@@ -91,6 +91,7 @@ fun SupportChatDialog(
   }
 
   val statusOptions = listOf("OPEN", "WAITING_FOR_CUSTOMER", "IN_PROGRESS", "RESOLVED", "CLOSED")
+  var pendingProposalUpiBooking by remember { mutableStateOf<BookingRecord?>(null) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -291,7 +292,6 @@ fun SupportChatDialog(
                     if (msg.proposalAttachment != null) {
                       val prop = msg.proposalAttachment
                       var isCreatingProposalBooking by remember { mutableStateOf(false) }
-                      var pendingProposalUpiBooking by remember { mutableStateOf<BookingRecord?>(null) }
 
                       Card(
                         shape = RoundedCornerShape(8.dp),
@@ -322,7 +322,7 @@ fun SupportChatDialog(
                                     quantity = prop.travellersCount.coerceAtLeast(1),
                                     guestName = guest,
                                     amountInr = prop.totalPriceInr,
-                                    paymentMode = "GOOGLE_PAY_DIRECT_UPI",
+                                    paymentMode = "PAYPUR",
                                     notes = "Accepted proposal ${prop.proposalId}",
                                     datesSubtitleOverride = "${prop.durationDays} Days • ${prop.travellersCount} Travelers"
                                   )
@@ -351,17 +351,7 @@ fun SupportChatDialog(
                         }
                       }
 
-                      pendingProposalUpiBooking?.let { upiBooking ->
-                        DirectUpiPaymentDialog(
-                          booking = upiBooking,
-                          onPaymentSubmitted = { txn ->
-                            prop.status = "ACCEPTED"
-                            pendingProposalUpiBooking = null
-                            Toast.makeText(context, "Google Pay payment ${txn.verificationStatus} (${txn.transactionId}).", Toast.LENGTH_LONG).show()
-                          },
-                          onDismiss = { pendingProposalUpiBooking = null }
-                        )
-                      }
+
                     }
                   }
                 }
@@ -471,4 +461,16 @@ fun SupportChatDialog(
       TextButton(onClick = onDismiss) { Text("Done", fontWeight = FontWeight.Bold) }
     }
   )
+
+  pendingProposalUpiBooking?.let { bk ->
+    PayPurPaymentDialog(
+      booking = bk,
+      onPaymentStatusUpdated = {
+        pendingProposalUpiBooking = null
+      },
+      onDismiss = { pendingProposalUpiBooking = null },
+      itemTitleOverride = bk.itemTitle,
+      categoryOverride = bk.category
+    )
+  }
 }

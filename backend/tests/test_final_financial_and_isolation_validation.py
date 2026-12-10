@@ -1,11 +1,15 @@
 import asyncio
 import concurrent.futures
+import os
+import sys
 import time
 import unittest
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 from backend.app.core.config import settings
 from backend.app.core.db import connect, connect_write_tx, init_db, set_postgres_connection_factory_for_testing
 from backend.app.api.endpoints.wallet import redeem_reward_coins, get_my_wallet, RedeemCoinsRequest
-from backend.app.api.endpoints.payments import initiate_direct_upi_payment, reconcile_direct_upi_payment, DirectUpiInitiateRequest, BankReconcileRequest
+from backend.app.api.endpoints.payments import DirectUpiInitiateRequest, BankReconcileRequest
 from backend.app.api.endpoints.google_pay_upi import _load_dynamic_upi_config_from_db
 from backend.app.core.auth import HTTPException, create_jwt_token
 

@@ -69,7 +69,7 @@ fun OnboardingScreen(
     ),
     OnboardingSlide(
       badge = "BOOK & SPLIT EXPENSES",
-      title = "Seamless Packages, Direct UPI & Live Expense Donut",
+      title = "Seamless Packages, PayPur Checkout & Live Expense Donut",
       description = "Manage confirmed vouchers, unlock curated guides, and split every group trip cost effortlessly in one place.",
       icon = Icons.Default.AccountBalanceWallet,
       accent = RoamingOrange,

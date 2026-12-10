@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import json
 import os
 import tempfile
 import time
@@ -245,100 +246,134 @@ class TestPhase15ProductionIntegration(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIn(cancel_cm.exception.status_code, (403, 404))
 
-        # Step 1: Customer A initiates Direct UPI payment -> status remains AWAITING_UPI_VERIFICATION
-        init_pay = await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(booking_id=booking_id, amount_inr=14500),
-            current_user=ctx_a,
-        )
-        self.assertEqual(init_pay["status"], "AWAITING_UPI_VERIFICATION")
-        txn_id = init_pay["transaction_id"]
-
-        # Step 2: Customer A cannot call admin reconciliation endpoint (403 Forbidden)
-        reconcile_req = BankReconcileRequest(
-            transaction_id=txn_id,
-            utr_number="632015987654",
-            credited_amount_inr=14500,
-            merchant_upi_id=settings.DIRECT_UPI_VPA,
-            event_id="evt_bank_p15_01",
-        )
-        with self.assertRaises(HTTPException) as cust_reconcile_cm:
-            await reconcile_direct_upi_payment(
-                reconcile_req,
-                x_bank_signature="any_sig",
-                authorization=f"Bearer {reg_a['token']}",
+        # Step 1: Retired Direct UPI endpoints return HTTP 410 Gone and do not mutate booking
+        with self.assertRaises(HTTPException) as ctx:
+            await initiate_direct_upi_payment(
+                DirectUpiInitiateRequest(booking_id=booking_id, amount_inr=14500),
+                current_user=ctx_a,
             )
-        self.assertEqual(cust_reconcile_cm.exception.status_code, 403)
+        self.assertEqual(ctx.exception.status_code, 410)
 
-        # Step 3: Admin token with forged HMAC signature MUST fail (401/403)
-        admin_tok = create_jwt_token(
-            {"sub": "usr_admin_p15", "email": "admin_p15@roamingiq.test", "role": "ADMIN"}
-        )
-        with self.assertRaises(HTTPException) as forged_cm:
-            await reconcile_direct_upi_payment(
-                reconcile_req,
-                x_bank_signature="invalid_forged_signature",
-                authorization=f"Bearer {admin_tok}",
-            )
-        self.assertIn(forged_cm.exception.status_code, (401, 403))
-
-        # Step 4: Authentic Admin JWT + HMAC-SHA256 bank reconciliation settles transaction
-        canonical_msg = (
-            f"{txn_id}|632015987654|14500|{settings.DIRECT_UPI_VPA.lower()}"
-        ).encode("utf-8")
-        valid_sig = hmac.new(
-            settings.BANK_RECONCILIATION_SECRET.encode("utf-8"),
-            canonical_msg,
-            hashlib.sha256,
-        ).hexdigest()
-
-        valid_reconcile = await reconcile_direct_upi_payment(
-            reconcile_req,
-            x_bank_signature=valid_sig,
-            authorization=f"Bearer {admin_tok}",
-        )
-        self.assertEqual(valid_reconcile["status"], "VERIFIED")
-        self.assertEqual(valid_reconcile["booking_status"], "PAID")
-
-        # Step 5: Replay attack with the same UTR on another transaction is rejected (409)
-        bk_res_2 = await create_booking(
-            CreateBookingRequest(
-                item_id="pkg_manali_p15",
-                item_title="Manali Himalayan Expedition",
-                category="PACKAGE",
-                amount_paid_inr=14500,
-                operator_id="op_himalaya",
-                date="2026-12-22",
-                guest_name="Traveler Alpha",
-            ),
-            current_user=ctx_a,
-        )
-        booking_id_2 = bk_res_2["booking_id"]
-        init_pay_2 = await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(booking_id=booking_id_2, amount_inr=14500),
-            current_user=ctx_a,
-        )
-        txn_id_2 = init_pay_2["transaction_id"]
-        replay_msg = (
-            f"{txn_id_2}|632015987654|14500|{settings.DIRECT_UPI_VPA.lower()}"
-        ).encode("utf-8")
-        replay_sig = hmac.new(
-            settings.BANK_RECONCILIATION_SECRET.encode("utf-8"),
-            replay_msg,
-            hashlib.sha256,
-        ).hexdigest()
-        with self.assertRaises(HTTPException) as replay_cm:
+        with self.assertRaises(HTTPException) as ctx_rec_410:
             await reconcile_direct_upi_payment(
                 BankReconcileRequest(
-                    transaction_id=txn_id_2,
+                    transaction_id="txn_retired_p15",
                     utr_number="632015987654",
                     credited_amount_inr=14500,
                     merchant_upi_id=settings.DIRECT_UPI_VPA,
-                    event_id="evt_bank_p15_02",
+                    event_id="evt_bank_p15_01",
                 ),
-                x_bank_signature=replay_sig,
-                authorization=f"Bearer {admin_tok}",
+                x_bank_signature="any_sig",
+                authorization=f"Bearer {reg_a['token']}",
             )
-        self.assertEqual(replay_cm.exception.status_code, 409)
+        self.assertEqual(ctx_rec_410.exception.status_code, 410)
+
+        # Step 2: Active PayPur payment lifecycle, admin RBAC, HMAC callback verification, and replay protection
+        from unittest.mock import patch
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            PayPurInitiateRequest,
+            _process_paypur_settlement,
+            admin_reconcile_paypur_transaction,
+            calculate_paypur_callback_signature,
+            initiate_paypur_payment,
+        )
+
+        class _DummyReq:
+            base_url = "https://api.roamingiq.in"
+
+        class _FakeInitResp:
+            def __init__(self, pay_url: str):
+                self._payload = json.dumps({"pay_url": pay_url, "token": "tok_p15"}).encode("utf-8")
+            def __enter__(self): return self
+            def __exit__(self, *a): pass
+            def read(self): return self._payload
+
+        orig_enabled = settings.PAYPUR_ENABLED
+        orig_key = settings.PAYPUR_API_KEY
+        orig_sec = settings.PAYPUR_SIGNING_SECRET
+        settings.PAYPUR_ENABLED = True
+        settings.PAYPUR_API_KEY = "test_p15_paypur_key"
+        settings.PAYPUR_SIGNING_SECRET = "test_p15_paypur_secret"
+        try:
+            with patch("urllib.request.urlopen", return_value=_FakeInitResp("https://upi.paypur.in/pay/p15_1")):
+                pp_init = await initiate_paypur_payment(
+                    _DummyReq(),
+                    PayPurInitiateRequest(booking_id=booking_id, amount_inr=14500, category="PACKAGE"),
+                    current_user=ctx_a,
+                )
+            order_id = pp_init["order_id"]
+
+            # Customer A cannot call admin reconciliation endpoint (403 Forbidden)
+            with self.assertRaises(HTTPException) as cust_reconcile_cm:
+                await admin_reconcile_paypur_transaction(
+                    order_id,
+                    authorization=f"Bearer {reg_a['token']}",
+                )
+            self.assertEqual(cust_reconcile_cm.exception.status_code, 403)
+
+            # Forged HMAC signature on PayPur callback MUST fail
+            forged_res = _process_paypur_settlement({
+                "order_id": order_id,
+                "txn_id": "PP_P15_TXN_001",
+                "status": "paid",
+                "amount": "14500.00",
+                "signature": "invalid_forged_signature",
+            })
+            self.assertEqual(forged_res["status"], "INVALID_SIGNATURE")
+
+            # Authentic HMAC + merchant-status verification settles transaction atomically
+            valid_sig = calculate_paypur_callback_signature(
+                "PP_P15_TXN_001", order_id, "paid", "14500.00", settings.PAYPUR_SIGNING_SECRET
+            )
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_P15_TXN_001"}):
+                valid_reconcile = _process_paypur_settlement({
+                    "order_id": order_id,
+                    "txn_id": "PP_P15_TXN_001",
+                    "status": "paid",
+                    "amount": "14500.00",
+                    "signature": valid_sig,
+                })
+            self.assertEqual(valid_reconcile["status"], "SUCCESS")
+            self.assertEqual(valid_reconcile["booking_status"], "CONFIRMED")
+
+            # Replay attack with the same PayPur txn_id on another booking is rejected
+            bk_res_2 = await create_booking(
+                CreateBookingRequest(
+                    item_id="pkg_manali_p15",
+                    item_title="Manali Himalayan Expedition",
+                    category="PACKAGE",
+                    amount_paid_inr=14500,
+                    operator_id="op_himalaya",
+                    date="2026-12-22",
+                    guest_name="Traveler Alpha",
+                ),
+                current_user=ctx_a,
+            )
+            booking_id_2 = bk_res_2["booking_id"]
+            with patch("urllib.request.urlopen", return_value=_FakeInitResp("https://upi.paypur.in/pay/p15_2")):
+                pp_init_2 = await initiate_paypur_payment(
+                    _DummyReq(),
+                    PayPurInitiateRequest(booking_id=booking_id_2, amount_inr=14500, category="PACKAGE"),
+                    current_user=ctx_a,
+                )
+            order_id_2 = pp_init_2["order_id"]
+            replay_sig = calculate_paypur_callback_signature(
+                "PP_P15_TXN_001", order_id_2, "paid", "14500.00", settings.PAYPUR_SIGNING_SECRET
+            )
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_P15_TXN_001"}):
+                replay_res = _process_paypur_settlement({
+                    "order_id": order_id_2,
+                    "txn_id": "PP_P15_TXN_001",
+                    "status": "paid",
+                    "amount": "14500.00",
+                    "signature": replay_sig,
+                })
+            self.assertEqual(replay_res["status"], "REPLAY_REJECTED")
+        finally:
+            settings.PAYPUR_ENABLED = orig_enabled
+            settings.PAYPUR_API_KEY = orig_key
+            settings.PAYPUR_SIGNING_SECRET = orig_sec
 
     async def test_06_rbac_blocks_unauthorized_admin_and_operator_access(self):
         cust_tok = create_jwt_token({"sub": "usr_cust_rbac", "role": "CUSTOMER"})

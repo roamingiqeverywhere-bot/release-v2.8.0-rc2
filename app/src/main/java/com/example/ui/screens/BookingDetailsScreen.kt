@@ -41,12 +41,13 @@ fun BookingDetailsScreen(
   var activeSupportConv by remember { mutableStateOf<SupportConversation?>(null) }
   var isCreatingSupport by remember { mutableStateOf(false) }
   var isCancelling by remember { mutableStateOf(false) }
+  var showPayPurDialog by remember { mutableStateOf(false) }
 
   LaunchedEffect(booking.bookingId) {
     RoamingRepository.fetchBookingDetailFromBackend(booking.bookingId)
       .onSuccess { fetched -> liveBooking = fetched }
     val statusNow = liveBooking.status.uppercase()
-    if (statusNow in setOf("CONFIRMED", "TICKET_ISSUED", "VOUCHER_ISSUED", "COMPLETED")) {
+    if (statusNow in setOf("PAID", "CONFIRMED", "TICKET_ISSUED", "VOUCHER_ISSUED", "COMPLETED")) {
       RoamingRepository.fetchBookingInvoiceFromBackend(booking.bookingId)
         .onSuccess { inv -> backendInvoice = inv }
     }
@@ -54,8 +55,8 @@ fun BookingDetailsScreen(
 
   val statusLabel = getDisplayStatusLabel(liveBooking.status)
   val statusColor = getDisplayStatusColor(liveBooking.status)
-  val isSettledStatus = liveBooking.status.uppercase() in setOf("CONFIRMED", "TICKET_ISSUED", "VOUCHER_ISSUED", "COMPLETED")
-  val isCancelledStatus = liveBooking.status.uppercase() in setOf("CANCELLED", "REJECTED", "REFUNDED")
+  val isSettledStatus = liveBooking.status.uppercase() in setOf("PAID", "CONFIRMED", "TICKET_ISSUED", "VOUCHER_ISSUED", "COMPLETED")
+  val isCancelledStatus = liveBooking.status.uppercase() in setOf("CANCELLED", "REJECTED", "REFUNDED", "REFUND_PENDING")
 
   Scaffold(
     topBar = {
@@ -133,6 +134,11 @@ fun BookingDetailsScreen(
               fontSize = 13.sp,
               color = TextSecondary
             )
+            Text(
+              "Payment Method: ${liveBooking.paymentMode.ifBlank { "PAYPUR" }}",
+              fontSize = 12.sp,
+              color = TextSecondary
+            )
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.SpaceBetween,
@@ -183,7 +189,7 @@ fun BookingDetailsScreen(
             TimelineStep(
               stepNumber = 2,
               title = if (isSettledStatus) "Payment & Confirmation Verified" else "Awaiting Payment Verification",
-              subtitle = if (isSettledStatus) "Confirmed & voucher unlocked" else "Pay via Google Pay and await server verification",
+              subtitle = if (isSettledStatus) "Confirmed & voucher unlocked" else "Pay via PayPur and await server verification",
               isDone = isSettledStatus,
               isCurrent = !isSettledStatus && !isCancelledStatus
             )
@@ -260,6 +266,22 @@ fun BookingDetailsScreen(
       // Action Buttons
       item {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          if (!isSettledStatus && !isCancelledStatus) {
+            Button(
+              onClick = { showPayPurDialog = true },
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("booking_details_pay_paypur_button"),
+              colors = ButtonDefaults.buttonColors(containerColor = ElectricOrange),
+              shape = RoundedCornerShape(12.dp)
+            ) {
+              Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = Color.White)
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Pay with PayPur (${liveBooking.amount})", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+          }
+
           OutlinedButton(
             onClick = {
               coroutineScope.launch {
@@ -370,6 +392,21 @@ fun BookingDetailsScreen(
       conversation = conv,
       actorRole = "CUSTOMER",
       onDismiss = { activeSupportConv = null }
+    )
+  }
+
+  if (showPayPurDialog) {
+    PayPurPaymentDialog(
+      booking = liveBooking,
+      onPaymentStatusUpdated = {
+        coroutineScope.launch {
+          RoamingRepository.fetchBookingDetailFromBackend(liveBooking.bookingId)
+            .onSuccess { fetched -> liveBooking = fetched }
+          RoamingRepository.fetchBookingInvoiceFromBackend(liveBooking.bookingId)
+            .onSuccess { inv -> backendInvoice = inv }
+        }
+      },
+      onDismiss = { showPayPurDialog = false }
     )
   }
 }

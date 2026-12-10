@@ -118,6 +118,9 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         self.orig_rzp_id = settings.RAZORPAY_KEY_ID
         self.orig_rzp_secret = settings.RAZORPAY_KEY_SECRET
         self.orig_rzp_wh_secret = settings.RAZORPAY_WEBHOOK_SECRET
+        self.orig_paypur_enabled = settings.PAYPUR_ENABLED
+        self.orig_paypur_key = settings.PAYPUR_API_KEY
+        self.orig_paypur_secret = settings.PAYPUR_SIGNING_SECRET
         self.orig_bank_secret = settings.BANK_RECONCILIATION_SECRET
         self.orig_wh_timeout = settings.WEBHOOK_PROCESSING_TIMEOUT_SECONDS
         self.orig_gemini_key = settings.GEMINI_API_KEY
@@ -130,6 +133,9 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         settings.RAZORPAY_KEY_ID = "rzp_live_testkey_p1"
         settings.RAZORPAY_KEY_SECRET = "rzp_live_secret_strong_p1_987654"
         settings.RAZORPAY_WEBHOOK_SECRET = "rzp_wh_secret_strong_p1_987654"
+        settings.PAYPUR_ENABLED = True
+        settings.PAYPUR_API_KEY = "pp_test_key_p1_fin"
+        settings.PAYPUR_SIGNING_SECRET = "pp_test_secret_p1_fin"
         settings.BANK_RECONCILIATION_SECRET = "bank_recon_secret_strong_p1_987654"
         settings.WEBHOOK_PROCESSING_TIMEOUT_SECONDS = 120
         settings.GEMINI_API_KEY = "fake-key-for-mocked-tests-only"
@@ -150,6 +156,9 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         settings.RAZORPAY_KEY_ID = self.orig_rzp_id
         settings.RAZORPAY_KEY_SECRET = self.orig_rzp_secret
         settings.RAZORPAY_WEBHOOK_SECRET = self.orig_rzp_wh_secret
+        settings.PAYPUR_ENABLED = self.orig_paypur_enabled
+        settings.PAYPUR_API_KEY = self.orig_paypur_key
+        settings.PAYPUR_SIGNING_SECRET = self.orig_paypur_secret
         settings.BANK_RECONCILIATION_SECRET = self.orig_bank_secret
         settings.WEBHOOK_PROCESSING_TIMEOUT_SECONDS = self.orig_wh_timeout
         settings.GEMINI_API_KEY = self.orig_gemini_key
@@ -227,25 +236,67 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         sig = _sign_razorpay_webhook(raw, settings.RAZORPAY_WEBHOOK_SECRET)
         return _DummyRequest(raw), sig
 
+    def _insert_paypur_tx(self, order_id: str, booking_id: str, amount_inr: int, user_id: str = "usr_alice"):
+        now = time.time()
+        with connect() as c:
+            c.execute(
+                """
+                INSERT INTO paypur_transactions (
+                    id, order_id, booking_id, user_id, amount_inr, currency,
+                    product_info, firstname, email, phone, pay_url, cancel_token,
+                    status, verification_status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'INR', 'Trip', 'Alice', 'alice@roamingiq.test', '9999990001',
+                          'https://upi.paypur.in/pay', 'tok', 'INITIATED', 'PENDING_VERIFICATION', ?, ?)
+                """,
+                (f"tx_{order_id}", order_id, booking_id, user_id, float(amount_inr), now, now),
+            )
+            c.execute(
+                """
+                INSERT OR REPLACE INTO payment_orders (
+                    order_id, booking_id, user_id, gateway, amount_inr, amount_paise,
+                    currency, status, payment_id, mode, created_at, verified_at, paypur_order_id
+                ) VALUES (?, ?, ?, 'PAYPUR', ?, ?, 'INR', 'CREATED', '', 'PROD', ?, NULL, ?)
+                """,
+                (f"ord_{order_id}", booking_id, user_id, amount_inr, amount_inr * 100, now, order_id),
+            )
+
+    def _build_paypur_callback(self, event_id: str, order_id: str, txn_id: str, amount_inr: int) -> dict:
+        from backend.app.api.endpoints.paypur import calculate_paypur_callback_signature
+        amt_str = f"{float(amount_inr):.2f}"
+        sig = calculate_paypur_callback_signature(txn_id, order_id, "paid", amt_str, settings.PAYPUR_SIGNING_SECRET)
+        return {
+            "event_id": event_id,
+            "order_id": order_id,
+            "txn_id": txn_id,
+            "status": "paid",
+            "amount": amt_str,
+            "signature": sig,
+        }
+
     # =========================================================================
-    # P1-1: RAZORPAY WEBHOOK IDEMPOTENCY, FAILURE RETRYABILITY & CRASH RECOVERY
+    # P1-1: PAYPUR CALLBACK IDEMPOTENCY, FAILURE RETRYABILITY & CRASH RECOVERY
     # =========================================================================
 
     async def test_p1_1_01_webhook_settlement_failure_marks_failed_and_succeeds_on_retry(self):
-        self._insert_order("order_wh_retry_1", "BK_WH_1", 7500)
-        req1, sig1 = self._build_webhook_request(
-            "evt_retry_001", "BK_WH_1", "order_wh_retry_1", "pay_wh_retry_001", 750000
-        )
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import _process_paypur_settlement
 
-        # Simulate a transient DB/runtime failure midway through settlement
-        with patch.object(
-            payments_mod,
-            "_settle_webhook_payment_in_tx",
-            side_effect=RuntimeError("Simulated transient DB timeout"),
-        ):
-            with self.assertRaises(HTTPException) as ctx:
-                await razorpay_webhook(request=req1, x_razorpay_signature=sig1)
-            self.assertEqual(ctx.exception.status_code, 500)
+        # Retired Razorpay webhook strictly returns 410 Gone without mutating DB
+        req_rzp, sig_rzp = self._build_webhook_request(
+            "evt_rzp_retired_001", "BK_WH_1", "order_wh_retry_1", "pay_wh_retry_001", 750000
+        )
+        with self.assertRaises(HTTPException) as ctx:
+            await razorpay_webhook(request=req_rzp, x_razorpay_signature=sig_rzp)
+        self.assertEqual(ctx.exception.status_code, 410)
+
+        # PayPur callback: simulate transient DB/runtime failure midway through settlement
+        self._insert_paypur_tx("pp_ord_retry_1", "BK_WH_1", 7500)
+        cb_data = self._build_paypur_callback("evt_retry_001", "pp_ord_retry_1", "pp_txn_retry_001", 7500)
+
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_retry_001"}), \
+             patch.object(paypur_mod, "_settle_paypur_transaction_atomically", side_effect=RuntimeError("Simulated transient DB timeout")):
+            with self.assertRaises(RuntimeError):
+                _process_paypur_settlement(cb_data)
 
         # Verify event is marked FAILED (NOT PROCESSED), booking still PENDING_PAYMENT, 0 credits
         with connect() as c:
@@ -263,11 +314,9 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledger_cnt, 0)
 
         # Now retry the EXACT SAME event_id -> must transition FAILED -> PROCESSING -> PROCESSED
-        req2, sig2 = self._build_webhook_request(
-            "evt_retry_001", "BK_WH_1", "order_wh_retry_1", "pay_wh_retry_001", 750000
-        )
-        res = await razorpay_webhook(request=req2, x_razorpay_signature=sig2)
-        self.assertEqual(res["status"], "processed")
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_retry_001"}):
+            res = _process_paypur_settlement(cb_data)
+        self.assertEqual(res["status"], "SUCCESS")
         self.assertEqual(res["processing_state"], "PROCESSED")
 
         with connect() as c:
@@ -281,24 +330,28 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(evt2["status"], "PROCESSED")
         self.assertEqual(evt2["attempt_count"], 2)
         self.assertIsNone(evt2["locked_at"])
-        self.assertEqual(bk2["status"], "PAID")
+        self.assertEqual(bk2["status"], "CONFIRMED")
         self.assertEqual(ledger_cnt2, 1)
         self.assertEqual(inv_cnt, 1)
 
     async def test_p1_1_02_duplicate_webhook_after_processed_skipped_zero_duplicates(self):
-        self._insert_order("order_wh_dup_1", "BK_WH_1", 7500)
-        req1, sig1 = self._build_webhook_request(
-            "evt_dup_001", "BK_WH_1", "order_wh_dup_1", "pay_wh_dup_001", 750000
-        )
-        res1 = await razorpay_webhook(request=req1, x_razorpay_signature=sig1)
-        self.assertEqual(res1["status"], "processed")
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import _process_paypur_settlement
 
-        # Replay identical event_id
-        req2, sig2 = self._build_webhook_request(
-            "evt_dup_001", "BK_WH_1", "order_wh_dup_1", "pay_wh_dup_001", 750000
-        )
-        res2 = await razorpay_webhook(request=req2, x_razorpay_signature=sig2)
-        self.assertEqual(res2["status"], "duplicate_skipped")
+        req_rzp, sig_rzp = self._build_webhook_request("evt_dup_rzp", "BK_WH_1", "order_wh_dup_1", "pay_wh_dup_001", 750000)
+        with self.assertRaises(HTTPException) as cm_rzp:
+            await razorpay_webhook(request=req_rzp, x_razorpay_signature=sig_rzp)
+        self.assertEqual(cm_rzp.exception.status_code, 410)
+
+        self._insert_paypur_tx("pp_ord_dup_1", "BK_WH_1", 7500)
+        cb = self._build_paypur_callback("evt_dup_001", "pp_ord_dup_1", "pp_txn_dup_001", 7500)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_dup_001"}):
+            res1 = _process_paypur_settlement(cb)
+            res2 = _process_paypur_settlement(cb)
+
+        self.assertEqual(res1["status"], "SUCCESS")
+        self.assertFalse(res1.get("duplicate_skipped"))
+        self.assertTrue(res2.get("duplicate_skipped"))
         self.assertEqual(res2["processing_state"], "PROCESSED")
 
         with connect() as c:
@@ -311,20 +364,23 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inv_cnt, 1)
 
     async def test_p1_1_03_concurrent_duplicate_webhooks_single_settlement(self):
-        self._insert_order("order_wh_conc_2", "BK_WH_2", 14000)
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import _process_paypur_settlement
+
+        self._insert_paypur_tx("pp_ord_conc_2", "BK_WH_2", 14000)
+        cb = self._build_paypur_callback("evt_conc_wh_001", "pp_ord_conc_2", "pp_txn_conc_001", 14000)
 
         def _deliver(_idx: int):
-            req, sig = self._build_webhook_request(
-                "evt_conc_wh_001", "BK_WH_2", "order_wh_conc_2", "pay_wh_conc_001", 1400000
-            )
-            return asyncio.run(razorpay_webhook(request=req, x_razorpay_signature=sig))
+            return _process_paypur_settlement(dict(cb))
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
-            results = list(pool.map(_deliver, range(6)))
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_conc_001"}):
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                results = list(pool.map(_deliver, range(6)))
 
-        statuses = [r["status"] for r in results]
-        self.assertEqual(statuses.count("processed"), 1)
-        self.assertEqual(statuses.count("duplicate_skipped"), 5)
+        settled_count = sum(1 for r in results if not r.get("duplicate_skipped") and r.get("status") == "SUCCESS")
+        skipped_count = sum(1 for r in results if r.get("duplicate_skipped"))
+        self.assertEqual(settled_count, 1)
+        self.assertEqual(skipped_count, 5)
 
         with connect() as c:
             bk = dict(c.execute("SELECT * FROM bookings WHERE id=?", ("BK_WH_2",)).fetchone())
@@ -333,12 +389,15 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 ("BK_WH_2",),
             ).fetchone()["cnt"]
             inv_cnt = c.execute("SELECT COUNT(*) AS cnt FROM invoices WHERE booking_id=?", ("BK_WH_2",)).fetchone()["cnt"]
-        self.assertEqual(bk["status"], "PAID")
+        self.assertEqual(bk["status"], "CONFIRMED")
         self.assertEqual(ledger_cnt, 1)
         self.assertEqual(inv_cnt, 1)
 
     async def test_p1_1_04_stale_processing_lease_crash_recovery_and_active_lease_protection(self):
-        self._insert_order("order_wh_crash_1", "BK_WH_CRASH", 9500)
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import _process_paypur_settlement
+
+        self._insert_paypur_tx("pp_ord_crash_1", "BK_WH_CRASH", 9500)
         now = time.time()
 
         # Insert an ACTIVE (fresh) PROCESSING lease -> must NOT be stolen
@@ -348,16 +407,15 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 INSERT INTO idempotency_log (
                     event_id, event_type, processed_at, payload_json,
                     status, attempt_count, last_error, locked_at, updated_at
-                ) VALUES ('evt_crash_001', 'payment.captured', ?, '{}', 'PROCESSING', 1, '', ?, ?)
+                ) VALUES ('evt_crash_001', 'PAYPUR_CALLBACK', ?, '{}', 'PROCESSING', 1, '', ?, ?)
                 """,
                 (now, now, now),
             )
 
-        req_fresh, sig_fresh = self._build_webhook_request(
-            "evt_crash_001", "BK_WH_CRASH", "order_wh_crash_1", "pay_wh_crash_001", 950000
-        )
-        res_fresh = await razorpay_webhook(request=req_fresh, x_razorpay_signature=sig_fresh)
-        self.assertEqual(res_fresh["status"], "duplicate_skipped")
+        cb = self._build_paypur_callback("evt_crash_001", "pp_ord_crash_1", "pp_txn_crash_001", 9500)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_crash_001"}):
+            res_fresh = _process_paypur_settlement(dict(cb))
+        self.assertTrue(res_fresh.get("duplicate_skipped"))
         self.assertTrue(res_fresh.get("in_progress"))
         self.assertEqual(res_fresh["processing_state"], "PROCESSING")
 
@@ -369,11 +427,9 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 (stale_ts, stale_ts),
             )
 
-        req_recover, sig_recover = self._build_webhook_request(
-            "evt_crash_001", "BK_WH_CRASH", "order_wh_crash_1", "pay_wh_crash_001", 950000
-        )
-        res_recover = await razorpay_webhook(request=req_recover, x_razorpay_signature=sig_recover)
-        self.assertEqual(res_recover["status"], "processed")
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_crash_001"}):
+            res_recover = _process_paypur_settlement(dict(cb))
+        self.assertEqual(res_recover["status"], "SUCCESS")
         self.assertTrue(res_recover.get("recovered_from_crash"))
         self.assertEqual(res_recover["processing_state"], "PROCESSED")
 
@@ -384,11 +440,11 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 "SELECT COUNT(*) AS cnt FROM financial_ledger WHERE booking_id='BK_WH_CRASH' AND transaction_type='CREDIT'"
             ).fetchone()["cnt"]
             audit = c.execute(
-                "SELECT * FROM security_audit_logs WHERE event_type='RAZORPAY_WEBHOOK_CRASH_RECOVERY' AND target_resource_id='evt_crash_001'"
+                "SELECT * FROM security_audit_logs WHERE event_type='PAYPUR_CALLBACK_CRASH_RECOVERY' AND target_resource_id='evt_crash_001'"
             ).fetchone()
         self.assertEqual(evt["status"], "PROCESSED")
         self.assertEqual(evt["attempt_count"], 2)
-        self.assertEqual(bk["status"], "PAID")
+        self.assertEqual(bk["status"], "CONFIRMED")
         self.assertEqual(ledger_cnt, 1)
         self.assertIsNotNone(audit)
 
@@ -397,15 +453,23 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
     # =========================================================================
 
     async def test_p1_2_01_cancelled_booking_rejected_across_all_payment_channels(self):
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            PayPurInitiateRequest,
+            _process_paypur_settlement,
+            admin_reconcile_paypur_transaction,
+            initiate_paypur_payment,
+            reconcile_pending_paypur_transactions_once,
+        )
+
         alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
         admin_auth = f"Bearer {_mint_jwt('adm_active', 'admin@roamingiq.test', 'ADMIN')}"
 
-        # 1. create_payment_order -> 409
+        # 1. Retired Razorpay & Direct UPI channels -> 410 Gone
         with self.assertRaises(HTTPException) as c1:
             await create_payment_order(CreateOrderRequest(booking_id="BK_CANCELLED", amount_inr=5000), current_user=alice)
-        self.assertEqual(c1.exception.status_code, 409)
+        self.assertEqual(c1.exception.status_code, 410)
 
-        # 2. verify_payment (even with an earlier persisted order & valid HMAC) -> 409
         self._insert_order("order_cancelled_1", "BK_CANCELLED", 5000)
         sig = _sign_razorpay_payment("order_cancelled_1", "pay_cancelled_1", settings.RAZORPAY_KEY_SECRET)
         with self.assertRaises(HTTPException) as c2:
@@ -418,47 +482,21 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 ),
                 current_user=alice,
             )
-        self.assertEqual(c2.exception.status_code, 409)
+        self.assertEqual(c2.exception.status_code, 410)
 
-        # 3. razorpay_webhook -> 409 and marks event FAILED (never settles)
         wh_req, wh_sig = self._build_webhook_request(
-            "evt_cancelled_001", "BK_CANCELLED", "order_cancelled_1", "pay_cancelled_wh_1", 500000
+            "evt_cancelled_rzp_001", "BK_CANCELLED", "order_cancelled_1", "pay_cancelled_wh_1", 500000
         )
         with self.assertRaises(HTTPException) as c3:
             await razorpay_webhook(request=wh_req, x_razorpay_signature=wh_sig)
-        self.assertEqual(c3.exception.status_code, 409)
+        self.assertEqual(c3.exception.status_code, 410)
 
-        with connect() as c:
-            wh_evt = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id='evt_cancelled_001'").fetchone())
-            bk = dict(c.execute("SELECT * FROM bookings WHERE id='BK_CANCELLED'").fetchone())
-            credits = c.execute(
-                "SELECT COUNT(*) AS cnt FROM financial_ledger WHERE booking_id='BK_CANCELLED' AND transaction_type='CREDIT'"
-            ).fetchone()["cnt"]
-        self.assertEqual(wh_evt["status"], "FAILED")
-        self.assertEqual(bk["status"], "CANCELLED")
-        self.assertEqual(credits, 0)
-
-        # 4. initiate_direct_upi_payment -> 409
         with self.assertRaises(HTTPException) as c4:
             await initiate_direct_upi_payment(
                 DirectUpiInitiateRequest(booking_id="BK_CANCELLED", amount_inr=5000),
                 current_user=alice,
             )
-        self.assertEqual(c4.exception.status_code, 409)
-
-        # 5. Direct UPI reconcile & admin_verify against a pre-existing pending UPI txn whose booking was later CANCELLED -> 409
-        with connect() as c:
-            c.execute(
-                """
-                INSERT INTO direct_upi_transactions (
-                    id, booking_id, user_id, customer_name, upi_id, payee_name, amount_inr,
-                    reference_number, utr_number, status, initiated_by, created_at
-                ) VALUES ('UPI_CANCELLED_TX', 'BK_CANCELLED', 'usr_alice', 'Alice Traveler',
-                          'wanve.akash.63-2@okhdfcbank', 'RoamingIQ Travels', 5000,
-                          'RIQ-CANCEL-1', 'UTR1234567890', 'AWAITING_UPI_VERIFICATION', 'usr_alice', ?)
-                """,
-                (time.time(),),
-            )
+        self.assertEqual(c4.exception.status_code, 410)
 
         bank_sig = _sign_bank_reconcile("UPI_CANCELLED_TX", "UTR1234567890", 5000, settings.BANK_RECONCILIATION_SECRET)
         with self.assertRaises(HTTPException) as c5:
@@ -472,7 +510,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 x_bank_signature=bank_sig,
                 authorization=admin_auth,
             )
-        self.assertEqual(c5.exception.status_code, 409)
+        self.assertEqual(c5.exception.status_code, 410)
 
         with self.assertRaises(HTTPException) as c6:
             await admin_verify_direct_upi_payment(
@@ -480,10 +518,55 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 req=AdminDirectUpiVerifyRequest(utr_number="UTR1234567890", credited_amount_inr=5000),
                 authorization=admin_auth,
             )
-        self.assertEqual(c6.exception.status_code, 409)
+        self.assertEqual(c6.exception.status_code, 410)
+
+        # 2. Active PayPur channels MUST reject CANCELLED booking (initiate -> 409, callback -> REJECTED/FAILED, admin reconcile -> 409, background worker -> REJECTED)
+        class _DummyPayPurReq:
+            base_url = "https://api.roamingiq.in"
+
+        with self.assertRaises(HTTPException) as pp_init_err:
+            await initiate_paypur_payment(
+                _DummyPayPurReq(),
+                PayPurInitiateRequest(booking_id="BK_CANCELLED", amount_inr=5000, category="PACKAGE"),
+                current_user=alice,
+            )
+        self.assertEqual(pp_init_err.exception.status_code, 409)
+
+        self._insert_paypur_tx("pp_ord_cancelled_1", "BK_CANCELLED", 5000)
+        cb_cancel = self._build_paypur_callback("evt_cancelled_001", "pp_ord_cancelled_1", "pp_txn_cancelled_1", 5000)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_cancelled_1"}):
+            cb_res = _process_paypur_settlement(cb_cancel)
+            self.assertEqual(cb_res["status"], "REJECTED")
+
+            with self.assertRaises(HTTPException) as adm_rec_err:
+                await admin_reconcile_paypur_transaction("pp_ord_cancelled_1", authorization=admin_auth)
+            self.assertEqual(adm_rec_err.exception.status_code, 409)
+
+            bg_res = reconcile_pending_paypur_transactions_once()
+            self.assertTrue(any(r.get("order_id") == "pp_ord_cancelled_1" and r.get("status") == "REJECTED" for r in bg_res))
+
+        with connect() as c:
+            wh_evt = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id='evt_cancelled_001'").fetchone())
+            bk = dict(c.execute("SELECT * FROM bookings WHERE id='BK_CANCELLED'").fetchone())
+            credits = c.execute(
+                "SELECT COUNT(*) AS cnt FROM financial_ledger WHERE booking_id='BK_CANCELLED' AND transaction_type='CREDIT'"
+            ).fetchone()["cnt"]
+        self.assertEqual(wh_evt["status"], "FAILED")
+        self.assertEqual(bk["status"], "CANCELLED")
+        self.assertEqual(credits, 0)
 
     async def test_p1_2_02_refunded_refund_pending_and_rejected_blocked_and_paid_retry_idempotent(self):
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            PayPurInitiateRequest,
+            _process_paypur_settlement,
+            initiate_paypur_payment,
+        )
+
         alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
+
+        class _DummyPayPurReq:
+            base_url = "https://api.roamingiq.in"
 
         for bk_id, amt in [("BK_REFUNDED", 6000), ("BK_REF_PEND", 6200), ("BK_REJECTED", 4500)]:
             ord_id = f"order_invalid_{bk_id}"
@@ -491,7 +574,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
             self._insert_order(ord_id, bk_id, amt)
             sig = _sign_razorpay_payment(ord_id, pay_id, settings.RAZORPAY_KEY_SECRET)
 
-            # verify_payment -> 409
+            # Retired legacy verify_payment & webhook -> 410
             with self.assertRaises(HTTPException) as cv:
                 await verify_payment(
                     VerifyPaymentRequest(
@@ -502,29 +585,37 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                     ),
                     current_user=alice,
                 )
-            self.assertEqual(cv.exception.status_code, 409, f"{bk_id} verify_payment must return 409")
+            self.assertEqual(cv.exception.status_code, 410, f"{bk_id} verify_payment must return 410")
 
-            # webhook -> 409
             wh_req, wh_sig = self._build_webhook_request(
                 f"evt_inv_{bk_id}", bk_id, ord_id, f"pay_wh_inv_{bk_id}", amt * 100
             )
             with self.assertRaises(HTTPException) as cw:
                 await razorpay_webhook(request=wh_req, x_razorpay_signature=wh_sig)
-            self.assertEqual(cw.exception.status_code, 409, f"{bk_id} webhook must return 409")
+            self.assertEqual(cw.exception.status_code, 410, f"{bk_id} webhook must return 410")
 
-        # Already-PAID booking idempotent retry MUST still succeed with duplicate_prevented=True
-        self._insert_order("order_paid_idem", "BK_CONC_REF", 9200)
-        sig_paid = _sign_razorpay_payment("order_paid_idem", "pay_conc_ref_001", settings.RAZORPAY_KEY_SECRET)
-        res = await verify_payment(
-            VerifyPaymentRequest(
-                booking_id="BK_CONC_REF",
-                razorpay_order_id="order_paid_idem",
-                razorpay_payment_id="pay_conc_ref_001",
-                razorpay_signature=sig_paid,
-            ),
-            current_user=alice,
-        )
-        self.assertEqual(res["status"], "success")
+            # Active PayPur initiate (409) & settlement (REJECTED) must block non-payable bookings
+            with self.assertRaises(HTTPException) as cp_init:
+                await initiate_paypur_payment(
+                    _DummyPayPurReq(),
+                    PayPurInitiateRequest(booking_id=bk_id, amount_inr=amt, category="PACKAGE"),
+                    current_user=alice,
+                )
+            self.assertEqual(cp_init.exception.status_code, 409)
+
+            pp_ord = f"pp_ord_inv_{bk_id}"
+            self._insert_paypur_tx(pp_ord, bk_id, amt)
+            cb_inv = self._build_paypur_callback(f"evt_pp_inv_{bk_id}", pp_ord, f"pp_txn_inv_{bk_id}", amt)
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": f"pp_txn_inv_{bk_id}"}):
+                cb_inv_res = _process_paypur_settlement(cb_inv)
+            self.assertEqual(cb_inv_res["status"], "REJECTED")
+
+        # Already-PAID booking idempotent PayPur retry MUST succeed with duplicate_prevented=True and 0 extra credits
+        self._insert_paypur_tx("pp_ord_paid_idem", "BK_CONC_REF", 9200)
+        cb_paid = self._build_paypur_callback("evt_pp_paid_idem", "pp_ord_paid_idem", "pp_txn_paid_idem", 9200)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_paid_idem"}):
+            res = _process_paypur_settlement(cb_paid)
+        self.assertEqual(res["status"], "SUCCESS")
         self.assertTrue(res.get("duplicate_prevented"))
         self.assertEqual(res["booking_status"], "PAID")
 
@@ -604,7 +695,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
             else:
                 self.assertEqual(final_bk["status"], "CANCELLED")
                 self.assertEqual(cancel_outcome[0], "OK")
-                self.assertEqual(pay_outcome, ("HTTP", 409))
+                self.assertEqual(pay_outcome, ("HTTP", 410))
                 self.assertEqual(credits, 0)
 
     # =========================================================================
@@ -612,14 +703,38 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
     # =========================================================================
 
     async def test_p1_3_01_direct_upi_and_financial_admin_endpoints_enforce_active_db_admin(self):
-        alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
-        upi_init = await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(booking_id="BK_UPI_AUTH", amount_inr=5400),
-            current_user=alice,
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            admin_get_paypur_config,
+            admin_list_paypur_transactions,
+            admin_reconcile_paypur_transaction,
         )
-        txn_id = upi_init["transaction_id"]
-        utr = "UTR9988776655"
-        bank_sig = _sign_bank_reconcile(txn_id, utr, 5400, settings.BANK_RECONCILIATION_SECRET)
+
+        alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
+
+        # Retired Direct UPI initiate/reconcile/admin_verify -> 410 Gone
+        with self.assertRaises(HTTPException) as cm_ret_init:
+            await initiate_direct_upi_payment(
+                DirectUpiInitiateRequest(booking_id="BK_UPI_AUTH", amount_inr=5400),
+                current_user=alice,
+            )
+        self.assertEqual(cm_ret_init.exception.status_code, 410)
+
+        # Seed a historical Direct UPI row for read-only lookup RBAC verification + a PayPur order for active admin reconciliation
+        txn_id = "UPI_HIST_AUTH_1"
+        now = time.time()
+        with connect() as c:
+            c.execute(
+                """
+                INSERT INTO direct_upi_transactions (
+                    id, booking_id, user_id, customer_name, upi_id, payee_name, amount_inr,
+                    reference_number, utr_number, status, initiated_by, created_at
+                ) VALUES (?, 'BK_UPI_AUTH', 'usr_alice', 'Alice Traveler', 'roamingiq@okhdfcbank',
+                          'RoamingIQ', 5400, 'REF-HIST', 'UTR9988776655', 'VERIFIED', 'usr_alice', ?)
+                """,
+                (txn_id, now),
+            )
+        self._insert_paypur_tx("pp_ord_admin_auth_1", "BK_UPI_AUTH", 5400)
 
         tok_active = f"Bearer {_mint_jwt('adm_active', 'admin@roamingiq.test', 'ADMIN')}"
         tok_suspended = f"Bearer {_mint_jwt('adm_suspended', 'suspended@roamingiq.test', 'ADMIN')}"
@@ -628,32 +743,23 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         tok_customer = f"Bearer {_mint_jwt('usr_alice', 'alice@roamingiq.test', 'CUSTOMER')}"
         tok_operator = f"Bearer {_mint_jwt('usr_op', 'op@roamingiq.test', 'OPERATOR')}"
 
-        # 1. Missing Bearer / forged static key -> 401 on ledger, reconcile, admin_verify
+        # 1. Missing Bearer / forged static key -> 401 on financial ledger & PayPur admin endpoints
         for bad_auth in [None, "", "X-Admin-Key static_legacy_secret"]:
             with self.assertRaises(HTTPException) as e1:
                 await list_financial_ledger(authorization=bad_auth)
             self.assertEqual(e1.exception.status_code, 401)
 
             with self.assertRaises(HTTPException) as e2:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(
-                        transaction_id=txn_id,
-                        utr_number=utr,
-                        credited_amount_inr=5400,
-                        merchant_upi_id=settings.DIRECT_UPI_VPA,
-                    ),
-                    x_bank_signature=bank_sig,
-                    authorization=bad_auth,
-                )
+                await admin_reconcile_paypur_transaction("pp_ord_admin_auth_1", authorization=bad_auth)
             self.assertEqual(e2.exception.status_code, 401)
 
             with self.assertRaises(HTTPException) as e3:
-                await admin_verify_direct_upi_payment(
-                    transaction_id=txn_id,
-                    req=AdminDirectUpiVerifyRequest(utr_number=utr, credited_amount_inr=5400),
-                    authorization=bad_auth,
-                )
+                await admin_list_paypur_transactions(status=None, limit=50, offset=0, authorization=bad_auth)
             self.assertEqual(e3.exception.status_code, 401)
+
+            with self.assertRaises(HTTPException) as e4:
+                await admin_get_paypur_config(authorization=bad_auth)
+            self.assertEqual(e4.exception.status_code, 401)
 
         # 2. Suspended, demoted, deleted, customer, and operator -> 403 on all admin financial routes
         for forbidden_tok in [tok_suspended, tok_demoted, tok_deleted, tok_customer, tok_operator]:
@@ -662,27 +768,14 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(fl.exception.status_code, 403)
 
             with self.assertRaises(HTTPException) as fr:
-                await reconcile_direct_upi_payment(
-                    BankReconcileRequest(
-                        transaction_id=txn_id,
-                        utr_number=utr,
-                        credited_amount_inr=5400,
-                        merchant_upi_id=settings.DIRECT_UPI_VPA,
-                    ),
-                    x_bank_signature=bank_sig,
-                    authorization=forbidden_tok,
-                )
+                await admin_reconcile_paypur_transaction("pp_ord_admin_auth_1", authorization=forbidden_tok)
             self.assertEqual(fr.exception.status_code, 403)
 
             with self.assertRaises(HTTPException) as fv:
-                await admin_verify_direct_upi_payment(
-                    transaction_id=txn_id,
-                    req=AdminDirectUpiVerifyRequest(utr_number=utr, credited_amount_inr=5400),
-                    authorization=forbidden_tok,
-                )
+                await admin_list_paypur_transactions(status=None, limit=50, offset=0, authorization=forbidden_tok)
             self.assertEqual(fv.exception.status_code, 403)
 
-        # 3. Direct UPI admin queue & cross-user status reject suspended/demoted/deleted/operator claims
+        # 3. Historical Direct UPI read-only queue & cross-user status reject suspended/demoted/deleted/operator claims
         for bad_ctx in [
             {"user_id": "adm_suspended", "role": "ADMIN"},
             {"user_id": "adm_demoted", "role": "ADMIN"},
@@ -697,7 +790,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 await get_direct_upi_transaction_status(transaction_id=txn_id, current_user=bad_ctx)
             self.assertEqual(s_err.exception.status_code, 403)
 
-        # 4. Active DB admin succeeds across queue, status, reconcile, and ledger with audit logging
+        # 4. Active DB admin succeeds across historical read-only queue/status, PayPur admin reconcile, and ledger with audit logging
         active_ctx = {"user_id": "adm_active", "role": "ADMIN"}
         q_ok = await list_direct_upi_transactions(current_user=active_ctx)
         self.assertEqual(q_ok["status"], "SUCCESS")
@@ -705,18 +798,13 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         st_ok = await get_direct_upi_transaction_status(transaction_id=txn_id, current_user=active_ctx)
         self.assertEqual(st_ok["transaction_id"], txn_id)
 
-        rec_ok = await reconcile_direct_upi_payment(
-            BankReconcileRequest(
-                transaction_id=txn_id,
-                utr_number=utr,
-                credited_amount_inr=5400,
-                merchant_upi_id=settings.DIRECT_UPI_VPA,
-            ),
-            x_bank_signature=bank_sig,
-            authorization=tok_active,
-        )
-        self.assertEqual(rec_ok["status"], "VERIFIED")
-        self.assertEqual(rec_ok["booking_status"], "PAID")
+        tx_list_ok = await admin_list_paypur_transactions(status=None, limit=50, offset=0, authorization=tok_active)
+        self.assertGreaterEqual(tx_list_ok["count"], 1)
+
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_ADMIN_AUTH_1"}):
+            rec_ok = await admin_reconcile_paypur_transaction("pp_ord_admin_auth_1", authorization=tok_active)
+        self.assertEqual(rec_ok["status"], "SUCCESS")
+        self.assertEqual(rec_ok["booking_status"], "CONFIRMED")
 
         ledger_ok = await list_financial_ledger(authorization=tok_active)
         self.assertEqual(ledger_ok["status"], "SUCCESS")
@@ -728,6 +816,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 for r in c.execute("SELECT event_type FROM security_audit_logs").fetchall()
             }
         self.assertIn("DIRECT_UPI_ADMIN_QUEUE_ACCESSED", audit_types)
+        self.assertIn("PAYPUR_ADMIN_TRANSACTIONS_ACCESSED", audit_types)
         self.assertIn("FINANCIAL_LEDGER_ACCESSED", audit_types)
         self.assertIn("ADMIN_PAYMENT_AUTH_MISSING", audit_types)
         self.assertIn("ADMIN_PAYMENT_ROLE_FORBIDDEN", audit_types)
@@ -740,41 +829,28 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
     # =========================================================================
 
     async def test_p1_4_01_concurrent_payment_verification_across_independent_sessions(self):
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import _process_paypur_settlement
+
         # Confirm process-local threading locks have been removed from payments.py
         self.assertFalse(hasattr(payments_mod, "_PAYMENT_VERIFY_LOCK"))
         self.assertFalse(hasattr(payments_mod, "_REFUND_PROCESS_LOCK"))
 
-        alice = {"user_id": "usr_alice", "role": "CUSTOMER"}
-        self._insert_order("order_conc_pay_1", "BK_CONC_PAY", 8800)
-        pay_id = "pay_conc_verify_001"
-        sig = _sign_razorpay_payment("order_conc_pay_1", pay_id, settings.RAZORPAY_KEY_SECRET)
-        gw_payload = {
-            "id": pay_id,
-            "order_id": "order_conc_pay_1",
-            "status": "captured",
-            "amount": 880000,
-            "currency": "INR",
-        }
+        self._insert_paypur_tx("pp_ord_conc_pay_1", "BK_CONC_PAY", 8800)
+        pay_id = "pp_txn_conc_verify_001"
 
-        def _worker(_idx: int):
-            return asyncio.run(verify_payment(
-                VerifyPaymentRequest(
-                    booking_id="BK_CONC_PAY",
-                    razorpay_order_id="order_conc_pay_1",
-                    razorpay_payment_id=pay_id,
-                    razorpay_signature=sig,
-                ),
-                current_user=alice,
-            ))
+        def _worker(idx: int):
+            cb = self._build_paypur_callback(f"evt_conc_verify_{idx}", "pp_ord_conc_pay_1", pay_id, 8800)
+            return _process_paypur_settlement(cb)
 
-        with patch.object(payments_mod, "_fetch_razorpay_payment_details", return_value=gw_payload):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pay_id}):
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
                 results = list(pool.map(_worker, range(8)))
 
         self.assertEqual(len(results), 8)
         for r in results:
-            self.assertEqual(r["status"], "success")
-            self.assertEqual(r["booking_status"], "PAID")
+            self.assertEqual(r["status"], "SUCCESS")
+            self.assertEqual(r["booking_status"], "CONFIRMED")
 
         # Exactly 1 non-duplicate settlement + 7 duplicate-prevented retries
         non_dup = [r for r in results if not r.get("duplicate_prevented")]
@@ -925,7 +1001,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
 
             with connect() as c:
                 applied = migration_runner.get_applied_migrations(c)
-                self.assertEqual(list(applied.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009"])
+                self.assertEqual(list(applied.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011"])
 
             # Clear SQL log before executing runtime operations so we can assert ZERO runtime DDL
             # and confirm PostgreSQL FOR UPDATE row locks + atomic ON CONFLICT upsert!
@@ -953,20 +1029,43 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 )
                 c.execute(
                     """
+                    INSERT INTO paypur_transactions (
+                        id, order_id, booking_id, user_id, amount_inr, currency,
+                        product_info, firstname, email, phone, pay_url, cancel_token,
+                        status, verification_status, created_at, updated_at
+                    ) VALUES ('tx_pg_1', 'pp_ord_pg_1', 'BK_PG_1', 'pg_alice', 7000.0, 'INR',
+                              'PG Test Trip', 'PG', 'pg@roamingiq.test', '9999991111',
+                              'https://upi.paypur.in/pay', 'tok_pg', 'INITIATED', 'PENDING_VERIFICATION', ?, ?)
+                    """,
+                    (now, now),
+                )
+                c.execute(
+                    """
                     INSERT INTO payment_orders (
                         order_id, booking_id, user_id, gateway, amount_inr, amount_paise,
-                        currency, status, payment_id, mode, created_at, verified_at
-                    ) VALUES ('order_pg_1', 'BK_PG_1', 'pg_alice', 'RAZORPAY', 7000, 700000, 'INR', 'CREATED', '', 'PRODUCTION', ?, NULL)
+                        currency, status, payment_id, mode, created_at, verified_at, paypur_order_id
+                    ) VALUES ('order_pg_1', 'BK_PG_1', 'pg_alice', 'PAYPUR', 7000, 700000, 'INR', 'CREATED', '', 'PRODUCTION', ?, NULL, 'pp_ord_pg_1')
                     """,
                     (now,),
                 )
 
-            # 1. Execute webhook settlement under PostgreSQL dialect
+            # 1a. Retired Razorpay webhook strictly returns 410 Gone
             wh_req, wh_sig = self._build_webhook_request(
                 "evt_pg_wh_001", "BK_PG_1", "order_pg_1", "pay_pg_001", 700000
             )
-            wh_res = await razorpay_webhook(request=wh_req, x_razorpay_signature=wh_sig)
-            self.assertEqual(wh_res["status"], "processed")
+            with self.assertRaises(HTTPException) as cm_pg_410:
+                await razorpay_webhook(request=wh_req, x_razorpay_signature=wh_sig)
+            self.assertEqual(cm_pg_410.exception.status_code, 410)
+
+            # 1b. Execute PayPur callback settlement under PostgreSQL dialect (emits SELECT ... FOR UPDATE, zero runtime DDL)
+            from backend.app.api.endpoints import paypur as paypur_mod
+            from backend.app.api.endpoints.paypur import _process_paypur_settlement
+
+            pg_cb = self._build_paypur_callback("evt_pg_pp_001", "pp_ord_pg_1", "pp_txn_pg_001", 7000)
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_pg_001"}):
+                wh_res = _process_paypur_settlement(pg_cb)
+            self.assertEqual(wh_res["status"], "SUCCESS")
+            self.assertEqual(wh_res["booking_status"], "CONFIRMED")
 
             # 2. Execute atomic global rate limiter under PostgreSQL dialect
             pg_rl = DatabaseRateLimiter(namespace="pg_chat", limit_per_minute=2, window_seconds=60, fail_closed=True)

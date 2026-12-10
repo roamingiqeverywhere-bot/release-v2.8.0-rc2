@@ -873,6 +873,29 @@ async def update_free_itineraries(
     return {"status": "SUCCESS", "destination_ids": clean_ids, "count": len(clean_ids)}
 
 
+@router.get("/payments/upi/config", dependencies=[Depends(require_admin_key)])
+async def get_admin_upi_configuration_alias():
+    return {
+        "gateway_retired": True,
+        "active_gateway": "PAYPUR",
+        "live_payments_enabled": False,
+        "observer_enabled": False,
+        "automatic_payment_approval": False,
+        "detail": "Direct UPI configuration has been retired (HTTP 410). Manage PayPur via /api/v1/admin/payments/paypur/config.",
+    }
+
+
+@router.post("/payments/upi/config", dependencies=[Depends(require_admin_key)])
+async def post_admin_upi_configuration_alias(
+    body: Dict[str, Any],
+    authorization: Optional[str] = Header(default=None),
+):
+    raise HTTPException(
+        status_code=410,
+        detail="Legacy Direct UPI configuration has been retired. PayPur is the sole active payment gateway.",
+    )
+
+
 class AdminGrantMembershipRequest(BaseModel):
     user_id: str
     plan_id: str

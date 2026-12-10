@@ -482,18 +482,25 @@ def _record_paid_settlement_in_tx(
 @router.get("/credentials-status")
 async def credentials_status():
     """
-    Returns authoritatively whether live Razorpay merchant credentials are configured.
+    Returns authoritatively whether PayPur primary payment credentials are configured.
+    Legacy gateways (Razorpay, PayU, Direct UPI) are retired (HTTP 410).
     """
-    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
-    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
+    paypur_key_set = bool(settings.PAYPUR_API_KEY)
+    paypur_secret_set = bool(settings.PAYPUR_SIGNING_SECRET)
     return {
-        "gateway": "Razorpay",
-        "merchant_configured": key_id_set and key_secret_set,
-        "key_id_present": key_id_set,
-        "key_secret_present": key_secret_set,
-        "supported_methods": ["UPI", "CREDIT_DEBIT_CARDS", "NET_BANKING"],
-        "mode": "PRODUCTION" if (key_id_set and key_secret_set) else "TEST_SIMULATION",
-        "notice": "Production payments require RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in AI Studio Secrets panel." if not (key_id_set and key_secret_set) else "Live credentials verified."
+        "gateway": "PAYPUR",
+        "paypur_enabled": bool(settings.PAYPUR_ENABLED),
+        "merchant_configured": paypur_key_set and paypur_secret_set,
+        "key_id_present": paypur_key_set,
+        "key_secret_present": paypur_secret_set,
+        "supported_methods": ["PAYPUR_UPI"],
+        "legacy_gateways_retired": True,
+        "mode": "PRODUCTION" if (settings.PAYPUR_ENABLED and paypur_key_set and paypur_secret_set) else "STANDBY_DISABLED",
+        "notice": (
+            "PayPur is active and configured."
+            if (settings.PAYPUR_ENABLED and paypur_key_set and paypur_secret_set)
+            else "PAYPUR_ENABLED=false or PayPur credentials are not configured on the backend."
+        ),
     }
 
 @router.get("/memberships/plans")
@@ -560,20 +567,8 @@ async def create_payment_order(
     req: CreateOrderRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """
-    Creates and persists a Razorpay payment order bound strictly to its booking_id, owner user_id,
-    and server-calculated booking amount (never trusting client-supplied amount_inr).
-    """
-    if not current_user or not current_user.get("user_id"):
-        raise HTTPException(status_code=401, detail="Authentication required")
-
-    booking_id = (req.booking_id or "").strip()
-    if not booking_id:
-        raise HTTPException(status_code=400, detail="booking_id is required")
-
-    currency = (req.currency or "INR").strip().upper()
-    if currency != "INR":
-        raise HTTPException(status_code=400, detail="Unsupported payment currency. Only INR is accepted.")
+    """Legacy payment gateway retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy payment gateway has been retired. PayPur is the sole active payment gateway.")
 
     with connect() as c:
         row = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
@@ -708,19 +703,8 @@ async def verify_payment(
     req: VerifyPaymentRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """
-    Authoritative, transactional, idempotent Razorpay payment verification.
-    Enforces:
-      1. Authenticated caller + booking ownership (401/403).
-      2. Valid HMAC-SHA256 signature (400).
-      3. Persisted order_id bound strictly to the requested booking_id & owner (400/403).
-      4. Strict anti-replay: razorpay_payment_id cannot be reused across bookings/orders (409).
-      5. Server-side Razorpay payment fetch verification of captured status, order_id, amount, and INR currency (400).
-      6. Atomic, serialized transaction preventing concurrent double-settlement.
-      7. Strict Direct UPI isolation (cannot bypass bank reconciliation).
-    """
-    if not current_user or not current_user.get("user_id"):
-        raise HTTPException(status_code=401, detail="Authentication required")
+    """Legacy payment gateway retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy payment gateway has been retired. PayPur is the sole active payment gateway.")
 
     caller_id = str(current_user.get("user_id") or "").strip()
     caller_role = str(current_user.get("role") or "CUSTOMER").strip().upper()
@@ -1155,7 +1139,7 @@ async def get_payment_history(
     check_owner_or_admin(user_id, current_user)
     with connect() as c:
         rows = c.execute("""
-            SELECT id, item_title, category, amount_paid_inr, status, date, reference_number, payment_mode, created_at
+            SELECT id, item_title, category, amount_paid_inr, status, date, reference_number, payment_mode, payment_gateway, created_at
             FROM bookings
             WHERE user_id=?
             ORDER BY created_at DESC
@@ -1167,25 +1151,8 @@ async def razorpay_webhook(
     request: Request,
     x_razorpay_signature: Optional[str] = Header(None),
 ):
-    """
-    Authoritative, Crash-Recoverable Razorpay Webhook Handler (P1-1, P1-2, P1-4).
-    - Validates Razorpay HMAC-SHA256 signature (fail-closed in production).
-    - Durably persists webhook intake using explicit states:
-        RECEIVED -> PROCESSING -> PROCESSED | FAILED
-    - Never marks an event PROCESSED before settlement commits (settlement + PROCESSED
-      update execute inside the same atomic database write transaction).
-    - Failed settlements transition to FAILED and remain safely retryable on the same event_id.
-    - Stale PROCESSING leases (after WEBHOOK_PROCESSING_TIMEOUT_SECONDS) are automatically
-      recovered cleanly after worker crashes.
-    - Concurrent duplicate deliveries serialize via DB locks and never double-credit or double-debit.
-    """
-    raw_body = await request.body() if request else b""
-    is_production = settings.ENVIRONMENT == "production"
-    secret = settings.RAZORPAY_WEBHOOK_SECRET or settings.RAZORPAY_KEY_SECRET
-    key_secret_set = bool(secret and not secret.startswith("mock_"))
-
-    if is_production and not key_secret_set:
-        raise HTTPException(status_code=503, detail="Webhook secret not configured in production")
+    """Legacy payment webhook retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy payment webhook has been retired. PayPur is the sole active payment gateway.")
 
     if is_production or key_secret_set:
         if not x_razorpay_signature:
@@ -1666,24 +1633,63 @@ async def handle_webhook_refund_processed(booking_id: str, gateway_refund_id: st
         log_security_event(evt_type, uid, actor_role, st, detail, target_resource_id=res_id)
 
 
+@router.post("/payu/create-order")
+async def retired_payu_create_order():
+    """Legacy PayU Hosted Checkout retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy PayU Hosted Checkout has been retired. PayPur is the sole active payment gateway.")
+
+
+@router.post("/payu/verify")
+async def retired_payu_verify():
+    """Legacy PayU verification retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy PayU verification has been retired. PayPur is the sole active payment gateway.")
+
+
+@router.post("/payu/callback")
+@router.get("/payu/callback")
+async def retired_payu_callback():
+    """Legacy PayU callback retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy PayU callback has been retired. PayPur is the sole active payment gateway.")
+
+
+@router.post("/upi/initiate")
+async def retired_google_pay_upi_initiate():
+    """Legacy Google Pay Direct UPI retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy Google Pay Direct UPI has been retired. PayPur is the sole active payment gateway.")
+
+
+@router.post("/upi/response")
+async def retired_google_pay_upi_response():
+    """Legacy Google Pay Direct UPI callback retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy Google Pay Direct UPI response processing has been retired. PayPur is the sole active payment gateway.")
+
+
+@router.post("/observer/credit")
+async def retired_upi_observer_credit():
+    """Legacy UPI notification observer retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy UPI notification observer has been retired. PayPur is the sole active payment gateway.")
+
+
+@router.get("/upi/config")
+async def get_upi_config_in_payments():
+    """Read-only retired gateway status indicator."""
+    return {
+        "gateway_retired": True,
+        "active_gateway": "PAYPUR",
+        "live_payments_enabled": False,
+        "observer_enabled": False,
+        "automatic_payment_approval": False,
+        "detail": "Direct UPI and Google Pay Direct UPI have been retired (HTTP 410). PayPur is the sole active gateway.",
+    }
+
+
 @router.post("/direct-upi/initiate")
 async def initiate_direct_upi_payment(
     req: DirectUpiInitiateRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """
-    Initiates a Direct UPI transfer into AWAITING_UPI_VERIFICATION state.
-    Never transitions to PAID on client submission.
-    """
-    user_id = current_user.get("user_id")
-    if not user_id:
-        raise HTTPException(status_code=401, detail="Authentication required")
-
-    from ...core.config import normalize_environment
-    if normalize_environment(settings.ENVIRONMENT) == "demo" or str(user_id).lower() in ("demo_explorer", "demo_customer_999") or str(current_user.get("role", "")).upper() == "DEMO_EXPLORER":
-        raise HTTPException(status_code=403, detail="Demo Mode: Real payment initiation is disabled")
-    if (req.booking_id or "").strip().upper().startswith("DEMO-"):
-        raise HTTPException(status_code=400, detail="Simulated Demo bookings cannot initiate real UPI payments")
+    """Legacy Direct UPI payment retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy Direct UPI payment has been retired. PayPur is the sole active payment gateway.")
 
     now = time.time()
     txn_id = f"UPI-{uuid.uuid4().hex[:8].upper()}"
@@ -1940,16 +1946,8 @@ async def submit_direct_upi_utr(
     req: DirectUpiUtrSubmitRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """
-    Records a customer-submitted 10-24 char bank UTR / UPI reference number on a pending Direct UPI transaction.
-    SECURITY INVARIANT: Never marks the transaction VERIFIED or the booking PAID.
-    Status remains AWAITING_UPI_VERIFICATION until HMAC-signed bank reconciliation settles it.
-    """
-    import re
-    role = current_user.get("role", "CUSTOMER")
-    user_id = current_user.get("user_id")
-    if role == "OPERATOR":
-        raise HTTPException(status_code=403, detail="Operators are not authorized to submit customer UTRs.")
+    """Legacy Direct UPI UTR submission retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy Direct UPI UTR submission has been retired. PayPur is the sole active payment gateway.")
 
     from ...core.config import normalize_environment
     if normalize_environment(settings.ENVIRONMENT) == "demo" or str(user_id).lower() in ("demo_explorer", "demo_customer_999"):
@@ -2042,24 +2040,8 @@ async def reconcile_direct_upi_payment(
     x_bank_signature: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None),
 ):
-    """
-    Authoritative Bank / Aggregator & Admin Reconciliation Endpoint.
-
-    Mandatory Security Contract:
-    1. Requires a valid, non-expired Bearer JWT in the `Authorization` header belonging to an
-       active `ADMIN` or `SUPERADMIN` user (missing/invalid/expired JWT -> 401; CUSTOMER/OPERATOR -> 403).
-       Any client-supplied `role` or `status` fields in the request payload are ignored and logged.
-    2. Requires `BANK_RECONCILIATION_SECRET` to be configured on the server; otherwise fails closed
-       with 503 Service Unavailable (`BLOCKED: ...`) and preserves `AWAITING_UPI_VERIFICATION` status.
-    3. Verifies the merchant payee UPI ID (`wanve.akash.63-2@okhdfcbank`) and verifies the HMAC-SHA256
-       `X-Bank-Signature` computed with `BANK_RECONCILIATION_SECRET` over the canonical string:
-       `f"{transaction_id}|{utr_number}|{credited_amount_inr}"` (or `f"{transaction_id}|{utr_number}|{credited_amount_inr}|{merchant_upi_id}"`).
-    4. Verifies that `transaction_id` exists, has not already been settled, `utr_number` has not been
-       used on any other transaction, `event_id` has not been replayed in `idempotency_log`, and
-       `credited_amount_inr` exactly matches the server-side pending order amount (`txn.amount_inr == booking.amount_paid_inr`).
-    5. Atomically transitions the transaction to `VERIFIED` and booking to `PAID`, and records the
-       invoice, financial ledger entry, and membership/itinerary entitlement.
-    """
+    """Legacy Direct UPI reconciliation retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy Direct UPI bank reconciliation has been retired. PayPur is the sole active payment gateway.")
     if req.role or req.status:
         log_security_event(
             "DIRECT_UPI_CLIENT_OVERRIDE_ATTEMPT",
@@ -2342,16 +2324,8 @@ async def admin_verify_direct_upi_payment(
     req: AdminDirectUpiVerifyRequest,
     authorization: Optional[str] = Header(default=None),
 ):
-    """
-    Authenticated Admin Portal Direct UPI Verification & Rejection Endpoint (Fixes F1).
-    - Requires a verified ADMIN or SUPERADMIN Bearer JWT.
-    - Preserves the separate HMAC-signed `/direct-upi/reconcile` bank webhook contract.
-    - APPROVE: validates UTR, rejects duplicate UTRs & mismatched amounts, atomically
-      transitions transaction -> VERIFIED, booking -> PAID, creates invoice + financial ledger
-      + membership entitlement, and records a security audit entry.
-    - REJECT: transitions transaction -> REJECTED, records admin notes & audit entry,
-      and preserves booking as unpaid (`PAYMENT_REJECTED`).
-    """
+    """Legacy Direct UPI admin verification retired. PayPur is the sole active payment gateway."""
+    raise HTTPException(status_code=410, detail="Legacy Direct UPI admin verification has been retired. PayPur is the sole active payment gateway.")
     caller = await _require_verified_admin_jwt(authorization, require_db_user=True)
     admin_actor_id = caller.get("user_id") or caller.get("sub") or "admin"
     actor_role = (caller.get("role") or "ADMIN").upper()
@@ -2627,7 +2601,7 @@ async def request_refund(
                     req.booking_id,
                     booking["user_id"],
                     booking.get("reference_number") or "",
-                    booking.get("payment_mode") or "DIRECT_UPI",
+                    booking.get("payment_mode") or "PAYPUR",
                     requested_amount,
                     reason,
                     user_id,

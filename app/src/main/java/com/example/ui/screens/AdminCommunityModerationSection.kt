@@ -8,6 +8,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -56,6 +58,32 @@ fun LazyListScope.adminCommunityModerationSection(
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+          )
+        }
+      }
+    }
+  }
+
+  if (reports.isEmpty()) {
+    item {
+      Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = DarkNavyCard),
+        border = BorderStroke(1.dp, CardBorder),
+        modifier = Modifier.fillMaxWidth().testTag("moderation_empty_state")
+      ) {
+        Column(
+          modifier = Modifier.padding(24.dp).fillMaxWidth(),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(36.dp))
+          Text("All Clear — No Flagged Content", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
+          Text(
+            "Community stories, reviews, and comments are healthy. Any user-reported violations will appear here for review.",
+            fontSize = 12.sp,
+            color = TextSecondary,
+            textAlign = TextAlign.Center
           )
         }
       }

@@ -435,7 +435,52 @@ data class TravelPackage(
   val status: String = "PUBLISHED", // PUBLISHED, DRAFT, ARCHIVED
   val bookingDeadlineDays: Int = 3,
   val departures: List<PackageDeparture> = listOf(PackageDeparture(departureDate = startDate, availableSlots = maxOf(1, maxGroupSize - bookedCount), totalCapacity = maxGroupSize))
+) {
+  fun getPricing(travelers: Int = 1): PackagePricingBreakdown =
+    calculatePackagePricing(priceInr, discountedPriceInr, originalPriceInr, travelers)
+}
+
+data class PackagePricingBreakdown(
+  val originalPricePerPerson: Int,
+  val discountPerPerson: Int,
+  val netPricePerPerson: Int,
+  val discountPercent: Int,
+  val travelersCount: Int,
+  val totalOriginalPrice: Int,
+  val totalDiscount: Int,
+  val totalPayablePrice: Int
 )
+
+fun calculatePackagePricing(
+  priceInr: Int,
+  discountedPriceInr: Int? = null,
+  originalPriceInr: Int? = null,
+  travelersCount: Int = 1
+): PackagePricingBreakdown {
+  val pax = maxOf(1, travelersCount)
+  val netUnit = when {
+    discountedPriceInr != null && discountedPriceInr > 0 -> discountedPriceInr
+    else -> (priceInr * 0.85).toInt()
+  }
+  val resolvedOriginal = when {
+    originalPriceInr != null && originalPriceInr > netUnit -> originalPriceInr
+    priceInr > netUnit -> priceInr
+    else -> (netUnit + 3000)
+  }
+  val discountUnit = (resolvedOriginal - netUnit).coerceAtLeast(0)
+  val discountPercent = if (resolvedOriginal > 0) ((discountUnit.toDouble() / resolvedOriginal) * 100).toInt() else 0
+
+  return PackagePricingBreakdown(
+    originalPricePerPerson = resolvedOriginal,
+    discountPerPerson = discountUnit,
+    netPricePerPerson = netUnit,
+    discountPercent = discountPercent,
+    travelersCount = pax,
+    totalOriginalPrice = resolvedOriginal * pax,
+    totalDiscount = discountUnit * pax,
+    totalPayablePrice = netUnit * pax
+  )
+}
 
 data class PostCommentItem(
   val id: String = "comm_${System.currentTimeMillis()}",

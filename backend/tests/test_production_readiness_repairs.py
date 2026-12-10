@@ -27,7 +27,7 @@ from backend.app.api.endpoints.payments import (
 )
 from backend.app.core.auth import HTTPException, create_jwt_token, hash_password, require_admin_key
 from backend.app.core.config import settings
-from backend.app.core.db import connect, get_database_status, init_db
+from backend.app.core.db import connect, connect_write_tx, get_database_status, init_db
 from backend.app.services.firestore_sync import FirestoreSyncService
 
 
@@ -120,26 +120,19 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         )
         bk_id = created["booking_id"]
 
-        # Client attempts to tamper amount_inr down to 1 INR during Direct UPI initiate
-        init_res = await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(
-                booking_id=bk_id,
-                amount_inr=1,
-                plan_id="plan_lifetime",
-                category="MEMBERSHIP",
-                item_title="Lifetime RoamingIQ VIP",
-            ),
-            current_user=self.customer_ctx,
-        )
-        self.assertEqual(init_res["status"], "AWAITING_UPI_VERIFICATION")
-        self.assertEqual(init_res["amount_inr"], MEMBERSHIP_PLANS["plan_lifetime"]["price_inr"])
-        with connect() as c:
-            txn_row = c.execute(
-                "SELECT amount_inr, status FROM direct_upi_transactions WHERE id=?",
-                (init_res["transaction_id"],),
-            ).fetchone()
-            self.assertEqual(txn_row["amount_inr"], MEMBERSHIP_PLANS["plan_lifetime"]["price_inr"])
-            self.assertEqual(txn_row["status"], "AWAITING_UPI_VERIFICATION")
+        # Direct UPI is retired -> raises 410 Gone
+        with self.assertRaises(HTTPException) as ctx:
+            await initiate_direct_upi_payment(
+                DirectUpiInitiateRequest(
+                    booking_id=bk_id,
+                    amount_inr=1,
+                    plan_id="plan_lifetime",
+                    category="MEMBERSHIP",
+                    item_title="Lifetime RoamingIQ VIP",
+                ),
+                current_user=self.customer_ctx,
+            )
+        self.assertEqual(ctx.exception.status_code, 410)
 
     async def test_02_operator_register_starts_submitted_and_requires_admin_approval(self):
         reg = await register_operator(
@@ -189,10 +182,8 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         )
         bk_id = created["booking_id"]
 
-        await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(booking_id=bk_id, amount_inr=1600),
-            current_user=self.customer_ctx,
-        )
+        with connect_write_tx() as c:
+            c.execute("UPDATE bookings SET status='AWAITING_UPI_VERIFICATION' WHERE id=?", (bk_id,))
 
         # Operator ACCEPT must fail closed with 403 and log OPERATOR_UPI_BYPASS_BLOCKED
         with self.assertRaises((HTTPException, OperatorsHTTPException)) as accept_blocked:

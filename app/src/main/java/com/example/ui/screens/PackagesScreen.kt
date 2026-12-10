@@ -181,17 +181,25 @@ fun PackagesScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
           ) {
+            val pricing = pkg.getPricing()
             Column {
               Text("Starting per person", fontSize = 11.sp, color = TextSecondary)
               Row(verticalAlignment = Alignment.Bottom) {
-                Text("₹${pkg.priceInr}", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = ElectricOrange)
-                if (pkg.originalPriceInr > pkg.priceInr) {
+                Text("₹${pricing.netPricePerPerson}", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = ElectricOrange)
+                if (pricing.discountPerPerson > 0) {
                   Spacer(modifier = Modifier.width(6.dp))
                   Text(
-                    "₹${pkg.originalPriceInr}",
+                    "₹${pricing.originalPricePerPerson}",
                     fontSize = 13.sp,
                     color = TextSecondary,
                     style = androidx.compose.ui.text.TextStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+                  )
+                  Spacer(modifier = Modifier.width(4.dp))
+                  Text(
+                    "(-₹${pricing.discountPerPerson})",
+                    fontSize = 11.sp,
+                    color = StatusGreen,
+                    fontWeight = FontWeight.Bold
                   )
                 }
               }
@@ -499,8 +507,8 @@ fun PackagesScreen(
     // Booking Request Confirmation Modal
     if (showBookingModal) {
       val chosenDate = pkg.departures.getOrNull(selectedDepartureIndex)?.departureDate ?: pkg.startDate.ifBlank { "2026-12-15" }
-      val unitPrice = pkg.departures.getOrNull(selectedDepartureIndex)?.priceInr ?: pkg.priceInr
-      val totalAmount = unitPrice * travelersCount
+      val pricing = pkg.getPricing(travelersCount)
+      val totalAmount = pricing.totalPayablePrice
 
       AlertDialog(
         onDismissRequest = { if (!isSubmittingBooking) showBookingModal = false },
@@ -569,12 +577,23 @@ fun PackagesScreen(
             ) {
               Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                  Text("Rate per person:", fontSize = 12.sp, color = TextSecondary)
-                  Text("₹$unitPrice", fontSize = 12.sp, color = TextPrimary)
+                  Text("Original Rate (${travelersCount}x):", fontSize = 11.sp, color = TextSecondary)
+                  Text("₹${pricing.totalOriginalPrice}", fontSize = 11.sp, color = TextSecondary, style = androidx.compose.ui.text.TextStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough))
+                }
+                if (pricing.totalDiscount > 0) {
+                  Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Early Bird / Member Promo:", fontSize = 11.sp, color = StatusGreen)
+                    Text("-₹${pricing.totalDiscount} (${pricing.discountPercent}% OFF)", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = StatusGreen)
+                  }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                  Text("Net rate per person:", fontSize = 12.sp, color = TextSecondary)
+                  Text("₹${pricing.netPricePerPerson}", fontSize = 12.sp, color = TextPrimary)
+                }
+                HorizontalDivider(color = CardBorder, modifier = Modifier.padding(vertical = 2.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                   Text("Total payable:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                  Text("₹$totalAmount", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ElectricOrange)
+                  Text("₹$totalAmount", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ElectricOrange)
                 }
               }
             }
@@ -623,7 +642,7 @@ fun PackagesScreen(
             if (isSubmittingBooking) {
               CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
             } else {
-              Text("Proceed to UPI Checkout (₹$totalAmount)", color = Color.White, fontWeight = FontWeight.Bold)
+              Text("Pay ₹$totalAmount with PayPur", color = Color.White, fontWeight = FontWeight.Bold)
             }
           }
         },
@@ -820,9 +839,21 @@ fun PackagesScreen(
                   horizontalArrangement = Arrangement.SpaceBetween,
                   verticalAlignment = Alignment.CenterVertically
                 ) {
+                  val cardPricing = pkg.getPricing()
                   Column {
                     Text("Starts at", fontSize = 10.sp, color = TextSecondary)
-                    Text("₹${pkg.priceInr} / person", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = ElectricOrange)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                      Text("₹${cardPricing.netPricePerPerson} / person", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = ElectricOrange)
+                      if (cardPricing.discountPerPerson > 0) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                          "₹${cardPricing.originalPricePerPerson}",
+                          fontSize = 11.sp,
+                          color = TextSecondary,
+                          style = androidx.compose.ui.text.TextStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+                        )
+                      }
+                    }
                   }
                   Button(
                     onClick = { selectedPackage = pkg },
@@ -841,18 +872,16 @@ fun PackagesScreen(
     }
   }
 
-  pendingPackageUpiBooking?.let { pkgBooking ->
-    DirectUpiPaymentDialog(
-      booking = pkgBooking,
-      itemTitleOverride = pkgBooking.itemTitle,
-      categoryOverride = "PACKAGE",
-      onPaymentSubmitted = {
+  pendingPackageUpiBooking?.let { bk ->
+    PayPurPaymentDialog(
+      booking = bk,
+      onPaymentStatusUpdated = {
         pendingPackageUpiBooking = null
         onBookingConfirmed()
       },
-      onDismiss = {
-        pendingPackageUpiBooking = null
-      }
+      onDismiss = { pendingPackageUpiBooking = null },
+      itemTitleOverride = bk.itemTitle,
+      categoryOverride = "PACKAGE"
     )
   }
 }

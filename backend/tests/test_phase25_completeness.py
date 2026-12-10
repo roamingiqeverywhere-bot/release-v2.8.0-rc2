@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -162,67 +163,94 @@ class TestPhase25Completeness(unittest.IsolatedAsyncioTestCase):
 
     async def test_01_direct_upi_utr_submission_polling_and_itinerary_unlock(self):
         cust = {"user_id": "user_p25_cust", "role": "CUSTOMER", "full_name": "Phase 25 Traveler"}
-        init_res = await initiate_direct_upi_payment(
-            DirectUpiInitiateRequest(booking_id="BK-P25-ITIN", amount_inr=99, category="ITINERARY"),
-            current_user=cust,
-        )
-        txn_id = init_res["transaction_id"]
-        self.assertEqual(init_res["status"], "AWAITING_UPI_VERIFICATION")
-
-        # Operator forbidden
-        with self.assertRaises(HTTPException) as op_exc:
-            await submit_direct_upi_utr(
-                txn_id,
-                DirectUpiUtrSubmitRequest(utr_number="UTR1234567890"),
-                current_user={"user_id": "op_1", "role": "OPERATOR"},
+        with self.assertRaises(HTTPException) as ctx:
+            await initiate_direct_upi_payment(
+                DirectUpiInitiateRequest(booking_id="BK-P25-ITIN", amount_inr=99, category="ITINERARY"),
+                current_user=cust,
             )
-        self.assertEqual(op_exc.exception.status_code, 403)
+        self.assertEqual(ctx.exception.status_code, 410)
 
-        # Invalid UTR rejected
-        with self.assertRaises(HTTPException) as bad_utr:
-            await submit_direct_upi_utr(txn_id, DirectUpiUtrSubmitRequest(utr_number="bad-utr"), current_user=cust)
-        self.assertEqual(bad_utr.exception.status_code, 422)
+        with self.assertRaises(HTTPException) as ctx_sub:
+            await submit_direct_upi_utr(
+                "txn_retired",
+                DirectUpiUtrSubmitRequest(utr_number="UTR1234567890"),
+                current_user=cust,
+            )
+        self.assertEqual(ctx_sub.exception.status_code, 410)
 
-        # Valid UTR submitted -> remains AWAITING_UPI_VERIFICATION (never self-verifies)
-        utr_val = "431988123456"
-        sub_res = await submit_direct_upi_utr(
-            txn_id,
-            DirectUpiUtrSubmitRequest(utr_number=utr_val, notes="Paid via GPay"),
-            current_user=cust,
-        )
-        self.assertEqual(sub_res["status"], "AWAITING_UPI_VERIFICATION")
-        self.assertEqual(sub_res["utr_number"], utr_val)
+        # Read-only historical status endpoint returns 404 for nonexistent ID and 200 for historical records
+        with self.assertRaises(HTTPException) as ctx_stat:
+            await get_direct_upi_transaction_status("txn_retired", current_user=cust)
+        self.assertEqual(ctx_stat.exception.status_code, 404)
 
-        poll_pending = await get_direct_upi_transaction_status(txn_id, current_user=cust)
-        self.assertEqual(poll_pending["transaction_status"], "AWAITING_UPI_VERIFICATION")
-        self.assertEqual(poll_pending["booking_status"], "AWAITING_UPI_VERIFICATION")
-        self.assertEqual(poll_pending["utr_number"], utr_val)
-
-        # Authoritative HMAC reconciliation transitions status and unlocks ITINERARY destination
-        settings.BANK_RECONCILIATION_SECRET = "test_bank_hmac_secret_p25"
-        canonical = f"{txn_id}|{utr_val}|99".encode("utf-8")
-        sig = hmac.new(settings.BANK_RECONCILIATION_SECRET.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
-        rec_res = await reconcile_direct_upi_payment(
-            BankReconcileRequest(transaction_id=txn_id, utr_number=utr_val, credited_amount_inr=99),
-            x_bank_signature=sig,
-            authorization=f"Bearer {self.admin_token}",
-        )
-        self.assertEqual(rec_res["status"], "VERIFIED")
-
-        poll_verified = await get_direct_upi_transaction_status(txn_id, current_user=cust)
-        self.assertEqual(poll_verified["transaction_status"], "VERIFIED")
-        self.assertEqual(poll_verified["booking_status"], "PAID")
-
+        now = time.time()
         with connect() as c:
-            unlock_row = c.execute(
-                "SELECT * FROM user_unlocks WHERE user_id='user_p25_cust' AND destination_id='dest_dapoli'"
-            ).fetchone()
-            self.assertIsNotNone(unlock_row)
+            c.execute(
+                """
+                INSERT INTO direct_upi_transactions (
+                    id, booking_id, user_id, customer_name, upi_id, payee_name, amount_inr,
+                    reference_number, utr_number, status, initiated_by, created_at
+                ) VALUES ('txn_hist_p25', 'BK-P25-ITIN', 'user_p25_cust', 'Phase 25 Traveler',
+                          'roamingiq@okhdfcbank', 'RoamingIQ', 99, 'REF-P25', 'UTRHIST001', 'VERIFIED', 'user_p25_cust', ?)
+                """,
+                (now,),
+            )
+        hist_status = await get_direct_upi_transaction_status("txn_hist_p25", current_user=cust)
+        self.assertEqual(hist_status["transaction_id"], "txn_hist_p25")
+        self.assertEqual(hist_status["transaction_status"], "VERIFIED")
 
-        # Duplicate UTR submission on already-VERIFIED transaction rejected with 409
-        with self.assertRaises(HTTPException) as dup_exc:
-            await submit_direct_upi_utr(txn_id, DirectUpiUtrSubmitRequest(utr_number=utr_val), current_user=cust)
-        self.assertEqual(dup_exc.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as ctx_rec:
+            await reconcile_direct_upi_payment(
+                BankReconcileRequest(transaction_id="txn_retired", utr_number="UTR", credited_amount_inr=99),
+                x_bank_signature="sig",
+                authorization=f"Bearer {self.admin_token}",
+            )
+        self.assertEqual(ctx_rec.exception.status_code, 410)
+
+        # Active PayPur settlement unlocks the ITINERARY booking atomically
+        from backend.app.api.endpoints import paypur as paypur_mod
+        from backend.app.api.endpoints.paypur import (
+            _process_paypur_settlement,
+            calculate_paypur_callback_signature,
+        )
+
+        orig_key = settings.PAYPUR_API_KEY
+        orig_sec = settings.PAYPUR_SIGNING_SECRET
+        settings.PAYPUR_API_KEY = "test_p25_paypur_key"
+        settings.PAYPUR_SIGNING_SECRET = "test_p25_paypur_secret"
+        try:
+            with connect() as c:
+                c.execute(
+                    """
+                    INSERT OR REPLACE INTO paypur_transactions (
+                        id, order_id, booking_id, user_id, amount_inr, currency,
+                        product_info, firstname, email, phone, pay_url, cancel_token,
+                        status, verification_status, created_at, updated_at
+                    ) VALUES ('pp_tx_p25', 'pp_ord_p25_itin', 'BK-P25-ITIN', 'user_p25_cust', 99.0, 'INR',
+                              'Konkan Itinerary', 'Phase25', 'p25cust@roamingiq.in', '9876543210',
+                              'https://upi.paypur.in/pay/p25', 'tok_p25', 'INITIATED', 'PENDING_VERIFICATION', ?, ?)
+                    """,
+                    (now, now),
+                )
+            cb_sig = calculate_paypur_callback_signature("PP_TXN_P25_1", "pp_ord_p25_itin", "paid", "99.00", settings.PAYPUR_SIGNING_SECRET)
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_P25_1"}):
+                pp_res = _process_paypur_settlement({
+                    "order_id": "pp_ord_p25_itin",
+                    "txn_id": "PP_TXN_P25_1",
+                    "status": "paid",
+                    "amount": "99.00",
+                    "signature": cb_sig,
+                })
+            self.assertEqual(pp_res["status"], "SUCCESS")
+            self.assertEqual(pp_res["booking_status"], "CONFIRMED")
+            with connect() as c:
+                unlocked = c.execute(
+                    "SELECT * FROM user_unlocks WHERE user_id='user_p25_cust'"
+                ).fetchone()
+            self.assertIsNotNone(unlocked)
+        finally:
+            settings.PAYPUR_API_KEY = orig_key
+            settings.PAYPUR_SIGNING_SECRET = orig_sec
 
     async def test_02_password_reset_honest_smtp_status_and_confirm_flow(self):
         settings.SMTP_HOST = ""

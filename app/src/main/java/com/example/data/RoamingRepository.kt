@@ -10,6 +10,7 @@ import android.util.Log
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.tasks.await
 
 object RoamingRepository {
   private val scope = CoroutineScope(Dispatchers.IO)
@@ -3929,206 +3930,138 @@ object RoamingRepository {
     _directUpiTransactionsFlow.value = directUpiTransactions.toList()
   }
 
-  /**
-   * Initiates a Google Pay–Only Direct UPI payment via POST /api/payments/upi/initiate.
-   * Server returns an authoritative `transaction_ref`, exact `amount_inr`, and `upi_intent_uri`
-   * targeting `roamingiq@ptyes` (`RoamingIQ`, `INR`).
-   */
   suspend fun initiateGooglePayUpiWithBackend(
     booking: BookingRecord,
     itemTitleOverride: String? = null,
     categoryOverride: String? = null,
     planId: String? = null,
     forceNewAttempt: Boolean = false
-  ): Result<DirectUpiTransaction> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+  ): Result<DirectUpiTransaction> = Result.failure(Exception("Direct UPI has been retired. Use PayPur checkout."))
+
+  private val _payPurAdminConfigFlow = MutableStateFlow(BackendPayPurAdminConfigResponse())
+  val payPurAdminConfigFlow: StateFlow<BackendPayPurAdminConfigResponse> = _payPurAdminConfigFlow.asStateFlow()
+
+  private val _payPurAdminTransactionsFlow = MutableStateFlow<List<BackendPayPurTransactionDto>>(emptyList())
+  val payPurAdminTransactionsFlow: StateFlow<List<BackendPayPurTransactionDto>> = _payPurAdminTransactionsFlow.asStateFlow()
+
+  /**
+   * Initiates an authoritative PayPur checkout session via POST /api/v1/payments/paypur/initiate.
+   * Never marks a booking PAID client-side; returns backend order_id and pay_url.
+   */
+  suspend fun initiatePayPurPaymentWithBackend(
+    booking: BookingRecord,
+    itemTitleOverride: String? = null,
+    categoryOverride: String? = null,
+    planId: String? = null
+  ): Result<BackendPayPurInitiateResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
     if (activeEnvironment == AppEnvironment.DEMO) {
-      return@withContext Result.failure(IllegalStateException("Demo Mode: Real Google Pay UPI payments are disabled."))
+      return@withContext Result.failure(IllegalStateException("Demo Mode: Live PayPur checkout is disabled."))
     }
     val bearer = authBearerOrNull()
-      ?: return@withContext Result.failure(IllegalStateException("Authentication required to initiate Google Pay payment."))
+      ?: return@withContext Result.failure(IllegalStateException("Please sign in to proceed with PayPur checkout."))
     return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).initiateGooglePayUpi(
+      val user = currentSessionUser
+      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).initiatePayPurPayment(
         token = bearer,
-        request = BackendGooglePayUpiInitiateRequest(
+        request = BackendPayPurInitiateRequest(
           booking_id = booking.bookingId,
-          amount_inr = booking.amountPaidInr,
+          amount_inr = booking.amountPaidInr.toDouble().takeIf { it > 0 },
           item_title = itemTitleOverride ?: booking.itemTitle,
           category = categoryOverride ?: booking.category,
           plan_id = planId,
-          force_new_attempt = forceNewAttempt
+          firstname = user?.displayName ?: booking.guestName.ifBlank { "Traveler" },
+          email = user?.email,
+          phone = null
         )
       )
-      val txn = synchronized(this@RoamingRepository) {
-        val paymentId = resp.payment_id.ifBlank { resp.transaction_id }
-        val serverStatus = resp.verification_status.ifBlank { resp.status }.ifBlank { "INITIATED" }.uppercase()
-        val serverBookingStatus = resp.booking_status.ifBlank { "PAYMENT_PENDING" }.uppercase()
-        booking.status = serverBookingStatus
-        booking.paymentMode = "GOOGLE_PAY_DIRECT_UPI"
-        booking.adminNotes = resp.message.ifBlank { "Google Pay Direct UPI initiated ($paymentId)." }
-
-        val mapped = DirectUpiTransaction(
-          transactionId = paymentId,
-          bookingId = resp.booking_id.ifBlank { booking.bookingId },
-          customerId = booking.userId,
-          customerName = booking.guestName,
-          upiAccountId = "upi_01",
-          upiIdUsed = resp.merchant_vpa.ifBlank { GooglePayDirectUpiManager.MERCHANT_VPA },
-          payeeName = resp.payee_name.ifBlank { GooglePayDirectUpiManager.MERCHANT_PAYEE_NAME },
-          amountInr = if (resp.amount_inr > 0) resp.amount_inr else booking.amountPaidInr,
-          referenceNumber = resp.reference_number.ifBlank { resp.transaction_ref },
-          userSubmittedUtr = "",
-          status = mapVerificationToLegacyUiStatus(serverStatus),
-          createdAt = "2026-11-25",
-          adminNotes = resp.message,
-          transactionRef = resp.transaction_ref,
-          verificationStatus = serverStatus,
-          paymentApp = resp.payment_app.ifBlank { GooglePayDirectUpiManager.GOOGLE_PAY_APP_CODE },
-          paymentAppPackage = resp.payment_app_package.ifBlank { GooglePayDirectUpiManager.GOOGLE_PAY_PACKAGE },
-          itemTitle = itemTitleOverride ?: booking.itemTitle,
-          category = categoryOverride ?: booking.category,
-          bookingStatus = serverBookingStatus,
-          verificationAutomated = resp.verification_automated,
-          upiIntentUri = resp.upi_intent_uri
-        )
-        upsertDirectUpiTransactionLocked(mapped)
-        addBooking(booking)
-        mapped
-      }
-      Result.success(txn)
+      Result.success(resp)
     } catch (e: Exception) {
-      handleAuthHttpFailure(e, expireOnForbidden = false)
-      Result.failure(Exception(BackendClient.parseApiError(e), e))
+      val msg = BackendClient.parseApiError(e)
+      handleAuthHttpFailure(e, expireOnForbidden = false, parsedMessage = msg)
+      Result.failure(Exception(msg, e))
     }
   }
 
   /**
-   * Sends normalized Google Pay ActivityResult telemetry to POST /api/payments/upi/response.
-   * Server NEVER confirms a booking as PAID from client callback alone; `SUCCESS`/`SUBMITTED`
-   * transitions to `PENDING_VERIFICATION` until verified server-side.
+   * Queries authoritative backend PayPur transaction status via GET /api/v1/payments/paypur/status/{order_id}.
+   * Also refreshes user bookings from the server when settled.
    */
-  suspend fun submitGooglePayUpiResponseWithBackend(
-    paymentId: String,
-    transactionRef: String,
-    parsed: ParsedGooglePayResponse
-  ): Result<DirectUpiTransaction> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-    if (activeEnvironment == AppEnvironment.DEMO) {
-      return@withContext Result.failure(IllegalStateException("Demo Mode: Google Pay response submission is disabled."))
-    }
-    val bearer = authBearerOrNull()
-      ?: return@withContext Result.failure(IllegalStateException("Authentication required to record Google Pay response."))
-    return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).submitGooglePayUpiResponse(
-        token = bearer,
-        request = BackendGooglePayUpiResponseRequest(
-          payment_id = paymentId,
-          transaction_ref = transactionRef,
-          status = parsed.status,
-          upi_txn_id = parsed.txnId,
-          approval_ref_no = parsed.approvalRefNo,
-          response_code = parsed.responseCode,
-          amount = parsed.amount.takeIf { it.isNotBlank() },
-          raw_response = parsed.sanitizedSummary,
-          failure_reason = parsed.failureReason
-        )
-      )
-      val updated = synchronized(this@RoamingRepository) {
-        val existing = directUpiTransactions.find { it.transactionId == paymentId || it.transactionRef == transactionRef }
-        val mapped = mapGooglePayPaymentDtoToModel(resp, existing)
-        upsertDirectUpiTransactionLocked(mapped)
-        bookings.find { it.bookingId == mapped.bookingId }?.let { bk ->
-          if (!mapped.bookingStatus.isNullOrBlank()) {
-            bk.status = mapped.bookingStatus
-          }
-          bk.paymentMode = "GOOGLE_PAY_DIRECT_UPI"
-          bk.adminNotes = resp.message.ifBlank { "Google Pay status: ${mapped.verificationStatus}" }
-          _bookingsFlow.value = bookings.toList()
-        }
-        mapped
-      }
-      Result.success(updated)
-    } catch (e: Exception) {
-      handleAuthHttpFailure(e, expireOnForbidden = false)
-      Result.failure(Exception(BackendClient.parseApiError(e), e))
-    }
-  }
-
-  /**
-   * Fetches authoritative server payment status via GET /api/payments/{payment_id}/status.
-   * Only unlocks itinerary/booking settlement locally if server explicitly returns
-   * verification_status == "SUCCESS" and booking_status in ("PAID", "CONFIRMED").
-   */
-  suspend fun fetchGooglePayPaymentStatusWithBackend(
-    paymentId: String
-  ): Result<DirectUpiTransaction> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+  suspend fun fetchPayPurStatusWithBackend(
+    orderIdOrTxnId: String
+  ): Result<BackendPayPurStatusResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
     val bearer = authBearerOrNull()
       ?: return@withContext Result.failure(IllegalStateException("Authentication required to check payment status."))
     return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).getGooglePayPaymentStatus(bearer, paymentId)
-      val updated = synchronized(this@RoamingRepository) {
-        val existing = directUpiTransactions.find { it.transactionId == paymentId || it.bookingId == resp.booking_id }
-        val mapped = mapGooglePayPaymentDtoToModel(resp, existing)
-        upsertDirectUpiTransactionLocked(mapped)
-        val bkStatus = mapped.bookingStatus.uppercase()
-        val isSettled = mapped.verificationStatus == "SUCCESS" && bkStatus in setOf("PAID", "CONFIRMED")
-        bookings.find { it.bookingId == mapped.bookingId }?.let { bk ->
-          if (bkStatus.isNotBlank()) bk.status = bkStatus
-          if (isSettled && bk.category.equals("ITINERARY", ignoreCase = true) && bk.itemId.isNotBlank()) {
-            val uid = bk.userId.ifBlank { currentSessionUser?.userId.orEmpty() }
-            if (itineraryAccessEntitlements.none { it.userId == uid && it.itineraryId == bk.itemId && it.accessType == "INDIVIDUAL_PURCHASE" }) {
-              itineraryAccessEntitlements.add(
-                ItineraryAccessEntitlement(
-                  id = "ENT-ITIN-${bk.bookingId}",
-                  userId = uid,
-                  itineraryId = bk.itemId,
-                  accessType = "INDIVIDUAL_PURCHASE",
-                  grantedAt = "2026-11-25",
-                  notes = "Verified server-side via Google Pay Direct UPI (${mapped.upiTxnId.ifBlank { mapped.transactionId }})"
-                )
-              )
-              _itineraryAccessEntitlementsFlow.value = itineraryAccessEntitlements.toList()
-            }
-          }
-          _bookingsFlow.value = bookings.toList()
-        }
-        mapped
-      }
-      Result.success(updated)
-    } catch (e: Exception) {
-      handleAuthHttpFailure(e, expireOnForbidden = false)
-      Result.failure(Exception(BackendClient.parseApiError(e), e))
-    }
-  }
-
-  /**
-   * Fetches authoritative server booking payment status via GET /api/bookings/{booking_id}/payment-status.
-   */
-  suspend fun fetchBookingPaymentStatusWithBackend(
-    bookingId: String
-  ): Result<BackendBookingPaymentStatusResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-    val bearer = authBearerOrNull()
-      ?: return@withContext Result.failure(IllegalStateException("Authentication required to check booking payment status."))
-    return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).getBookingPaymentStatus(bearer, bookingId)
-      synchronized(this@RoamingRepository) {
-        resp.latest_payment?.let { dto ->
-          val existing = directUpiTransactions.find { it.transactionId == dto.payment_id || it.bookingId == bookingId }
-          val mapped = mapGooglePayPaymentDtoToModel(dto, existing)
-          upsertDirectUpiTransactionLocked(mapped)
-        }
-        bookings.find { it.bookingId == bookingId }?.let { bk ->
-          if (resp.booking_status.isNotBlank()) bk.status = resp.booking_status
-          _bookingsFlow.value = bookings.toList()
-        }
+      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).getPayPurPaymentStatus(
+        token = bearer,
+        txnIdOrOrderId = orderIdOrTxnId
+      )
+      val normStatus = resp.status.uppercase()
+      if (normStatus == "SUCCESS" || normStatus == "PAID") {
+        try { fetchBookingsFromBackend() } catch (_: Exception) {}
       }
       Result.success(resp)
     } catch (e: Exception) {
-      handleAuthHttpFailure(e, expireOnForbidden = false)
-      Result.failure(Exception(BackendClient.parseApiError(e), e))
+      val msg = BackendClient.parseApiError(e)
+      handleAuthHttpFailure(e, expireOnForbidden = false, parsedMessage = msg)
+      Result.failure(Exception(msg, e))
+    }
+  }
+
+  suspend fun fetchAdminPayPurConfigWithBackend(): Result<BackendPayPurAdminConfigResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val bearer = authBearerOrNull()
+      ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    return@withContext try {
+      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminGetPayPurConfig(bearer)
+      _payPurAdminConfigFlow.value = resp
+      Result.success(resp)
+    } catch (e: Exception) {
+      val msg = BackendClient.parseApiError(e)
+      handleAuthHttpFailure(e, expireOnForbidden = false, parsedMessage = msg)
+      Result.failure(Exception(msg, e))
+    }
+  }
+
+  suspend fun fetchAdminPayPurTransactionsWithBackend(
+    statusFilter: String? = null
+  ): Result<BackendPayPurAdminTransactionsResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val bearer = authBearerOrNull()
+      ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    return@withContext try {
+      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminListPayPurTransactions(
+        token = bearer,
+        status = statusFilter?.takeIf { it.isNotBlank() && !it.equals("ALL", ignoreCase = true) }
+      )
+      _payPurAdminTransactionsFlow.value = resp.transactions
+      Result.success(resp)
+    } catch (e: Exception) {
+      val msg = BackendClient.parseApiError(e)
+      handleAuthHttpFailure(e, expireOnForbidden = false, parsedMessage = msg)
+      Result.failure(Exception(msg, e))
+    }
+  }
+
+  suspend fun reconcileAdminPayPurWithBackend(
+    orderId: String
+  ): Result<BackendPayPurAdminReconcileResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val bearer = authBearerOrNull()
+      ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    return@withContext try {
+      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminReconcilePayPurTransaction(
+        token = bearer,
+        orderId = orderId
+      )
+      try { fetchAdminPayPurTransactionsWithBackend() } catch (_: Exception) {}
+      Result.success(resp)
+    } catch (e: Exception) {
+      val msg = BackendClient.parseApiError(e)
+      handleAuthHttpFailure(e, expireOnForbidden = false, parsedMessage = msg)
+      Result.failure(Exception(msg, e))
     }
   }
 
   /**
-   * Loads Admin reconciliation queue (Google Pay Direct UPI + historical Razorpay orders) via GET /api/admin/payments/upi.
+   * Loads historical Direct UPI records in strictly read-only mode via GET /api/v1/payments/direct-upi/transactions.
    */
   suspend fun fetchAdminGooglePayQueueWithBackend(
     verificationStatusFilter: String? = null,
@@ -4140,22 +4073,36 @@ object RoamingRepository {
     val bearer = authBearerOrNull()
       ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
     return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminListGooglePayUpiPayments(
-        token = bearer,
-        verificationStatus = verificationStatusFilter?.takeIf { it.isNotBlank() && !it.equals("ALL", ignoreCase = true) },
-        includeLegacy = includeLegacy
-      )
-      val mapped = resp.transactions.map { dto ->
-        val existing = directUpiTransactions.find { it.transactionId == dto.payment_id || it.transactionId == dto.transaction_id }
-        mapGooglePayPaymentDtoToModel(dto, existing)
+      val listResp = BackendClient.getApi(aiEngineSettings.backendUrl).listDirectUpiTransactions(bearer)
+      val mapped = listResp.transactions.map { dto ->
+        DirectUpiTransaction(
+          transactionId = dto.id,
+          bookingId = dto.booking_id,
+          customerId = dto.user_id,
+          customerName = dto.customer_name,
+          upiAccountId = "historical",
+          upiIdUsed = dto.upi_id,
+          payeeName = dto.payee_name,
+          amountInr = dto.amount_inr,
+          referenceNumber = dto.reference_number,
+          userSubmittedUtr = dto.utr_number.orEmpty(),
+          status = dto.status,
+          verificationStatus = dto.status
+        )
       }
       synchronized(this@RoamingRepository) {
         directUpiTransactions.clear()
         directUpiTransactions.addAll(mapped)
         _directUpiTransactionsFlow.value = directUpiTransactions.toList()
-        _legacyRazorpayOrdersFlow.value = resp.legacy_razorpay_orders
       }
-      Result.success(resp)
+      Result.success(
+        BackendAdminGooglePayListResponse(
+          status = "SUCCESS",
+          reconciliation_configured = false,
+          transactions = emptyList(),
+          legacy_razorpay_orders = _legacyRazorpayOrdersFlow.value
+        )
+      )
     } catch (e: Exception) {
       handleAuthHttpFailure(e, expireOnForbidden = false)
       Result.failure(Exception(BackendClient.parseApiError(e), e))
@@ -4163,9 +4110,7 @@ object RoamingRepository {
   }
 
   /**
-   * Reconciles a Google Pay Direct UPI payment on the server via POST /api/admin/payments/{payment_id}/reconcile.
-   * Requires non-empty verification_evidence when action == "APPROVE" and updates booking/invoice/ledger
-   * strictly from the authoritative backend response.
+   * Retired: Direct UPI admin reconciliation has been retired (HTTP 410). Use PayPur reconciliation.
    */
   suspend fun reconcileAdminGooglePayWithBackend(
     paymentId: String,
@@ -4173,116 +4118,36 @@ object RoamingRepository {
     verificationEvidence: String,
     utrNumber: String? = null,
     creditedAmountInr: Int? = null,
-    merchantVpa: String = GooglePayDirectUpiManager.MERCHANT_VPA,
+    merchantVpa: String = "",
     notes: String = ""
-  ): Result<BackendAdminGooglePayReconcileResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-    if (activeEnvironment == AppEnvironment.DEMO || !activeEnvironment.allowsStaffPortals) {
-      return@withContext Result.failure(IllegalStateException("Demo Mode: Admin reconciliation is disabled."))
-    }
-    if (currentSessionRole !in listOf("ADMIN", "SUPERADMIN")) {
-      return@withContext Result.failure(IllegalStateException("Unauthorized: Admin role required."))
-    }
-    val bearer = authBearerOrNull()
-      ?: return@withContext Result.failure(IllegalStateException("Admin authentication token required."))
-    val cleanEvidence = verificationEvidence.trim()
-    if (action.trim().uppercase() == "APPROVE" && cleanEvidence.length < 6) {
-      return@withContext Result.failure(IllegalArgumentException("Verification evidence (minimum 6 characters: bank reference / statement note) is required to confirm payment."))
-    }
-    return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminReconcileGooglePayPayment(
-        token = bearer,
-        paymentId = paymentId,
-        request = BackendAdminGooglePayReconcileRequest(
-          action = action.trim().uppercase(),
-          verification_evidence = cleanEvidence.ifBlank { notes.trim().ifBlank { action.trim().uppercase() } },
-          utr_number = utrNumber?.trim()?.takeIf { it.isNotBlank() },
-          credited_amount_inr = creditedAmountInr,
-          merchant_vpa = merchantVpa,
-          notes = notes.trim()
-        )
-      )
-      synchronized(this@RoamingRepository) {
-        val cleanVerif = resp.verification_status.ifBlank { action.uppercase() }.uppercase()
-        val idx = directUpiTransactions.indexOfFirst { it.transactionId == paymentId || it.transactionId == resp.transaction_id }
-        if (idx >= 0) {
-          val cur = directUpiTransactions[idx]
-          directUpiTransactions[idx] = cur.copy(
-            status = mapVerificationToLegacyUiStatus(cleanVerif),
-            verificationStatus = cleanVerif,
-            userSubmittedUtr = resp.utr_number.ifBlank { resp.upi_txn_id }.ifBlank { cur.userSubmittedUtr },
-            upiTxnId = resp.upi_txn_id.ifBlank { cur.upiTxnId },
-            reconciliationEvidence = resp.reconciliation_evidence.ifBlank { cleanEvidence },
-            verifiedBy = resp.verified_by.takeIf { it.isNotBlank() } ?: cur.verifiedBy,
-            verifiedAt = if (cleanVerif == "SUCCESS") "2026-11-25" else cur.verifiedAt,
-            bookingStatus = resp.booking_status ?: cur.bookingStatus,
-            adminNotes = notes.ifBlank { resp.message },
-            invoiceNumber = resp.invoice?.invoice_number ?: cur.invoiceNumber
-          )
-          _directUpiTransactionsFlow.value = directUpiTransactions.toList()
-        }
-        val bStatus = resp.booking_status?.uppercase().orEmpty()
-        bookings.find { it.bookingId == resp.booking_id }?.let { bk ->
-          if (bStatus.isNotBlank()) bk.status = bStatus
-          bk.adminNotes = resp.message.ifBlank { bk.adminNotes }
-          _bookingsFlow.value = bookings.toList()
-        }
-        if (cleanVerif == "SUCCESS") {
-          synchronizeBackendReconciliationResponse(
-            BackendDirectUpiReconcileResponse(
-              status = "VERIFIED",
-              transaction_id = resp.transaction_id.ifBlank { resp.payment_id },
-              booking_id = resp.booking_id,
-              utr_number = resp.utr_number.ifBlank { resp.upi_txn_id }.ifBlank { resp.reconciliation_evidence },
-              confirmed_by = resp.verified_by.ifBlank { "ADMIN_RECONCILED" },
-              message = resp.message,
-              booking = resp.booking,
-              invoice = resp.invoice,
-              ledger_entry = resp.ledger_entry,
-              membership_entitlement = resp.membership_entitlement
-            ),
-            adminNotes = notes.ifBlank { cleanEvidence }
-          )
-        }
-      }
-      Result.success(resp)
-    } catch (e: Exception) {
-      val errMsg = BackendClient.parseApiError(e)
-      handleAuthHttpFailure(e, expireOnForbidden = false, parsedMessage = errMsg)
-      Result.failure(Exception(errMsg, e))
-    }
-  }
+  ): Result<BackendAdminGooglePayReconcileResponse> =
+    Result.failure(IllegalStateException("Direct UPI reconciliation has been retired (HTTP 410). Use PayPur reconciliation."))
 
-  /**
-   * Fetches payment audit history for a specific payment via GET /api/admin/payments/{payment_id}/audit-history.
-   */
   suspend fun fetchAdminPaymentAuditHistoryWithBackend(
     paymentId: String
   ): Result<List<PaymentAuditLogEntry>> = kotlinx.coroutines.withContext(Dispatchers.IO) {
     if (currentSessionRole !in listOf("ADMIN", "SUPERADMIN")) {
       return@withContext Result.failure(IllegalStateException("Unauthorized: Admin access required."))
     }
-    val bearer = authBearerOrNull()
-      ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
     return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminGetPaymentAuditHistory(bearer, paymentId)
-      val mapped = resp.audit_logs.map { dto ->
+      fetchFinancialLedgerFromBackend()
+      val entries = financialLedger.map { entry ->
         PaymentAuditLogEntry(
-          id = dto.id,
-          paymentId = dto.payment_id,
-          bookingId = dto.booking_id,
-          actorId = dto.actor_id,
-          actorRole = dto.actor_role,
-          eventType = dto.event_type,
-          previousStatus = dto.previous_status,
-          newStatus = dto.new_status,
-          detailsJson = dto.details_json,
-          createdAt = dto.created_at
+          id = entry.id,
+          paymentId = entry.referenceId.ifBlank { entry.id },
+          bookingId = entry.bookingId,
+          actorId = entry.actorId,
+          actorRole = "ADMIN",
+          eventType = "${entry.paymentMethod}_${entry.transactionType}",
+          previousStatus = "",
+          newStatus = entry.transactionType,
+          detailsJson = "${entry.description} (amount_inr=${entry.amountInr}, ref=${entry.referenceId})",
+          createdAt = 0.0
         )
-      }
-      _selectedPaymentAuditLogsFlow.value = mapped
-      Result.success(mapped)
+      }.filter { paymentId.isBlank() || it.paymentId == paymentId || it.bookingId == paymentId }
+      _selectedPaymentAuditLogsFlow.value = entries
+      Result.success(entries)
     } catch (e: Exception) {
-      handleAuthHttpFailure(e, expireOnForbidden = false)
       Result.failure(Exception(BackendClient.parseApiError(e), e))
     }
   }
@@ -4298,182 +4163,31 @@ object RoamingRepository {
   val adminObserverObservationsFlow: StateFlow<BackendAdminObserverObservationsResponse> = _adminObserverObservationsFlow.asStateFlow()
 
   /**
-   * Retrieves the active receiving UPI configuration (`roamingiq@dbs`, `AKASH NANDKUMAR WANVE`, `DBS Bank`)
-   * from the backend (`GET /api/payments/upi/config`) and syncs `GooglePayDirectUpiManager`.
-   */
-  suspend fun fetchActiveUpiConfigWithBackend(): Result<BackendActiveUpiConfigResponse> =
-    kotlinx.coroutines.withContext(Dispatchers.IO) {
-      return@withContext try {
-        val resp = BackendClient.getApi(aiEngineSettings.backendUrl).getActiveUpiConfig()
-        GooglePayDirectUpiManager.updateMerchantConfig(
-          vpa = resp.upi_id.ifBlank { resp.merchant_vpa },
-          payeeName = resp.payee_name,
-          bankName = resp.bank_name
-        )
-        MerchantUpiObserverService.setObserverEnabled(resp.observer_enabled)
-        if (resp.whitelisted_bank_packages.isNotEmpty()) {
-          MerchantUpiObserverService.updateWhitelistedPackages(resp.whitelisted_bank_packages)
-        }
-        val enabledApps = resp.supported_apps.associateBy { it.code.uppercase() }
-        updatePaymentProviderConfig(
-          PaymentProviderConfig(
-            googlePayEnabled = enabledApps["GPAY"]?.enabled ?: true,
-            phonePeEnabled = enabledApps["PHONEPE"]?.enabled ?: true,
-            paytmEnabled = enabledApps["PAYTM"]?.enabled ?: true,
-            bhimEnabled = enabledApps["BHIM"]?.enabled ?: true,
-            qrUpiEnabled = enabledApps["QR_UPI"]?.enabled ?: true,
-            razorpayEnabled = platformSettings.paymentProviders.razorpayEnabled
-          )
-        )
-        _activeUpiConfigFlow.value = resp
-        Result.success(resp)
-      } catch (e: Exception) {
-        Result.failure(Exception(BackendClient.parseApiError(e), e))
-      }
-    }
-
-  /**
-   * Persists admin-updated UPI ID, payee display name, bank name, and safety flags to the backend
-   * (`POST /api/admin/payments/upi/config`) and mirrors to Firestore `platform_settings/upi_config`.
+   * Retired: Direct UPI configuration has been retired. PayPur is the sole active gateway.
    */
   suspend fun updateAdminUpiConfigWithBackend(
     upiId: String,
     payeeName: String,
-    bankName: String = "DBS Bank",
+    bankName: String = "",
     accountMode: String = "MERCHANT",
     livePaymentsEnabled: Boolean = false,
     observerEnabled: Boolean = false,
     supportedApps: List<BackendSupportedUpiAppDto>? = null
-  ): Result<BackendActiveUpiConfigResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-    val cleanVpa = upiId.trim().lowercase()
-    val cleanPayee = payeeName.trim()
-    val cleanBank = bankName.trim().ifBlank { "DBS Bank" }
-    GooglePayDirectUpiManager.updateMerchantConfig(cleanVpa, cleanPayee, cleanBank)
-    MerchantUpiObserverService.setObserverEnabled(observerEnabled)
-
-    val bearer = authBearerOrNull()
-    if (bearer == null) {
-      val localResp = _activeUpiConfigFlow.value.copy(
-        upi_id = cleanVpa,
-        merchant_vpa = cleanVpa,
-        payee_name = cleanPayee,
-        bank_name = cleanBank,
-        account_mode = accountMode,
-        live_payments_enabled = livePaymentsEnabled,
-        observer_enabled = observerEnabled,
-        automatic_payment_approval = false,
-        message = "UPI settings updated locally ($cleanVpa / $cleanPayee). Sign in as Admin to sync to Cloud Run."
-      )
-      _activeUpiConfigFlow.value = localResp
-      return@withContext Result.success(localResp)
-    }
-
-    return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminUpdateUpiConfig(
-        token = bearer,
-        request = BackendAdminUpiConfigUpdateRequest(
-          upi_id = cleanVpa,
-          payee_name = cleanPayee,
-          bank_name = cleanBank,
-          account_mode = accountMode,
-          live_payments_enabled = livePaymentsEnabled,
-          observer_enabled = observerEnabled,
-          automatic_payment_approval = false,
-          supported_apps = supportedApps
-        )
-      )
-      GooglePayDirectUpiManager.updateMerchantConfig(resp.upi_id, resp.payee_name, resp.bank_name)
-      _activeUpiConfigFlow.value = resp
-      try {
-        com.google.firebase.firestore.FirebaseFirestore.getInstance()
-          .collection("platform_settings")
-          .document("upi_config")
-          .set(
-            mapOf(
-              "upi_id" to resp.upi_id,
-              "payee_name" to resp.payee_name,
-              "bank_name" to resp.bank_name,
-              "account_mode" to resp.account_mode,
-              "live_payments_enabled" to resp.live_payments_enabled,
-              "observer_enabled" to resp.observer_enabled,
-              "automatic_payment_approval" to false,
-              "updated_at" to System.currentTimeMillis()
-            )
-          )
-      } catch (_: Exception) {
-      }
-      Result.success(resp)
-    } catch (e: Exception) {
-      handleAuthHttpFailure(e, expireOnForbidden = false)
-      Result.failure(Exception(BackendClient.parseApiError(e), e))
-    }
-  }
+  ): Result<BackendActiveUpiConfigResponse> =
+    Result.failure(IllegalStateException("Direct UPI configuration has been retired (HTTP 410). PayPur is the sole active gateway."))
 
   /**
-   * Sends a filtered merchant credit notification observation from `MerchantUpiObserverService`
-   * to `POST /api/payments/observer/ingest` for candidate order matching.
+   * Retired: Merchant UPI Observer ingestion has been retired (HTTP 410).
    */
   suspend fun ingestMerchantCreditObservationWithBackend(
     parsed: ParsedMerchantCreditNotification,
     deviceId: String = "OBS-AND-MERCHANT"
-  ): Result<BackendObserverCreditIngestResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-    val bearer = authBearerOrNull()
-      ?: return@withContext Result.failure(IllegalStateException("Admin authentication required for observer ingestion."))
-    return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).ingestObserverCreditNotification(
-        token = bearer,
-        request = BackendObserverCreditIngestRequest(
-          device_id = deviceId,
-          bank_package = parsed.bankPackage,
-          notification_title = parsed.title,
-          notification_text = parsed.sanitizedText,
-          amount_inr = parsed.amountInr,
-          utr_number = parsed.utrNumber,
-          observed_at = parsed.observedAtEpochSec
-        )
-      )
-      fetchAdminObserverObservationsWithBackend()
-      Result.success(resp)
-    } catch (e: Exception) {
-      Result.failure(Exception(BackendClient.parseApiError(e), e))
-    }
-  }
+  ): Result<BackendObserverCreditIngestResponse> =
+    Result.failure(IllegalStateException("Merchant UPI Observer ingestion has been retired (HTTP 410)."))
 
-  suspend fun registerObserverDeviceWithBackend(
-    deviceId: String,
-    deviceName: String,
-    permissionGranted: Boolean
-  ): Result<BackendObserverDeviceRegisterResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
-    val bearer = authBearerOrNull()
-      ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
-    return@withContext try {
-      val resp = BackendClient.getApi(aiEngineSettings.backendUrl).registerObserverDevice(
-        token = bearer,
-        request = BackendObserverDeviceRegisterRequest(
-          device_id = deviceId,
-          device_name = deviceName,
-          notification_listener_granted = permissionGranted
-        )
-      )
-      fetchAdminObserverObservationsWithBackend()
-      Result.success(resp)
-    } catch (e: Exception) {
-      Result.failure(Exception(BackendClient.parseApiError(e), e))
-    }
-  }
+  
 
-  suspend fun fetchAdminObserverObservationsWithBackend(): Result<BackendAdminObserverObservationsResponse> =
-    kotlinx.coroutines.withContext(Dispatchers.IO) {
-      val bearer = authBearerOrNull()
-        ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
-      return@withContext try {
-        val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminListObserverObservations(bearer)
-        _adminObserverObservationsFlow.value = resp
-        Result.success(resp)
-      } catch (e: Exception) {
-        Result.failure(Exception(BackendClient.parseApiError(e), e))
-      }
-    }
+  
 
   private val razorpayInFlightLock = Any()
   private val inFlightRazorpayOrderBookings = mutableSetOf<String>()
@@ -6142,6 +5856,38 @@ object RoamingRepository {
     return Result.failure(IllegalArgumentException("Request not found."))
   }
 
+  suspend fun adminAllotWalletWithBackend(userId: String, amountInr: Double, reason: String): Result<BackendGenericStatusResponse> =
+    kotlinx.coroutines.withContext(Dispatchers.IO) {
+      val bearer = authBearerOrNull()
+        ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+      return@withContext try {
+        val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminAllotWallet(
+          token = bearer,
+          userId = userId,
+          request = BackendAdminAllotWalletRequest(amount_inr = amountInr, reason = reason)
+        )
+        Result.success(resp)
+      } catch (e: Exception) {
+        Result.failure(Exception(BackendClient.parseApiError(e), e))
+      }
+    }
+
+  suspend fun adminAllotCoinsWithBackend(userId: String, coins: Int, reason: String): Result<BackendGenericStatusResponse> =
+    kotlinx.coroutines.withContext(Dispatchers.IO) {
+      val bearer = authBearerOrNull()
+        ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+      return@withContext try {
+        val resp = BackendClient.getApi(aiEngineSettings.backendUrl).adminAllotCoins(
+          token = bearer,
+          userId = userId,
+          request = BackendAdminAllotCoinsRequest(coins_delta = coins, reason = reason)
+        )
+        Result.success(resp)
+      } catch (e: Exception) {
+        Result.failure(Exception(BackendClient.parseApiError(e), e))
+      }
+    }
+
   fun adminGrantWalletCredits(userId: String, amountInr: Double, reason: String): Boolean {
     val wallet = getUserWallet(userId)
     wallet.balanceInr += amountInr
@@ -6158,6 +5904,16 @@ object RoamingRepository {
 
     auditLogs.add(0, AuditLogEntry("log_${System.currentTimeMillis()}", "ADMIN_WALLET_GRANT", currentSessionUser?.userId ?: "admin", "2026-11-29", "Granted ₹$amountInr to $userId. Reason: $reason"))
     scope.launch(Dispatchers.IO) {
+      val bearer = authBearerOrNull()
+      if (bearer != null) {
+        try {
+          BackendClient.getApi(aiEngineSettings.backendUrl).adminAllotWallet(
+            token = bearer,
+            userId = userId,
+            request = BackendAdminAllotWalletRequest(amount_inr = amountInr, reason = reason)
+          )
+        } catch (_: Exception) {}
+      }
       try {
         FirestoreRepository.logAdminAction("ADMIN_WALLET_GRANT", "Granted ₹$amountInr to $userId. Reason: $reason")
       } catch (_: Exception) {}
@@ -6172,6 +5928,16 @@ object RoamingRepository {
 
     auditLogs.add(0, AuditLogEntry("log_${System.currentTimeMillis()}", "ADMIN_REWARD_COINS_GRANT", currentSessionUser?.userId ?: "admin", "2026-11-29", "Granted $coins RoamingCoins to $userId. Reason: $reason"))
     scope.launch(Dispatchers.IO) {
+      val bearer = authBearerOrNull()
+      if (bearer != null) {
+        try {
+          BackendClient.getApi(aiEngineSettings.backendUrl).adminAllotCoins(
+            token = bearer,
+            userId = userId,
+            request = BackendAdminAllotCoinsRequest(coins_delta = coins, reason = reason)
+          )
+        } catch (_: Exception) {}
+      }
       try {
         FirestoreRepository.logAdminAction("ADMIN_REWARD_COINS_GRANT", "Granted $coins RoamingCoins to $userId. Reason: $reason")
       } catch (_: Exception) {}

@@ -553,7 +553,7 @@ fun AdminOperatorsAndBookingsScreen(
                                 Icon(Icons.Default.CalendarToday, contentDescription = null, tint = TextMuted, modifier = Modifier.size(13.dp))
                                 Text("Date: ${booking.date}", fontSize = 11.5.sp, color = TextSecondary)
                               }
-                              Text("Mode: ${booking.paymentMode.ifBlank { "Direct UPI" }}", fontSize = 11.sp, color = TextMuted)
+                              Text("Mode: ${booking.paymentMode.ifBlank { "PAYPUR" }}", fontSize = 11.sp, color = TextMuted)
                             }
                           }
                         }

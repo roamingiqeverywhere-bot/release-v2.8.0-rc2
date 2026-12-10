@@ -352,14 +352,10 @@ class TestAuditRemediation250(unittest.IsolatedAsyncioTestCase):
                 (now,),
             )
 
-        # 1. Duplicate Direct UPI initiation returns existing pending transaction without inserting a 2nd row
-        init1 = await initiate_direct_upi_payment(DirectUpiInitiateRequest(booking_id="BK_UPI_DUP"), current_user=cust)
-        init2 = await initiate_direct_upi_payment(DirectUpiInitiateRequest(booking_id="BK_UPI_DUP"), current_user=cust)
-        self.assertEqual(init1["transaction_id"], init2["transaction_id"])
-        self.assertTrue(init2.get("duplicate_prevented"))
-        with connect() as c:
-            cnt = c.execute("SELECT COUNT(*) FROM direct_upi_transactions WHERE booking_id='BK_UPI_DUP'").fetchone()[0]
-        self.assertEqual(cnt, 1)
+        # 1. Direct UPI is retired -> raises 410 Gone
+        with self.assertRaises(HTTPException) as ctx:
+            await initiate_direct_upi_payment(DirectUpiInitiateRequest(booking_id="BK_UPI_DUP"), current_user=cust)
+        self.assertEqual(ctx.exception.status_code, 410)
 
         # 2. Operator & non-owner cannot request refunds
         with self.assertRaises(HTTPException) as cm_op:
@@ -424,7 +420,8 @@ class TestAuditRemediation250(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(cm_again.exception.status_code, 409)
 
-        # 5. Razorpay refund.processed webhook idempotency & DEBIT ledger
+        # 5. Retired Razorpay webhook returns HTTP 410 Gone and does not mutate historical booking/ledger,
+        # while the historical Razorpay booking remains readable and refundable via active refund workflow.
         with connect() as c:
             c.execute(
                 """
@@ -451,16 +448,49 @@ class TestAuditRemediation250(unittest.IsolatedAsyncioTestCase):
         }
         raw_bytes = json.dumps(wh_payload).encode("utf-8")
         sig = hmac.new(settings.RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), raw_bytes, hashlib.sha256).hexdigest()
-        wh_res1 = await razorpay_webhook(FakeWebhookRequest(wh_payload), x_razorpay_signature=sig)
-        self.assertEqual(wh_res1["status"], "processed")
-        wh_res2 = await razorpay_webhook(FakeWebhookRequest(wh_payload), x_razorpay_signature=sig)
-        self.assertEqual(wh_res2["status"], "duplicate_skipped")
+        with self.assertRaises(HTTPException) as cm_wh:
+            await razorpay_webhook(FakeWebhookRequest(wh_payload), x_razorpay_signature=sig)
+        self.assertEqual(cm_wh.exception.status_code, 410)
+
         with connect() as c:
-            bk_wh = c.execute("SELECT status FROM bookings WHERE id='BK_RZP_WH'").fetchone()
-            led_wh = c.execute("SELECT transaction_type, amount_inr FROM financial_ledger WHERE booking_id='BK_RZP_WH'").fetchone()
-        self.assertEqual(bk_wh["status"], "REFUNDED")
-        self.assertEqual(led_wh["transaction_type"], "DEBIT")
-        self.assertEqual(led_wh["amount_inr"], 2500)
+            bk_wh = c.execute("SELECT status, payment_mode FROM bookings WHERE id='BK_RZP_WH'").fetchone()
+            led_wh = c.execute("SELECT COUNT(*) AS cnt FROM financial_ledger WHERE booking_id='BK_RZP_WH'").fetchone()
+        self.assertEqual(bk_wh["status"], "PAID")
+        self.assertEqual(bk_wh["payment_mode"], "RAZORPAY")
+        self.assertEqual(led_wh["cnt"], 0)
+
+        # Historical Razorpay booking can still be refunded cleanly through the active refund endpoints
+        rf_hist = await request_refund(
+            RefundRequestPayload(booking_id="BK_RZP_WH", reason="Historical booking schedule change"),
+            current_user=cust,
+        )
+        self.assertEqual(rf_hist["status"], "REQUESTED")
+        with self.assertRaises(HTTPException) as cm_unconfirmed:
+            await process_refund(
+                rf_hist["refund_id"],
+                RefundProcessPayload(decision="COMPLETE", gateway_refund_id="rfnd_rzp_887766", admin_notes="Unconfirmed attempt"),
+                authorization=admin_auth_header,
+            )
+        self.assertEqual(cm_unconfirmed.exception.status_code, 409)
+
+        done_hist = await process_refund(
+            rf_hist["refund_id"],
+            RefundProcessPayload(
+                decision="COMPLETE",
+                gateway_refund_id="rfnd_rzp_887766",
+                admin_notes="Historical refund settled",
+                manual_settlement_confirmed=True,
+            ),
+            authorization=admin_auth_header,
+        )
+        self.assertEqual(done_hist["status"], "REFUNDED")
+        self.assertEqual(done_hist["booking_status"], "REFUNDED")
+        with connect() as c:
+            bk_wh_after = c.execute("SELECT status FROM bookings WHERE id='BK_RZP_WH'").fetchone()
+            led_wh_after = c.execute("SELECT transaction_type, amount_inr FROM financial_ledger WHERE booking_id='BK_RZP_WH'").fetchone()
+        self.assertEqual(bk_wh_after["status"], "REFUNDED")
+        self.assertEqual(led_wh_after["transaction_type"], "DEBIT")
+        self.assertEqual(led_wh_after["amount_inr"], 2500)
 
 
 if __name__ == "__main__":

@@ -68,8 +68,10 @@ from .api.endpoints import (
     ai, chat, planner, destinations, admin, research, knowledge, trips,
     bus_routes, auth, bookings, operators, payments, expenses,
     packages, activities, community, chat_community, support, media, notifications,
-    itineraries, excel, private_storage, google_pay_upi, wallet
+    itineraries, excel, private_storage, wallet, paypur
 )
+from .api.endpoints.paypur import run_paypur_background_reconciliation
+import asyncio
 
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
@@ -81,7 +83,9 @@ async def lifespan(app_instance: FastAPI):
             bus_route_service.ensure_tables()
         except Exception:
             pass
+    reconcile_task = asyncio.create_task(run_paypur_background_reconciliation())
     yield
+    reconcile_task.cancel()
 
 app = FastAPI(
     title="RoamingIQ Backend API",
@@ -891,7 +895,8 @@ app.include_router(wallet.router, prefix="/api/v1")
 app.include_router(bookings.router, prefix="/api/v1")
 app.include_router(operators.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")
-app.include_router(google_pay_upi.router, prefix="/api")
+app.include_router(paypur.router, prefix="/api")
+app.include_router(paypur.router, prefix="/api/v1")
 
 # Packages & Activities Endpoints
 app.include_router(packages.router, prefix="/api/v1")

@@ -333,21 +333,15 @@ fun BookingsScreen(
 
   // Modals
   bookingForPayment?.let { booking ->
-    DirectUpiPaymentDialog(
+    PayPurPaymentDialog(
       booking = booking,
-      onDismiss = {
+      onPaymentStatusUpdated = {
         bookingForPayment = null
         coroutineScope.launch { RoamingRepository.fetchBookingsFromBackend() }
       },
-      onPaymentSubmitted = { txn ->
-        Toast.makeText(
-          context,
-          "Google Pay payment ${txn.verificationStatus} for ${booking.referenceNumber} (${txn.transactionId}).",
-          Toast.LENGTH_LONG
-        ).show()
-        bookingForPayment = null
-        coroutineScope.launch { RoamingRepository.fetchBookingsFromBackend() }
-      }
+      onDismiss = { bookingForPayment = null },
+      itemTitleOverride = booking.itemTitle,
+      categoryOverride = booking.category
     )
   }
 
@@ -548,7 +542,7 @@ fun BookingCardItem(
             modifier = Modifier.weight(1f).testTag("booking_submit_utr_or_status_button")
           ) {
             Text(
-              "UPI Status / UTR",
+              "PayPur Status",
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
               color = AccentOrange

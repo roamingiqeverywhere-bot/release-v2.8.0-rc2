@@ -537,7 +537,7 @@ fun OperatorPortalScreen(onBack: () -> Unit) {
                   Text("Guest: ${booking.guestName} • ${booking.datesSubtitle}", fontSize = 12.sp, color = TextSecondary)
                   Text("Booking Amount: ${booking.amount}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PrimaryTeal)
                   Text(
-                    "Payment: ${booking.paymentMode.ifBlank { "GOOGLE_PAY_DIRECT_UPI" }} • $paymentLabel",
+                    "Payment: ${booking.paymentMode.ifBlank { "PAYPUR" }} • $paymentLabel",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = if (statusUpper in setOf("PAID", "CONFIRMED", "COMPLETED")) StatusGreen else AccentOrange

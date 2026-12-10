@@ -5,7 +5,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.*
-import com.example.ui.screens.DirectUpiPaymentDialog
 import com.example.ui.screens.HomeFeedScreen
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.runBlocking
@@ -227,37 +226,6 @@ class EnvironmentSeparationAndPreviewParityTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("environment_indicator_badge").assertExists()
         composeTestRule.onNodeWithText("PREVIEW").assertExists()
-    }
-
-    @Test
-    fun `DirectUpiPaymentDialog blocks real UPI actions in DEMO mode`() {
-        RoamingRepository.enterDemoMode()
-        val demoBooking = BookingRecord(
-            bookingId = "DEMO-BK-777",
-            userId = "demo_explorer",
-            itemTitle = "Konkan Explorer (Sample)",
-            category = "PACKAGE",
-            amountPaidInr = 12500,
-            status = "SIMULATED",
-            date = "2026-12-20",
-            referenceNumber = "DEMO-REF-777"
-        )
-
-        composeTestRule.setContent {
-            MyApplicationTheme {
-                DirectUpiPaymentDialog(
-                    booking = demoBooking,
-                    onPaymentSubmitted = {},
-                    onDismiss = {}
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("demo_payment_blocked_banner").assertExists()
-        composeTestRule.onNodeWithTag("pay_with_google_pay_button").assertIsNotEnabled()
-        composeTestRule.onNodeWithTag("pay_with_razorpay_button").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("direct_upi_utr_input").assertDoesNotExist()
     }
 
     @Test

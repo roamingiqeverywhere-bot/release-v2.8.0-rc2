@@ -66,7 +66,7 @@ fun BusDetailsScreen(
   var couponMessage by remember { mutableStateOf<String?>(null) }
 
   var showReviewModal by remember { mutableStateOf(false) }
-  var pendingDirectUpiBooking by remember { mutableStateOf<BookingRecord?>(null) }
+  var pendingPayPurBooking by remember { mutableStateOf<BookingRecord?>(null) }
 
   // Initial seat selection default if none selected
   LaunchedEffect(layoutSeats) {
@@ -508,7 +508,7 @@ fun BusDetailsScreen(
           ) {
             Text(
               if (bus.isLiveConnected) {
-                "Payment: Google Pay (Direct UPI) — Confirmed after server verification"
+                "Payment: PayPur Secure Checkout — Confirmed after server verification"
               } else {
                 "Mode: Assisted Operator Confirmation (No upfront instant charge)"
               },
@@ -539,7 +539,7 @@ fun BusDetailsScreen(
                   guestName = passengerName,
                   guestPhone = passengerPhone,
                   amountInr = finalPayablePrice,
-                  paymentMode = "GOOGLE_PAY_DIRECT_UPI",
+                  paymentMode = "PAYPUR",
                   datesSubtitleOverride = "28 Nov • Seat(s) ${seatList.joinToString(", ")} • ${bus.operator}"
                 )
                 res.onSuccess { backendRec ->
@@ -548,7 +548,7 @@ fun BusDetailsScreen(
                     Toast.makeText(context, "Demo Mode: Simulated bus booking ${backendRec.bookingId}.", Toast.LENGTH_LONG).show()
                     onBookingConfirmed()
                   } else {
-                    pendingDirectUpiBooking = backendRec
+                    pendingPayPurBooking = backendRec
                   }
                 }.onFailure { err ->
                   Toast.makeText(context, err.message ?: "Unable to initiate bus booking.", Toast.LENGTH_LONG).show()
@@ -619,7 +619,7 @@ fun BusDetailsScreen(
           modifier = Modifier.testTag("pay_now_button")
         ) {
           Text(
-            if (bus.isLiveConnected) "Pay ₹$finalPayablePrice with Google Pay" else "Submit Booking Request (₹$finalPayablePrice Indicative)",
+            if (bus.isLiveConnected) "Pay ₹$finalPayablePrice with PayPur" else "Submit Booking Request (₹$finalPayablePrice Indicative)",
             color = Color.White,
             fontWeight = FontWeight.Bold
           )
@@ -633,18 +633,16 @@ fun BusDetailsScreen(
     )
   }
 
-  pendingDirectUpiBooking?.let { pendingBooking ->
-    DirectUpiPaymentDialog(
-      booking = pendingBooking,
-      onPaymentSubmitted = { txn ->
-        selectedSeatIds.forEach { seatId ->
-          RoamingRepository.holdBusSeat(bus.id, seatId, pendingBooking.userId)
-        }
-        pendingDirectUpiBooking = null
-        Toast.makeText(context, "Google Pay payment ${txn.verificationStatus}: ${txn.transactionId}", Toast.LENGTH_LONG).show()
+  pendingPayPurBooking?.let { bk ->
+    PayPurPaymentDialog(
+      booking = bk,
+      onPaymentStatusUpdated = {
+        pendingPayPurBooking = null
         onBookingConfirmed()
       },
-      onDismiss = { pendingDirectUpiBooking = null }
+      onDismiss = { pendingPayPurBooking = null },
+      itemTitleOverride = bk.itemTitle,
+      categoryOverride = "BUS"
     )
   }
 }

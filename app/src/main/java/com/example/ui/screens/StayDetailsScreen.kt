@@ -44,6 +44,7 @@ fun StayDetailsScreen(
   onBookingConfirmed: () -> Unit
 ) {
   val context = LocalContext.current
+  val coroutineScope = rememberCoroutineScope()
   var selectedTab by remember { mutableIntStateOf(0) }
   val tabs = listOf("Rooms", "About", "Amenities", "Policies")
 
@@ -79,7 +80,8 @@ fun StayDetailsScreen(
   var couponCode by remember { mutableStateOf("") }
   var discountAmount by remember { mutableIntStateOf(0) }
   var couponMessage by remember { mutableStateOf("") }
-  var selectedPaymentMode by remember { mutableStateOf("Google Pay") }
+  var selectedPaymentMode by remember { mutableStateOf("PayPur") }
+  var pendingPayPurBooking by remember { mutableStateOf<BookingRecord?>(null) }
   var confirmedBookingRecord by remember { mutableStateOf<BookingRecord?>(null) }
   var isProcessingBooking by remember { mutableStateOf(false) }
 
@@ -941,8 +943,8 @@ fun StayDetailsScreen(
               ) {
                 Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = PrimaryTeal, modifier = Modifier.size(18.dp))
                 Column {
-                  Text("GOOGLE PAY DIRECT UPI", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PrimaryTeal)
-                  Text("Pay directly with Google Pay (roamingiq@ptyes). Confirmed once server verification settles.", fontSize = 11.sp, color = TextSecondary)
+                  Text("PAYPUR SECURE CHECKOUT", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PrimaryTeal)
+                  Text("Pay securely via PayPur. Booking confirms only after authoritative server verification.", fontSize = 11.sp, color = TextSecondary)
                 }
               }
             }
@@ -953,8 +955,8 @@ fun StayDetailsScreen(
               border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal),
               modifier = Modifier
                 .fillMaxWidth()
-                .clickable { selectedPaymentMode = "Google Pay" }
-                .testTag("checkout_google_pay_option")
+                .clickable { selectedPaymentMode = "PayPur" }
+                .testTag("checkout_paypur_option")
             ) {
               Row(
                 modifier = Modifier.padding(12.dp),
@@ -962,33 +964,18 @@ fun StayDetailsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
               ) {
                 Column(modifier = Modifier.weight(1f)) {
-                  Text("Google Pay", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextPrimary)
-                  Text("Pay directly via Google Pay (UPI • INR)", fontSize = 12.sp, color = TextSecondary)
+                  Text("PayPur", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = TextPrimary)
+                  Text("Authoritative server-verified UPI checkout (INR)", fontSize = 12.sp, color = TextSecondary)
                 }
                 RadioButton(
                   selected = true,
-                  onClick = { selectedPaymentMode = "Google Pay" },
+                  onClick = { selectedPaymentMode = "PayPur" },
                   colors = RadioButtonDefaults.colors(selectedColor = PrimaryTeal)
                 )
               }
             }
 
-            val bookingCoroutineScope = rememberCoroutineScope()
-            var showDirectUpiModal by remember { mutableStateOf(false) }
-            var pendingBookingForUpi by remember { mutableStateOf<BookingRecord?>(null) }
 
-            if (showDirectUpiModal && pendingBookingForUpi != null) {
-              DirectUpiPaymentDialog(
-                booking = pendingBookingForUpi!!,
-                onPaymentSubmitted = { txn ->
-                  showDirectUpiModal = false
-                  confirmedBookingRecord = pendingBookingForUpi
-                  checkoutStep = 5
-                  Toast.makeText(context, "Google Pay Payment ${txn.verificationStatus}: ${txn.transactionId}", Toast.LENGTH_LONG).show()
-                },
-                onDismiss = { showDirectUpiModal = false }
-              )
-            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
               OutlinedButton(
@@ -1006,7 +993,7 @@ fun StayDetailsScreen(
                   }
 
                   isProcessingBooking = true
-                  bookingCoroutineScope.launch {
+                  coroutineScope.launch {
                     val res = RoamingRepository.createBookingWithBackend(
                       itemId = stay.id,
                       itemTitle = "${stay.name} (${selectedRoom?.name ?: "Room"})",
@@ -1017,18 +1004,16 @@ fun StayDetailsScreen(
                       subItemId = selectedRoom?.id ?: "r1",
                       guestName = leadGuestName,
                       amountInr = totalPayable,
-                      paymentMode = "GOOGLE_PAY_DIRECT_UPI",
+                      paymentMode = "PAYPUR",
                       datesSubtitleOverride = "$checkInDate - $checkOutDate ($nights Nights)"
                     )
                     isProcessingBooking = false
                     res.onSuccess { backendRecord ->
-                      if (backendRecord.status != "SIMULATED") {
-                        pendingBookingForUpi = backendRecord
-                        showDirectUpiModal = true
-                      } else {
-                        confirmedBookingRecord = backendRecord
-                        checkoutStep = 5
+                      confirmedBookingRecord = backendRecord
+                      if (backendRecord.status != "SIMULATED" && backendRecord.status != "CONFIRMED" && backendRecord.status != "PAID") {
+                        pendingPayPurBooking = backendRecord
                       }
+                      checkoutStep = 5
                     }.onFailure { err ->
                       Toast.makeText(context, err.message ?: "Booking submission failed.", Toast.LENGTH_LONG).show()
                     }
@@ -1045,7 +1030,7 @@ fun StayDetailsScreen(
                   CircularProgressIndicator(modifier = Modifier.size(20.dp), color = DarkNavyBg)
                 } else {
                   Text(
-                    "Pay ₹$totalPayable with Google Pay",
+                    "Pay ₹$totalPayable with PayPur",
                     color = DarkNavyBg,
                     fontWeight = FontWeight.Bold
                   )
@@ -1070,7 +1055,7 @@ fun StayDetailsScreen(
               Text(
                 when (confirmedBookingRecord?.status) {
                   "CONFIRMED", "PAID" -> "Booking Confirmed!"
-                  "AWAITING_UPI_VERIFICATION", "PAYMENT_PENDING" -> "Google Pay Payment Pending Verification"
+                  "AWAITING_UPI_VERIFICATION", "PAYMENT_PENDING" -> "PayPur Payment Pending Verification"
                   else -> "Booking Request Submitted!"
                 },
                 fontWeight = FontWeight.Bold,
@@ -1095,9 +1080,9 @@ fun StayDetailsScreen(
 
               Text(
                 if (isConfirmed) {
-                  "Your Google Pay payment is verified and your stay voucher is unlocked in My Trips."
+                  "Your PayPur payment is verified and your stay voucher is unlocked in My Trips."
                 } else {
-                  "Your Google Pay transfer is pending verification. Once verified on our server, your booking confirmation and voucher will unlock in My Trips."
+                  "Your booking is awaiting PayPur payment verification. Once confirmed by the server, your booking voucher will unlock in My Trips."
                 },
                 fontSize = 12.sp,
                 color = TextSecondary,
@@ -1123,5 +1108,17 @@ fun StayDetailsScreen(
         }
       }
     }
+  }
+
+  pendingPayPurBooking?.let { bk ->
+    PayPurPaymentDialog(
+      booking = bk,
+      onPaymentStatusUpdated = { verifiedStatus ->
+        confirmedBookingRecord = confirmedBookingRecord?.copy(status = verifiedStatus)
+      },
+      onDismiss = { pendingPayPurBooking = null },
+      itemTitleOverride = bk.itemTitle,
+      categoryOverride = "STAY"
+    )
   }
 }

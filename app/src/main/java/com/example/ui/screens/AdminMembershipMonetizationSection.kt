@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.*
@@ -144,16 +145,23 @@ fun AdminMembershipMonetizationSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
               ) {
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                   Text("Selected Free Itineraries", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = PrimaryTeal)
-                  Text("Permanently accessible to all travelers at no cost", fontSize = 11.sp, color = TextSecondary)
+                  Text("Permanently accessible to all travelers at no cost", fontSize = 11.sp, color = TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Text(
-                  "${freeIds.size} / 50 Selected",
-                  fontWeight = FontWeight.Bold,
-                  fontSize = 15.sp,
-                  color = if (freeIds.size <= 50) PrimaryTeal else Color(0xFFFF5252)
-                )
+                Surface(
+                  shape = RoundedCornerShape(8.dp),
+                  color = if (freeIds.size <= 50) PrimaryTeal.copy(alpha = 0.15f) else Color(0xFFFF5252).copy(alpha = 0.15f),
+                  border = androidx.compose.foundation.BorderStroke(1.dp, if (freeIds.size <= 50) PrimaryTeal else Color(0xFFFF5252))
+                ) {
+                  Text(
+                    "${freeIds.size}/50",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = if (freeIds.size <= 50) PrimaryTeal else Color(0xFFFF5252),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                  )
+                }
               }
             }
 

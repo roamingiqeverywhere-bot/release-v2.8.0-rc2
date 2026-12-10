@@ -272,7 +272,7 @@ fun MembershipPlansScreen(
               modifier = Modifier.fillMaxWidth().testTag("demo_payment_blocked_banner")
             ) {
               Text(
-                "Demo Mode: Membership payment & Google Pay checkout are disabled.",
+                "Demo Mode: Membership payment & PayPur checkout are disabled.",
                 fontSize = 11.sp,
                 color = TextPrimary,
                 fontWeight = FontWeight.SemiBold,
@@ -287,10 +287,9 @@ fun MembershipPlansScreen(
             border = BorderStroke(1.dp, PrimaryTeal.copy(alpha = 0.55f))
           ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Text("Google Pay (Direct UPI)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PrimaryTeal)
-              Text("Payee: RoamingIQ (roamingiq@ptyes)", fontSize = 11.sp, color = TextSecondary)
+              Text("PayPur Secure Checkout", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = PrimaryTeal)
               Text("Amount: ₹${plan.priceInr} INR", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ElectricOrange)
-              Text("Membership stays pending until Google Pay payment is verified on the server.", fontSize = 10.sp, color = TextMuted)
+              Text("Membership activates automatically once PayPur payment is verified on the server.", fontSize = 10.sp, color = TextMuted)
             }
           }
         }
@@ -304,7 +303,7 @@ fun MembershipPlansScreen(
               try {
                 val mem = RoamingRepository.purchaseMembership(
                   planId = plan.id,
-                  paymentMethod = "GOOGLE_PAY_DIRECT_UPI",
+                  paymentMethod = "PAYPUR",
                   userId = currentUserId,
                   userUtr = ""
                 )
@@ -320,7 +319,7 @@ fun MembershipPlansScreen(
                   operatorId = "op_roamingiq",
                   guestName = RoamingRepository.currentSessionUser?.displayName ?: "Traveler",
                   itemId = plan.id,
-                  paymentMode = "GOOGLE_PAY_DIRECT_UPI"
+                  paymentMode = "PAYPUR"
                 )
                 pendingMembershipForGpay = mem to bookingRecord
                 selectedPlanForCheckout = null
@@ -338,7 +337,7 @@ fun MembershipPlansScreen(
           if (isProcessing) {
             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
           } else {
-            Text(if (isDemoBlocked) "Disabled in Demo" else "Pay via UPI (All Apps & QR)")
+            Text(if (isDemoBlocked) "Disabled in Demo" else "Pay ₹${plan.priceInr} with PayPur")
           }
         }
       },
@@ -354,19 +353,21 @@ fun MembershipPlansScreen(
   }
 
   pendingMembershipForGpay?.let { (mem, bookingRecord) ->
-    DirectUpiPaymentDialog(
+    PayPurPaymentDialog(
       booking = bookingRecord,
+      onPaymentStatusUpdated = { verifiedStatus ->
+        val updated = if (verifiedStatus in setOf("SUCCESS", "PAID", "CONFIRMED")) {
+          mem.copy(status = "ACTIVE")
+        } else {
+          mem
+        }
+        pendingMembershipForGpay = null
+        confirmedMembership = updated
+      },
+      onDismiss = { pendingMembershipForGpay = null },
       itemTitleOverride = mem.planName,
       categoryOverride = "MEMBERSHIP",
-      planId = mem.planId,
-      onPaymentSubmitted = { txn ->
-        pendingMembershipForGpay = null
-        confirmedMembership = mem.copy(
-          status = if (txn.verificationStatus == "SUCCESS") "ACTIVE" else "PAYMENT_PENDING"
-        )
-        onMembershipActivated()
-      },
-      onDismiss = { pendingMembershipForGpay = null }
+      planId = mem.planId
     )
   }
 
@@ -380,7 +381,7 @@ fun MembershipPlansScreen(
           Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusGreen)
           Spacer(modifier = Modifier.width(8.dp))
           Text(
-            if (mem.status == "ACTIVE") "Membership Activated!" else "Google Pay Payment Pending Verification",
+            if (mem.status == "ACTIVE") "Membership Activated!" else "PayPur Payment Pending Verification",
             fontWeight = FontWeight.Bold,
             fontSize = 16.sp
           )
@@ -401,7 +402,7 @@ fun MembershipPlansScreen(
               Text("✔ Lifetime Itinerary Library Entitlement activated permanently!", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = AccentGold)
             }
           } else {
-            Text("Your Google Pay payment has been submitted and is pending verification. Your membership activates automatically once verified.", fontSize = 12.sp, color = TextSecondary)
+            Text("Your PayPur payment is pending server verification. Your membership activates automatically once verified.", fontSize = 12.sp, color = TextSecondary)
           }
         }
       },

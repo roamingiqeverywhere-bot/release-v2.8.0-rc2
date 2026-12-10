@@ -105,8 +105,8 @@ class GooglePayDirectUpiIntegrationTest {
     }
 
     @Test
-    fun `01 customer checkout renders unified multi-UPI options dynamic QR copy buttons UTR submission and omits Razorpay`() {
-        val booking = sampleBooking()
+    fun `01 customer checkout renders PayPur secure checkout and omits Direct UPI QR manual UTR Google Pay and Razorpay`() {
+        val booking = sampleBooking().copy(paymentMode = "PAYPUR")
         composeTestRule.setContent {
             MyApplicationTheme {
                 DirectUpiPaymentDialog(
@@ -118,43 +118,37 @@ class GooglePayDirectUpiIntegrationTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("google_pay_only_option").assertExists()
-        composeTestRule.onNodeWithTag("pay_with_google_pay_button").assertExists().assertIsEnabled()
-        composeTestRule.onAllNodesWithText("roamingiq@dbs", substring = true).onFirst().assertExists()
-        composeTestRule.onAllNodesWithText("AKASH NANDKUMAR WANVE", substring = true).onFirst().assertExists()
+        composeTestRule.onNodeWithTag("paypur_initiate_button").assertExists().assertIsEnabled()
+        composeTestRule.onNodeWithTag("paypur_backend_status_text").assertExists()
+        composeTestRule.onAllNodesWithText("PayPur", substring = true).onFirst().assertExists()
 
-        // Multi-UPI app options, dynamic QR, copy controls, and UTR submission must exist
-        composeTestRule.onNodeWithTag("upi_method_BHIM").assertExists()
-        composeTestRule.onNodeWithTag("upi_method_GPAY").assertExists()
-        composeTestRule.onNodeWithTag("upi_method_PHONEPE").assertExists()
-        composeTestRule.onNodeWithTag("upi_method_PAYTM").assertExists()
-        composeTestRule.onNodeWithTag("upi_method_QR_UPI").assertExists()
-        composeTestRule.onNodeWithTag("dynamic_upi_qr_canvas").assertExists()
-        composeTestRule.onNodeWithTag("copy_upi_id_button").assertExists()
-        composeTestRule.onNodeWithTag("copy_amount_button").assertExists()
-        composeTestRule.onNodeWithTag("copy_reference_button").assertExists()
-        composeTestRule.onNodeWithTag("customer_utr_input").assertExists()
-        composeTestRule.onNodeWithTag("submit_utr_button").assertExists()
-
-        // Legacy Razorpay gateway button must not exist
+        // Retired Direct UPI / Google Pay / QR / manual UTR / Razorpay controls must not exist
+        composeTestRule.onNodeWithTag("google_pay_only_option").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("pay_with_google_pay_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("upi_method_GPAY").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("dynamic_upi_qr_canvas").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("copy_upi_id_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("customer_utr_input").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("submit_utr_button").assertDoesNotExist()
         composeTestRule.onNodeWithTag("pay_with_razorpay_button").assertDoesNotExist()
     }
 
     @Test
-    fun `02 Google Pay unavailable shows exact installation error and does not fallback to generic UPI`() {
-        GooglePayDirectUpiManager.googlePayAvailabilityOverride = { false }
-        var initiateCalled = false
+    fun `02 PayPur backend unavailable surfaces authoritative error banner and never displays success`() {
+        var paypurInitiateCalled = false
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
-                if (chain.request().url.encodedPath == "/api/payments/upi/initiate") {
-                    initiateCalled = true
+                if (chain.request().url.encodedPath == "/api/v1/payments/paypur/initiate") {
+                    paypurInitiateCalled = true
+                    jsonResponse(chain.request(), 503, """{"detail":"PayPur gateway is disabled (PAYPUR_ENABLED=false)."}""")
+                } else {
+                    jsonResponse(chain.request(), 410, """{"detail":"Retired gateway"}""")
                 }
-                jsonResponse(chain.request(), 404, """{"detail":"Not called"}""")
             }
             .build()
         BackendClient.configureForTesting("https://test.roamingiq.local/", client)
 
-        val booking = sampleBooking("BK-GPAY-UNAVAIL")
+        val booking = sampleBooking("BK-PAYPUR-503").copy(paymentMode = "PAYPUR")
         composeTestRule.setContent {
             MyApplicationTheme {
                 DirectUpiPaymentDialog(
@@ -166,15 +160,17 @@ class GooglePayDirectUpiIntegrationTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("pay_with_google_pay_button")
+        composeTestRule.onNodeWithTag("paypur_initiate_button")
             .performScrollTo()
             .performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5000) {
+            paypurInitiateCalled &&
+                composeTestRule.onAllNodesWithTag("paypur_error_banner").fetchSemanticsNodes().isNotEmpty()
+        }
 
-        composeTestRule.onNodeWithTag("google_pay_unavailable_banner").assertExists()
-        composeTestRule.onNodeWithText(GooglePayDirectUpiManager.NOT_INSTALLED_MESSAGE).assertExists()
-        assertTrue(GooglePayDirectUpiManager.flowState.value is GooglePayFlowState.GooglePayUnavailable)
-        assertFalse("Must fail before initiating or launching any fallback chooser", initiateCalled)
+        assertTrue("PayPur backend initiate endpoint must be invoked", paypurInitiateCalled)
+        composeTestRule.onNodeWithTag("paypur_error_banner").assertExists()
+        composeTestRule.onNodeWithText("Payment Verified").assertDoesNotExist()
     }
 
     @Test
@@ -241,131 +237,133 @@ class GooglePayDirectUpiIntegrationTest {
     }
 
     @Test
-    fun `06 initiate and response keep booking pending verification and NEVER confirm from client callback`() = runBlocking {
-        var settledByAdmin = false
+    fun `06 retired Direct UPI fails closed while PayPur initiate and status polling require server verification`() = runBlocking {
+        var settledByBackend = false
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
                 val path = req.url.encodedPath
                 when {
-                    path == "/api/payments/upi/initiate" -> jsonResponse(
+                    path == "/api/v1/payments/paypur/initiate" -> jsonResponse(
                         req, 200,
-                        """{"status":"INITIATED","verification_status":"INITIATED","booking_status":"PAYMENT_PENDING","payment_id":"PAY-GPAY-01","transaction_id":"PAY-GPAY-01","booking_id":"BK-GPAY-06","transaction_ref":"RIQBK06A","reference_number":"RIQBK06A","merchant_vpa":"roamingiq@ptyes","payee_name":"RoamingIQ","amount_inr":999,"currency":"INR","payment_app":"GOOGLE_PAY","payment_app_package":"com.google.android.apps.nbu.paisa.user","upi_intent_uri":"upi://pay?pa=roamingiq@ptyes&pn=RoamingIQ&tr=RIQBK06A&tn=RoamingIQ%20BK-GPAY-06&am=999&cu=INR","verification_automated":false,"message":"Initiated"}"""
+                        """{"status":"SUCCESS","order_id":"pp_ord_06","booking_id":"BK-PAYPUR-06","pay_url":"https://upi.paypur.in/pay/pp_ord_06","amount":"999.00","amount_inr":999,"gateway":"PAYPUR"}"""
                     )
-                    path == "/api/payments/upi/response" -> jsonResponse(
-                        req, 200,
-                        """{"payment_id":"PAY-GPAY-01","transaction_id":"PAY-GPAY-01","booking_id":"BK-GPAY-06","transaction_ref":"RIQBK06A","merchant_vpa":"roamingiq@ptyes","payee_name":"RoamingIQ","amount_inr":999,"currency":"INR","upi_txn_id":"UPI99001122","gpay_response_status":"SUCCESS","verification_status":"PENDING_VERIFICATION","booking_status":"AWAITING_UPI_VERIFICATION","message":"Pending verification"}"""
-                    )
-                    path == "/api/payments/PAY-GPAY-01/status" -> {
-                        val vs = if (settledByAdmin) "SUCCESS" else "PENDING_VERIFICATION"
-                        val bs = if (settledByAdmin) "PAID" else "AWAITING_UPI_VERIFICATION"
-                        val inv = if (settledByAdmin) "\"RIQ-INV-BK-GPAY-06\"" else "null"
+                    path == "/api/v1/payments/paypur/status/pp_ord_06" -> {
+                        val st = if (settledByBackend) "SUCCESS" else "INITIATED"
+                        val vs = if (settledByBackend) "VERIFIED" else "PENDING_VERIFICATION"
                         jsonResponse(
                             req, 200,
-                            """{"payment_id":"PAY-GPAY-01","transaction_id":"PAY-GPAY-01","booking_id":"BK-GPAY-06","transaction_ref":"RIQBK06A","merchant_vpa":"roamingiq@ptyes","payee_name":"RoamingIQ","amount_inr":999,"currency":"INR","upi_txn_id":"UPI99001122","verification_status":"$vs","booking_status":"$bs","invoice_number":$inv}"""
+                            """{"status":"$st","verification_status":"$vs","order_id":"pp_ord_06","txn_id":"txn_pp_06","booking_id":"BK-PAYPUR-06","amount_inr":999.0}"""
                         )
                     }
-                    else -> jsonResponse(req, 404, """{"detail":"Not found"}""")
+                    path == "/api/v1/bookings" -> {
+                        val bs = if (settledByBackend) "PAID" else "PAYMENT_PENDING"
+                        jsonResponse(
+                            req, 200,
+                            """[{"id":"BK-PAYPUR-06","user_id":"usr_cust_gpay","item_title":"Goa Itinerary","category":"ITINERARY","amount_paid_inr":999,"status":"$bs","date":"2026-12-10","reference_number":"BK-PAYPUR-06","operator_id":"op_roamingiq","guest_name":"Rhea Sharma","item_id":"dest_goa_01","passenger_count":1,"payment_mode":"PAYPUR"}]"""
+                        )
+                    }
+                    else -> jsonResponse(req, 410, """{"detail":"Retired gateway"}""")
                 }
             }
             .build()
         BackendClient.configureForTesting("https://test.roamingiq.local/", client)
 
-        val booking = sampleBooking("BK-GPAY-06", category = "ITINERARY", amountInr = 999)
-        val initRes = RoamingRepository.initiateGooglePayUpiWithBackend(booking)
+        val booking = sampleBooking("BK-PAYPUR-06", category = "ITINERARY", amountInr = 999).copy(paymentMode = "PAYPUR")
+        RoamingRepository.bookings.add(booking)
+
+        // Retired Direct UPI initiation must fail closed
+        val legacyRes = RoamingRepository.initiateGooglePayUpiWithBackend(booking)
+        assertTrue(legacyRes.isFailure)
+
+        // Authoritative PayPur initiation returns order_id & pay_url without marking booking PAID client-side
+        val initRes = RoamingRepository.initiatePayPurPaymentWithBackend(booking)
         assertTrue(initRes.isSuccess)
         val initiated = initRes.getOrThrow()
-        assertEquals("roamingiq@ptyes", initiated.upiIdUsed)
-        assertEquals("RIQBK06A", initiated.transactionRef)
-        assertEquals("INITIATED", initiated.verificationStatus)
-        assertTrue(initiated.upiIntentUri.contains("pa=roamingiq@ptyes"))
+        assertEquals("pp_ord_06", initiated.order_id)
+        assertEquals("https://upi.paypur.in/pay/pp_ord_06", initiated.pay_url)
+        assertEquals("PAYMENT_PENDING", RoamingRepository.bookings.find { it.bookingId == "BK-PAYPUR-06" }?.status)
 
-        // Even if Google Pay ActivityResult says SUCCESS, booking MUST NOT become PAID
-        val respRes = RoamingRepository.submitGooglePayUpiResponseWithBackend(
-            paymentId = initiated.transactionId,
-            transactionRef = initiated.transactionRef,
-            parsed = ParsedGooglePayResponse(status = "SUCCESS", txnId = "UPI99001122", txnRef = "RIQBK06A")
-        )
-        assertTrue(respRes.isSuccess)
-        val afterResp = respRes.getOrThrow()
-        assertEquals("PENDING_VERIFICATION", afterResp.verificationStatus)
-        assertEquals("AWAITING_UPI_VERIFICATION", RoamingRepository.bookings.find { it.bookingId == "BK-GPAY-06" }?.status)
-        assertTrue(RoamingRepository.itineraryAccessEntitlements.none { it.itineraryId == "dest_goa_01" })
+        // Pre-settlement backend status remains PENDING_VERIFICATION
+        val preStatus = RoamingRepository.fetchPayPurStatusWithBackend("pp_ord_06").getOrThrow()
+        assertEquals("PENDING_VERIFICATION", preStatus.verification_status)
+        assertEquals("PAYMENT_PENDING", RoamingRepository.bookings.find { it.bookingId == "BK-PAYPUR-06" }?.status)
 
-        // Pre-settlement server status check stays PENDING_VERIFICATION
-        val preStatus = RoamingRepository.fetchGooglePayPaymentStatusWithBackend("PAY-GPAY-01").getOrThrow()
-        assertEquals("PENDING_VERIFICATION", preStatus.verificationStatus)
-        assertTrue(RoamingRepository.itineraryAccessEntitlements.none { it.itineraryId == "dest_goa_01" })
-
-        // Once server marks SUCCESS + PAID, status refresh unlocks entitlement
-        settledByAdmin = true
-        val postStatus = RoamingRepository.fetchGooglePayPaymentStatusWithBackend("PAY-GPAY-01").getOrThrow()
-        assertEquals("SUCCESS", postStatus.verificationStatus)
-        assertEquals("PAID", RoamingRepository.bookings.find { it.bookingId == "BK-GPAY-06" }?.status)
-        assertTrue(RoamingRepository.itineraryAccessEntitlements.any { it.itineraryId == "dest_goa_01" })
+        // Once backend confirms settlement, status refresh updates booking from server
+        settledByBackend = true
+        val postStatus = RoamingRepository.fetchPayPurStatusWithBackend("pp_ord_06").getOrThrow()
+        assertEquals("SUCCESS", postStatus.status)
+        assertEquals("VERIFIED", postStatus.verification_status)
+        assertEquals("PAID", RoamingRepository.bookings.find { it.bookingId == "BK-PAYPUR-06" }?.status)
     }
 
     @Test
-    fun `07 admin reconciliation rejects missing evidence and confirms booking ledger invoice with evidence plus audit history`() = runBlocking {
+    fun `07 retired Direct UPI admin reconcile fails closed while PayPur admin governance and historical archive work`() = runBlocking {
         val client = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
                 val path = req.url.encodedPath
                 when {
-                    path == "/api/admin/payments/upi" -> jsonResponse(
+                    path == "/api/v1/admin/payments/paypur/config" -> jsonResponse(
                         req, 200,
-                        """{"status":"SUCCESS","merchant_vpa":"roamingiq@ptyes","payee_name":"RoamingIQ","payment_app_package":"com.google.android.apps.nbu.paisa.user","reconciliation_configured":false,"transactions":[{"payment_id":"PAY-ADM-1","transaction_id":"PAY-ADM-1","booking_id":"BK-ADM-1","user_id":"usr_1","customer_name":"Rhea Sharma","transaction_ref":"TRADM1","merchant_vpa":"roamingiq@ptyes","payee_name":"RoamingIQ","amount_inr":6400,"currency":"INR","upi_txn_id":"UPI555111","gpay_response_status":"SUCCESS","verification_status":"PENDING_VERIFICATION","booking_status":"AWAITING_UPI_VERIFICATION"}],"legacy_razorpay_orders":[{"order_id":"order_legacy_99","booking_id":"BK-OLD-1","user_id":"usr_1","gateway":"RAZORPAY","amount_inr":4500,"currency":"INR","status":"PAID","payment_id":"pay_legacy_99","mode":"LIVE","created_at":1700000000.0}]}"""
+                        """{"primary_gateway":"PAYPUR","paypur_enabled":false,"payu_enabled":false,"api_key_configured":true,"signing_secret_configured":true,"masked_api_key":"pp_t****9999","base_url":"https://upi.paypur.in","fallback_direct_upi_enabled":false,"legacy_razorpay_read_only":true}"""
                     )
-                    path == "/api/admin/payments/PAY-ADM-1/reconcile" -> jsonResponse(
+                    path == "/api/v1/admin/payments/paypur/transactions" -> jsonResponse(
                         req, 200,
-                        """{"payment_id":"PAY-ADM-1","transaction_id":"PAY-ADM-1","booking_id":"BK-ADM-1","transaction_ref":"TRADM1","verification_status":"SUCCESS","booking_status":"PAID","upi_txn_id":"UPI555111","utr_number":"UPI555111","reconciliation_evidence":"HDFC stmt RRN UPI555111","verified_by":"admin_01","message":"Verified","invoice":{"id":"inv_1","invoice_number":"RIQ-INV-BK-ADM-1","booking_id":"BK-ADM-1","user_id":"usr_1","customer_name":"Rhea Sharma","item_title":"Goa Stay","category":"STAY","base_amount_inr":6000,"tax_amount_inr":400,"fee_amount_inr":0,"total_amount_inr":6400,"payment_status":"PAID"},"ledger_entry":{"id":"ldg_1","booking_id":"BK-ADM-1","payment_method":"DIRECT_UPI","amount_inr":6400,"transaction_type":"CREDIT","reference_id":"UPI555111","actor_id":"admin_01"}}"""
+                        """{"transactions":[{"id":"pp_tx_1","order_id":"pp_ord_adm_1","txn_id":"txn_adm_1","booking_id":"BK-ADM-1","user_id":"usr_1","amount_inr":6400.0,"currency":"INR","product_info":"Goa Stay","status":"INITIATED","verification_status":"PENDING_VERIFICATION","created_at":1700000000.0,"updated_at":1700000000.0}],"count":1}"""
                     )
-                    path == "/api/admin/payments/PAY-ADM-1/audit-history" -> jsonResponse(
+                    path == "/api/v1/admin/payments/paypur/pp_ord_adm_1/reconcile" -> jsonResponse(
                         req, 200,
-                        """{"payment_id":"PAY-ADM-1","audit_logs":[{"id":"aud_1","payment_id":"PAY-ADM-1","booking_id":"BK-ADM-1","actor_id":"admin_01","actor_role":"ADMIN","event_type":"ADMIN_RECONCILED_APPROVE","previous_status":"PENDING_VERIFICATION","new_status":"SUCCESS","details_json":"{\"evidence\":\"HDFC stmt RRN UPI555111\"}","created_at":1700000100.0}]}"""
+                        """{"status":"SUCCESS","order_id":"pp_ord_adm_1","txn_id":"txn_adm_1","booking_id":"BK-ADM-1","booking_status":"PAID","duplicate_prevented":false}"""
                     )
-                    else -> jsonResponse(req, 404, """{"detail":"Not found"}""")
+                    path == "/api/v1/payments/direct-upi/transactions" -> jsonResponse(
+                        req, 200,
+                        """{"status":"SUCCESS","transactions":[{"id":"HIST-UPI-1","booking_id":"BK-OLD-1","user_id":"usr_1","customer_name":"Rhea Sharma","upi_id":"roamingiq@ptyes","payee_name":"RoamingIQ","amount_inr":4500,"reference_number":"REF-OLD","utr_number":"UTR445566778899","status":"VERIFIED","initiated_by":"usr_1","created_at":1700000000.0}]}"""
+                    )
+                    path == "/api/v1/payments/financial-ledger" -> jsonResponse(
+                        req, 200,
+                        """{"status":"SUCCESS","entries":[{"id":"ldg_pp_1","booking_id":"BK-ADM-1","transaction_id":"pp_ord_adm_1","payment_method":"PAYPUR","amount_inr":6400,"transaction_type":"CREDIT","reference_id":"txn_adm_1","initiated_by":"usr_1","confirmed_by":"admin_01","created_at":1700000100.0}]}"""
+                    )
+                    else -> jsonResponse(req, 410, """{"detail":"Retired endpoint"}""")
                 }
             }
             .build()
         BackendClient.configureForTesting("https://test.roamingiq.local/", client)
         RoamingRepository.setAuthenticatedTestSession("admin_01", "admin@roamingiq.in", "Admin", "ADMIN", token = "jwt_admin")
-        RoamingRepository.bookings.add(sampleBooking("BK-ADM-1"))
 
-        val queueRes = RoamingRepository.fetchAdminGooglePayQueueWithBackend().getOrThrow()
-        assertEquals(1, queueRes.transactions.size)
-        assertEquals(1, queueRes.legacy_razorpay_orders.size)
-        assertEquals(1, RoamingRepository.legacyRazorpayOrdersFlow.value.size)
+        // Retired Direct UPI write actions must fail closed
+        assertTrue(RoamingRepository.reconcileAdminGooglePayWithBackend("PAY-OLD", "APPROVE", "stmt ref 12345").isFailure)
+        assertTrue(RoamingRepository.updateAdminUpiConfigWithBackend("x@y", "Test").isFailure)
 
-        // Blank verification evidence must fail before hitting network
-        val missingEvidenceRes = RoamingRepository.reconcileAdminGooglePayWithBackend(
-            paymentId = "PAY-ADM-1",
-            action = "APPROVE",
-            verificationEvidence = ""
-        )
-        assertTrue(missingEvidenceRes.isFailure)
+        // Historical Direct UPI archive remains readable in read-only mode
+        val histRes = RoamingRepository.fetchAdminGooglePayQueueWithBackend()
+        assertTrue(histRes.isSuccess)
+        assertEquals(1, RoamingRepository.directUpiTransactions.size)
 
-        val approveRes = RoamingRepository.reconcileAdminGooglePayWithBackend(
-            paymentId = "PAY-ADM-1",
-            action = "APPROVE",
-            verificationEvidence = "HDFC stmt RRN UPI555111",
-            utrNumber = "UPI555111",
-            creditedAmountInr = 6400
-        )
-        assertTrue(approveRes.isSuccess)
-        assertEquals("SUCCESS", RoamingRepository.directUpiTransactions.first().verificationStatus)
-        assertTrue(RoamingRepository.financialLedger.any { it.bookingId == "BK-ADM-1" && it.referenceId == "UPI555111" })
+        // PayPur admin governance & reconciliation work authoritatively
+        val cfg = RoamingRepository.fetchAdminPayPurConfigWithBackend().getOrThrow()
+        assertEquals("PAYPUR", cfg.primary_gateway)
+        assertFalse(cfg.paypur_enabled)
+        assertFalse(cfg.fallback_direct_upi_enabled)
 
-        val auditRes = RoamingRepository.fetchAdminPaymentAuditHistoryWithBackend("PAY-ADM-1").getOrThrow()
+        val txns = RoamingRepository.fetchAdminPayPurTransactionsWithBackend().getOrThrow()
+        assertEquals(1, txns.transactions.size)
+
+        val rec = RoamingRepository.reconcileAdminPayPurWithBackend("pp_ord_adm_1").getOrThrow()
+        assertEquals("SUCCESS", rec.status)
+        assertEquals("PAID", rec.booking_status)
+
+        val auditRes = RoamingRepository.fetchAdminPaymentAuditHistoryWithBackend("BK-ADM-1").getOrThrow()
         assertEquals(1, auditRes.size)
-        assertEquals("ADMIN_RECONCILED_APPROVE", auditRes.first().eventType)
+        assertEquals("PAYPUR_CREDIT", auditRes.first().eventType)
     }
 
     @Test
-    fun `08 demo mode fails closed for Google Pay repository initiation`() = runBlocking {
+    fun `08 demo mode fails closed for PayPur and retired Direct UPI repository initiation`() = runBlocking {
         RoamingRepository.enterDemoMode()
-        val res = RoamingRepository.initiateGooglePayUpiWithBackend(sampleBooking("BK-DEMO-1"))
-        assertTrue(res.isFailure)
+        val booking = sampleBooking("BK-DEMO-1").copy(paymentMode = "PAYPUR")
+        assertTrue(RoamingRepository.initiatePayPurPaymentWithBackend(booking).isFailure)
+        assertTrue(RoamingRepository.initiateGooglePayUpiWithBackend(booking).isFailure)
     }
 
     @Test

@@ -118,7 +118,7 @@ class TestEnvironmentSeparation(unittest.IsolatedAsyncioTestCase):
                 DirectUpiInitiateRequest(booking_id="BK-1", amount_inr=12000),
                 current_user=user_ctx,
             )
-        self.assertEqual(pay_cm.exception.status_code, 403)
+        self.assertEqual(pay_cm.exception.status_code, 410)
 
     async def test_05_demo_booking_ids_and_demo_actors_rejected_even_in_preview(self):
         settings.ENVIRONMENT = "preview"
@@ -159,7 +159,7 @@ class TestEnvironmentSeparation(unittest.IsolatedAsyncioTestCase):
                 DirectUpiInitiateRequest(booking_id="DEMO-BK-501", amount_inr=12500),
                 current_user=normal_ctx,
             )
-        self.assertEqual(cm_upi.exception.status_code, 400)
+        self.assertEqual(cm_upi.exception.status_code, 410)
 
 
 if __name__ == "__main__":

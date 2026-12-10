@@ -41,8 +41,8 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
                 VALUES ('user_pay_test', 'paytest@roamingiq.in', 'hash', 'salt', 'Payment Tester', 'CUSTOMER', 'ACTIVE', 1000)
             """)
             c.execute("""
-                INSERT OR REPLACE INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, created_at)
-                VALUES ('bk_test_pay_1', 'user_pay_test', 'op_1', 'pkg_goa_group', 'Goa Group Trip', 'PACKAGE', 6499, 'PAYMENT_PENDING', '2026-11-28', 'REF123', 'Payment Tester', 1000)
+                INSERT OR REPLACE INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, created_at, payment_gateway)
+                VALUES ('bk_test_pay_1', 'user_pay_test', 'op_1', 'pkg_goa_group', 'Goa Group Trip', 'PACKAGE', 6499, 'PAID', '2026-11-28', 'REF123', 'Payment Tester', 1000, 'PAYPUR')
             """)
 
     @classmethod
@@ -55,43 +55,36 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
 
     async def test_01_credentials_status(self):
         res = await credentials_status()
-        self.assertEqual(res["gateway"], "Razorpay")
+        self.assertEqual(res["gateway"], "PAYPUR")
+        self.assertTrue(res.get("legacy_gateways_retired"))
         self.assertIn("merchant_configured", res)
         self.assertIn("mode", res)
 
     async def test_02_create_order_simulation(self):
         req = CreateOrderRequest(booking_id="bk_test_pay_1", amount_inr=6499, currency="INR")
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
-        res = await create_payment_order(req, current_user=owner)
-        self.assertEqual(res["status"], "SUCCESS")
-        self.assertTrue(res["order_id"].startswith("order_"))
-        self.assertEqual(res["booking_id"], "bk_test_pay_1")
-        self.assertEqual(res["amount_inr"], 6499)
+        # Legacy endpoint retired -> raises 410
+        with self.assertRaises(HTTPException) as ctx:
+            await create_payment_order(req, current_user=owner)
+        self.assertEqual(ctx.exception.status_code, 410)
 
-        # Unauthenticated or wrong customer must be rejected
+        # Retired endpoint returns 410 Gone
         with self.assertRaises(HTTPException) as ctx_anon:
             await create_payment_order(req, current_user={})
-        self.assertEqual(ctx_anon.exception.status_code, 401)
-        with self.assertRaises(HTTPException) as ctx_other:
-            await create_payment_order(req, current_user={"user_id": "other_user", "role": "CUSTOMER"})
-        self.assertEqual(ctx_other.exception.status_code, 403)
+        self.assertEqual(ctx_anon.exception.status_code, 410)
 
     async def test_03_verify_payment_test_simulation(self):
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
-        order_res = await create_payment_order(
-            CreateOrderRequest(booking_id="bk_test_pay_1", amount_inr=6499, currency="INR"),
-            current_user=owner,
-        )
         req = VerifyPaymentRequest(
             booking_id="bk_test_pay_1",
-            razorpay_order_id=order_res["order_id"],
+            razorpay_order_id="order_test",
             razorpay_payment_id="pay_test_9999",
             razorpay_signature="test_sig"
         )
-        res = await verify_payment(req, current_user=owner)
-        self.assertEqual(res["status"], "success")
-        self.assertEqual(res["booking_status"], "PAID")
-        self.assertEqual(res["payment_id"], "pay_test_9999")
+        # Legacy endpoint retired -> raises 410
+        with self.assertRaises(HTTPException) as ctx:
+            await verify_payment(req, current_user=owner)
+        self.assertEqual(ctx.exception.status_code, 410)
 
     async def test_04_webhook_idempotency_and_captured_event(self):
         event_id = "evt_captured_test_001"
@@ -112,15 +105,10 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         body_bytes = json.dumps(payload).encode("utf-8")
         req = DummyRequest(body_bytes)
 
-        # First Delivery
-        res1 = await razorpay_webhook(req, x_razorpay_signature=None)
-        self.assertEqual(res1["status"], "processed")
-        self.assertEqual(res1["event_id"], event_id)
-
-        # Duplicate Delivery (Idempotency Check)
-        res2 = await razorpay_webhook(req, x_razorpay_signature=None)
-        self.assertEqual(res2["status"], "duplicate_skipped")
-        self.assertEqual(res2["event_id"], event_id)
+        # Legacy webhook retired -> raises 410
+        with self.assertRaises(HTTPException) as ctx:
+            await razorpay_webhook(req, x_razorpay_signature=None)
+        self.assertEqual(ctx.exception.status_code, 410)
 
     async def test_05_payment_history(self):
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}

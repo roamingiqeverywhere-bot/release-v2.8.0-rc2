@@ -200,6 +200,7 @@ fun ActivityEditorDialog(
   var slots by remember { mutableStateOf(editingActivity?.availableSlots?.toString() ?: "15") }
   var isVerified by remember { mutableStateOf(editingActivity?.isExternallyVerified ?: true) }
   var description by remember { mutableStateOf(editingActivity?.description ?: "Guided coastal and water experience with safety certified instructors.") }
+  var validationError by remember { mutableStateOf<String?>(null) }
 
   AlertDialog(
     onDismissRequest = { if (!isSaving) onDismiss() },
@@ -211,22 +212,32 @@ fun ActivityEditorDialog(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
       ) {
+        validationError?.let { err ->
+          Surface(
+            color = StatusRed.copy(alpha = 0.15f),
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, StatusRed)
+          ) {
+            Text(err, color = StatusRed, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
+          }
+        }
+
         OutlinedTextField(
           value = title,
-          onValueChange = { title = it },
+          onValueChange = { title = it; validationError = null },
           label = { Text("Activity Title") },
           modifier = Modifier.fillMaxWidth()
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = category,
-            onValueChange = { category = it },
+            onValueChange = { category = it; validationError = null },
             label = { Text("Category") },
             modifier = Modifier.weight(1f)
           )
           OutlinedTextField(
             value = location,
-            onValueChange = { location = it },
+            onValueChange = { location = it; validationError = null },
             label = { Text("Location") },
             modifier = Modifier.weight(1f)
           )
@@ -234,13 +245,13 @@ fun ActivityEditorDialog(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = price,
-            onValueChange = { price = it },
+            onValueChange = { price = it; validationError = null },
             label = { Text("Price (INR)") },
             modifier = Modifier.weight(1f)
           )
           OutlinedTextField(
             value = duration,
-            onValueChange = { duration = it },
+            onValueChange = { duration = it; validationError = null },
             label = { Text("Duration") },
             modifier = Modifier.weight(1f)
           )
@@ -248,7 +259,7 @@ fun ActivityEditorDialog(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedTextField(
             value = slots,
-            onValueChange = { slots = it },
+            onValueChange = { slots = it; validationError = null },
             label = { Text("Max Slots") },
             modifier = Modifier.weight(1f)
           )
@@ -259,6 +270,13 @@ fun ActivityEditorDialog(
             Checkbox(checked = isVerified, onCheckedChange = { isVerified = it })
             Text("Verified Live", fontSize = 12.sp, color = TextPrimary)
           }
+        }
+        if (isVerified) {
+          Text(
+            "Verified Live requires certified instructor, safety gear checklist & licensed operator.",
+            fontSize = 10.sp,
+            color = TealAccent
+          )
         }
         OutlinedTextField(
           value = description,
@@ -273,13 +291,27 @@ fun ActivityEditorDialog(
       Button(
         onClick = {
           if (title.isBlank()) {
-            Toast.makeText(context, "Please enter activity title", Toast.LENGTH_SHORT).show()
+            validationError = "Please enter activity title."
             return@Button
           }
+          if (location.isBlank()) {
+            validationError = "Please enter activity location."
+            return@Button
+          }
+          val priceVal = price.toIntOrNull()
+          if (priceVal == null || priceVal <= 0) {
+            validationError = "Please enter a valid price in INR (> 0)."
+            return@Button
+          }
+          val slotsVal = slots.toIntOrNull()
+          if (slotsVal == null || slotsVal <= 0) {
+            validationError = "Please enter valid capacity slots (> 0)."
+            return@Button
+          }
+
           if (!isSaving) {
             isSaving = true
-            val priceVal = price.toIntOrNull() ?: 1499
-            val slotsVal = slots.toIntOrNull() ?: 15
+            validationError = null
             val candidate = if (editingActivity == null) {
               ActivityItem(
                 id = "act_${System.currentTimeMillis()}",
@@ -314,7 +346,7 @@ fun ActivityEditorDialog(
                 Toast.makeText(context, if (editingActivity == null) "Activity added!" else "Activity updated!", Toast.LENGTH_SHORT).show()
                 onSaved()
               }.onFailure { err ->
-                Toast.makeText(context, err.message ?: "Unable to save activity.", Toast.LENGTH_LONG).show()
+                validationError = err.message ?: "Unable to save activity."
               }
             }
           }
