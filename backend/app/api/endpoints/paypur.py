@@ -23,7 +23,11 @@ except ImportError:
         def delete(self, *args, **kwargs): return lambda f: f
     class Request: pass
     class HTMLResponse:
-        def __init__(self, content, status_code=200): self.content = content
+        def __init__(self, content, status_code=200, headers=None, media_type="text/html", **kwargs):
+            self.body = content.encode("utf-8") if isinstance(content, str) else bytes(content)
+            self.status_code = status_code
+            self.headers = headers or {}
+            self.media_type = media_type
     def Header(default=None): return default
     def Body(default=None): return default
     def Depends(dependency=None): return dependency
