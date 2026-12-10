@@ -545,7 +545,8 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         # Callback HTML escapes XSS payloads safely
         xss_req = DummyRequest({"order_id": '"><script>alert(1)</script>', "txn_id": "t", "status": "failed", "amount": "1", "signature": "bad"})
         html_resp = await paypur_callback_post(xss_req)
-        self.assertNotIn('"><script>alert(1)</script>', html_resp.content)
+        html_content = html_resp.body.decode("utf-8")
+        self.assertNotIn('"><script>alert(1)</script>', html_content)
 
     def test_09_migrations_001_to_011_fresh_and_upgrade_safety(self):
         """Validates migrations 001-011 are strictly additive and apply cleanly to a fresh SQLite DB while preserving historical rows."""
