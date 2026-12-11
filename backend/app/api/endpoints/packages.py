@@ -250,6 +250,10 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
 
     target_op_id = (req.operator_id if (is_admin and req.operator_id) else op_id)
     target_op_name = (req.operator_name if (is_admin and req.operator_name) else (op_business_name if op_id else "RoamingIQ Official"))
+    requested_status = (req.status or "DRAFT").upper()
+    if is_admin and requested_status not in ("DRAFT", "PUBLISHED"):
+        raise HTTPException(status_code=422, detail="Package status must be DRAFT or PUBLISHED.")
+    package_status = requested_status if is_admin else "DRAFT"
 
     pkg_id = f"pkg_{uuid.uuid4().hex[:8]}"
     now = time.time()
@@ -271,7 +275,7 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
             json.dumps(req.inclusions), json.dumps(req.exclusions), json.dumps(req.terms),
             req.cancellation_policy, json.dumps(req.itinerary), req.min_group_size,
             req.max_group_size, int(req.is_featured), int(req.is_trending), int(req.is_recommended),
-            req.status, req.booking_deadline_days, target_op_id, target_op_name, now, now
+            package_status, req.booking_deadline_days, target_op_id, target_op_name, now, now
         ))
 
         # Insert departures if provided
@@ -394,14 +398,21 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
             updates.append("min_group_size = ?"); params.append(req.min_group_size)
         if req.max_group_size is not None:
             updates.append("max_group_size = ?"); params.append(req.max_group_size)
-        if req.is_featured is not None:
-            updates.append("is_featured = ?"); params.append(int(req.is_featured))
-        if req.is_trending is not None:
-            updates.append("is_trending = ?"); params.append(int(req.is_trending))
-        if req.is_recommended is not None:
-            updates.append("is_recommended = ?"); params.append(int(req.is_recommended))
-        if req.status is not None:
-            updates.append("status = ?"); params.append(req.status)
+        if is_admin:
+            if req.is_featured is not None:
+                updates.append("is_featured = ?"); params.append(int(req.is_featured))
+            if req.is_trending is not None:
+                updates.append("is_trending = ?"); params.append(int(req.is_trending))
+            if req.is_recommended is not None:
+                updates.append("is_recommended = ?"); params.append(int(req.is_recommended))
+            if req.status is not None:
+                requested_status = req.status.upper()
+                if requested_status not in ("DRAFT", "PUBLISHED", "ARCHIVED"):
+                    raise HTTPException(status_code=422, detail="Package status must be DRAFT, PUBLISHED, or ARCHIVED.")
+                updates.append("status = ?"); params.append(requested_status)
+        else:
+            # Operator edits return the listing to draft so an administrator must review it again.
+            updates.append("status = 'DRAFT'")
         if req.booking_deadline_days is not None:
             updates.append("booking_deadline_days = ?"); params.append(req.booking_deadline_days)
 
