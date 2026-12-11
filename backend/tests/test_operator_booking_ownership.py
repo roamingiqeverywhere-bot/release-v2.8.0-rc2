@@ -107,3 +107,29 @@ def test_operator_cannot_create_stay_without_session_operator_id(isolated_db):
         assert conn.execute(
             "SELECT COUNT(*) FROM stays WHERE id NOT IN ('stay_owned_a', 'stay_unassigned')"
         ).fetchone()[0] == 0
+
+def test_membership_booking_uses_platform_owner_and_server_price(isolated_db):
+    payload = CreateBookingRequest(
+        item_id="plan_lifetime",
+        item_title="Client supplied membership title",
+        category="MEMBERSHIP",
+        amount_paid_inr=1,
+        operator_id="op_packages",
+        date="2026-12-30",
+        guest_name="Test Guest",
+    )
+    result = asyncio.run(create_booking(
+        payload,
+        current_user={"user_id": "customer_1", "role": "CUSTOMER"},
+    ))
+    assert result["status"] == "SUCCESS"
+    assert result["amount_paid_inr"] == 4999
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT operator_id, amount_paid_inr, category FROM bookings WHERE id=?",
+            (result["booking_id"],),
+        ).fetchone()
+    assert row["operator_id"] == "platform_roamingiq"
+    assert row["amount_paid_inr"] == 4999
+    assert row["category"] == "MEMBERSHIP"
+
