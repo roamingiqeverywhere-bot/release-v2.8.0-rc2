@@ -49,7 +49,7 @@ android {
   compileSdk = 36
 
   defaultConfig {
-    applicationId = "com.roamingiq.app.v2"
+    applicationId = "com.roamingiq.app.next"
     (project.findProperty("OVERRIDE_APP_ID") as? String)?.trim()?.takeIf { it.isNotBlank() }?.let {
       applicationId = it
     }
