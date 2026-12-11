@@ -112,7 +112,7 @@ jobs:
           apk = os.environ["APK_PATH"]
           with zipfile.ZipFile(apk) as z:
               manifest = z.read("AndroidManifest.xml")
-              target_pkg = "com.roamingiq.app.next"
+              target_pkg = "com.roamingiq.app.v2"
               if target_pkg.encode("utf-16le") not in manifest and target_pkg.encode("utf-8") not in manifest:
                   print(f"ERROR: Target package ID {target_pkg} not found in AndroidManifest.xml!")
                   sys.exit(1)
@@ -120,8 +120,8 @@ jobs:
           EOF
 
           mkdir -p build-deliverable
-          cp "$APK_PATH" build-deliverable/RoamingIQ-NEXT-DEBUG.apk
-          echo "Prepared deliverable: build-deliverable/RoamingIQ-NEXT-DEBUG.apk ($(stat -c%s build-deliverable/RoamingIQ-NEXT-DEBUG.apk) bytes)"
+          cp "$APK_PATH" build-deliverable/RoamingIQ-DEBUG.apk
+          echo "Prepared deliverable: build-deliverable/RoamingIQ-DEBUG.apk ($(stat -c%s build-deliverable/RoamingIQ-DEBUG.apk) bytes)"
 
       - name: Delete Previous Debug APK Artifacts
         uses: actions/github-script@v7
@@ -134,7 +134,7 @@ jobs:
               per_page: 100
             });
             const previousBuilds = artifacts.filter(artifact =>
-              artifact.name === "RoamingIQ-NEXT-DEBUG" &&
+              artifact.name === "RoamingIQ-DEBUG" &&
               artifact.workflow_run?.id !== currentRunId
             );
             for (const artifact of previousBuilds) {
@@ -150,8 +150,8 @@ jobs:
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RoamingIQ-NEXT-DEBUG
-          path: build-deliverable/RoamingIQ-NEXT-DEBUG.apk
+          name: RoamingIQ-DEBUG
+          path: build-deliverable/RoamingIQ-DEBUG.apk
           retention-days: 1
           if-no-files-found: error
 
