@@ -6315,7 +6315,7 @@ object RoamingRepository {
       price_inr = pkg.originalPriceInr.takeIf { it > 0 } ?: pkg.priceInr,
       discounted_price_inr = pkg.discountedPriceInr,
       duration_days = pkg.durationDays,
-      duration_nights = maxOf(0, pkg.durationDays - 1),
+      duration_nights = pkg.durationNights,
       inclusions = pkg.inclusions,
       exclusions = pkg.exclusions,
       terms = pkg.terms,
