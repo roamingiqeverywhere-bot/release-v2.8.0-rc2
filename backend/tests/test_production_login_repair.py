@@ -59,6 +59,23 @@ class TestProductionLoginRepairHttp(unittest.TestCase):
         settings.ENVIRONMENT = "preview"
         settings.JWT_SECRET_KEY = "local-http-verification-jwt-secret-2026"
         init_db()
+        with connect() as c:
+            c.execute(
+                """
+                INSERT OR REPLACE INTO stays (
+                    id, operator_id, name, category, location, destination,
+                    price_per_night_inr, rating, image_url, gallery_json,
+                    amenities_json, description, rooms_json, available_rooms,
+                    is_verified, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "stay_goa_01", "op_goa_01", "Goa Sunset Villa", "VILLA",
+                    "Candolim, Goa", "Goa", 4500, 4.8, "", "[]", "[]",
+                    "HTTP ownership test stay", "[]", 5, 1, "PUBLISHED",
+                    time.time(), time.time()
+                ),
+            )
 
         class _Handler(BaseHTTPRequestHandler):
             def log_message(self, fmt, *args):
