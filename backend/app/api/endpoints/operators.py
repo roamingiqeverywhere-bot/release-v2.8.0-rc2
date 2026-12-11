@@ -427,8 +427,12 @@ async def create_or_upsert_stay(
 ):
     role = (current_user.get("role") or "").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
-    caller_op_id = current_user.get("operator_id") or current_user.get("sub") or "op_beachhouse"
-    target_op_id = (body.operator_id if (is_admin and body.operator_id) else caller_op_id)
+    caller_op_id = str(current_user.get("operator_id") or "").strip()
+    if not is_admin and not caller_op_id:
+        raise HTTPException(status_code=403, detail="Operator session has no assigned operator identity.")
+    target_op_id = (str(body.operator_id or "").strip() if is_admin else caller_op_id)
+    if not target_op_id:
+        raise HTTPException(status_code=422, detail="An operator must be selected for this stay.")
 
     if not is_admin:
         op_type = current_user.get("operator_type") or "STAYS_PROVIDER"
