@@ -1,4 +1,4 @@
-"""FastAPI dependency for current-database-role admin authorization."""
+"""FastAPI dependency for current-database-role and individually granted admin authorization."""
 from typing import Any, Dict
 
 try:
@@ -17,13 +17,16 @@ from .auth import require_admin_key, log_security_event
 
 
 def require_admin_permission(permission: str):
-    """Require an authenticated staff JWT and a permission granted to its live DB role.
+    """Require an identified staff JWT and authorize against live DB role/grants.
 
-    The legacy shared ADMIN_API_KEY intentionally cannot satisfy granular checks:
-    it has no staff identity and cannot be audited/authorized per person.
+    SUPERADMIN receives the explicit wildcard policy. ADMIN has no implicit access:
+    an active row in admin_permission_grants is required for each permission.
+    Other named staff roles retain their narrowly scoped role policy.
+    The shared ADMIN_API_KEY cannot satisfy granular checks because it has no identity.
     """
     if not isinstance(permission, str) or not permission.strip():
         raise ValueError("A non-empty permission key is required")
+    permission = permission.strip()
 
     async def _permission_guard(
         admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -42,22 +45,34 @@ def require_admin_permission(permission: str):
         try:
             from .db import connect
             with connect() as connection:
-                row = connection.execute(
+                staff = connection.execute(
                     "SELECT role, status FROM users WHERE id=?",
                     (actor_id,),
                 ).fetchone()
+                if staff is None:
+                    grant = None
+                    role = ""
+                    status = ""
+                else:
+                    role = str(staff["role"] or "").strip().upper()
+                    status = str(staff["status"] or "ACTIVE").strip().upper()
+                    grant = None
+                    if role == "ADMIN":
+                        grant = connection.execute(
+                            """SELECT permission_key FROM admin_permission_grants
+                               WHERE staff_user_id=? AND permission_key=? AND is_active=1""",
+                            (actor_id, permission),
+                        ).fetchone()
         except Exception:
             log_security_event(
                 "ADMIN_PERMISSION_LOOKUP_FAILED", str(actor_id), "UNKNOWN",
-                "ERROR", f"Could not resolve current role for permission '{permission}'",
+                "ERROR", f"Could not resolve current role/grant for permission '{permission}'",
             )
             raise HTTPException(status_code=503, detail="Staff authorization is temporarily unavailable")
 
-        if row is None:
+        if staff is None:
             raise HTTPException(status_code=403, detail="Staff account is not registered")
 
-        role = str(row["role"] or "").strip().upper()
-        status = str(row["status"] or "ACTIVE").strip().upper()
         if status != "ACTIVE":
             log_security_event(
                 "ADMIN_PERMISSION_DENIED", str(actor_id), role, "FORBIDDEN",
@@ -65,7 +80,8 @@ def require_admin_permission(permission: str):
             )
             raise HTTPException(status_code=403, detail="Staff account is inactive")
 
-        if not has_admin_permission(role, permission):
+        allowed = bool(grant) if role == "ADMIN" else has_admin_permission(role, permission)
+        if not allowed:
             log_security_event(
                 "ADMIN_PERMISSION_DENIED", str(actor_id), role, "FORBIDDEN",
                 f"Permission '{permission}' denied",
