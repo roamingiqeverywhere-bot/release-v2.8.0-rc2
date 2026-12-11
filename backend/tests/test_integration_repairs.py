@@ -71,6 +71,23 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
                 """,
                 ("user_repair_2", "repair2@roamingiq.in", p_hash, salt, "Other Traveler", "8888888888", time.time()),
             )
+            # Seed real catalog inventory for package booking tests. Ownership
+            # is explicit and is resolved by the booking endpoint, not the client.
+            for package_id, title, destination, price in (
+                ("pkg_goa_group", "Goa Sun & Sand", "Goa", 6499),
+                ("pkg_hampi_heritage", "Hampi UNESCO Ruins", "Hampi", 7499),
+            ):
+                c.execute(
+                    """
+                    INSERT OR REPLACE INTO packages (
+                        id, operator_id, title, destination, category, description,
+                        cover_image_url, price_inr, discounted_price_inr,
+                        duration_days, duration_nights, status, created_at, updated_at
+                    ) VALUES (?, 'op_packages', ?, ?, 'TRAVEL', 'Test catalog package',
+                              '', ?, 0, 3, 2, 'PUBLISHED', ?, ?)
+                    """,
+                    (package_id, title, destination, price, time.time(), time.time()),
+                )
 
         cls.user1_ctx = {
             "user_id": "user_repair_1",
