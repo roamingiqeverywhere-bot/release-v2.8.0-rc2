@@ -218,7 +218,8 @@ fun PackageEditorDialog(
                 bookedCount = editingPackage?.bookedCount ?: 0,
                 isRoamingIQOrganized = editingPackage?.isRoamingIQOrganized ?: true,
                 itineraryDays = itinerary.toList(),
-                inclusions = inclusions.toList(),
+                inclusions = inclusions.toList().filterNot { it == "Transport included" || it == "Accommodation included" } +
+                  listOfNotNull(if (includeTransport) "Transport included" else null, if (includeStay) "Accommodation included" else null),
                 exclusions = exclusions.toList(),
                 origin = origin.trim(),
                 totalPriceInr = if (offer > 0) offer else base,
@@ -238,7 +239,8 @@ fun PackageEditorDialog(
                 bookingDeadlineDays = validNumber(bookingDeadline, 0) ?: 3,
                 departures = departures.filter { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }.map {
                   PackageDeparture(departureDate = it, availableSlots = maxPax, totalCapacity = maxPax)
-                }
+                },
+                durationNights = nights
               )
               scope.launch {
                 val result = RoamingRepository.createOrUpdatePackageWithBackend(pkg, editingPackage != null)
