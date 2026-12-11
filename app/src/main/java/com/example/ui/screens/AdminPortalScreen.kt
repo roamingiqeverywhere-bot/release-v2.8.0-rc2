@@ -73,6 +73,7 @@ fun AdminPortalScreen(
   var isLoadingAuditHistory by remember { mutableStateOf(false) }
   var updatingOperatorId by remember { mutableStateOf<String?>(null) }
   var isRefreshingOperators by remember { mutableStateOf(false) }
+  var showAddOperatorDialog by remember { mutableStateOf(false) }
   var mutatingPackageId by remember { mutableStateOf<String?>(null) }
   var platformCommission by remember { mutableIntStateOf(RoamingRepository.platformSettings.defaultCommissionRate) }
   var isSavingAdminSettings by remember { mutableStateOf(false) }
@@ -289,10 +290,11 @@ fun AdminPortalScreen(
   val selectedVisualTabIndex = tabItems.indexOfFirst { it.first == selectedTab }.coerceAtLeast(0)
 
   BackHandler(
-    enabled = showPropertyEditor || showDestinationEditor || showBusEditor || showPackageEditor ||
+    enabled = showAddOperatorDialog || showPropertyEditor || showDestinationEditor || showBusEditor || showPackageEditor ||
       showBookingEditorModal || showSupportChatModal || showAddActivityDialog || selectedTab != 0
   ) {
     when {
+      showAddOperatorDialog -> showAddOperatorDialog = false
       showPropertyEditor -> showPropertyEditor = false
       showDestinationEditor -> showDestinationEditor = false
       showBusEditor -> showBusEditor = false
@@ -1024,6 +1026,19 @@ fun AdminPortalScreen(
                   Text("Export", fontSize = 11.sp, color = PrimaryTeal)
                 }
               }
+            }
+          }
+
+          item {
+            Button(
+              onClick = { showAddOperatorDialog = true },
+              modifier = Modifier.fillMaxWidth().testTag("admin_add_operator_button"),
+              colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
+              shape = RoundedCornerShape(10.dp)
+            ) {
+              Icon(Icons.Default.PersonAdd, contentDescription = null, tint = DarkNavyBg)
+              Spacer(modifier = Modifier.width(8.dp))
+              Text("Create Operator Account", color = DarkNavyBg, fontWeight = FontWeight.Bold)
             }
           }
 
@@ -2768,6 +2783,16 @@ fun AdminPortalScreen(
     )
   }
 
+  if (showAddOperatorDialog) {
+    AdminCreateOperatorDialog(
+      onDismiss = { showAddOperatorDialog = false },
+      onCreated = { operator ->
+        showAddOperatorDialog = false
+        Toast.makeText(context, "Operator account created: ${operator.business_name}", Toast.LENGTH_LONG).show()
+      }
+    )
+  }
+
   // BUS ROUTE EDITOR DIALOG
   if (showBusEditor) {
     BusEditorDialog(
@@ -2995,4 +3020,80 @@ fun AdminPortalScreen(
       containerColor = DarkNavyCard
     )
   }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminCreateOperatorDialog(
+  onDismiss: () -> Unit,
+  onCreated: (BackendAdminCreateOperatorResponse) -> Unit
+) {
+  val scope = rememberCoroutineScope()
+  var businessName by remember { mutableStateOf("") }
+  var category by remember { mutableStateOf("Tour Operator") }
+  var operatorType by remember { mutableStateOf("TOUR_OPERATOR") }
+  var contactName by remember { mutableStateOf("") }
+  var contactEmail by remember { mutableStateOf("") }
+  var password by remember { mutableStateOf("") }
+  var isSaving by remember { mutableStateOf(false) }
+  var errorMessage by remember { mutableStateOf<String?>(null) }
+
+  AlertDialog(
+    onDismissRequest = { if (!isSaving) onDismiss() },
+    title = { Text("Create Operator Account", color = TextPrimary, fontWeight = FontWeight.Bold) },
+    text = {
+      Column(
+        modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Text("The account will be created as APPROVED. Share the temporary password securely with the operator.", color = TextSecondary, fontSize = 12.sp)
+        OutlinedTextField(value = businessName, onValueChange = { businessName = it; errorMessage = null }, label = { Text("Business name *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("admin_operator_business_name"))
+        OutlinedTextField(value = category, onValueChange = { category = it; errorMessage = null }, label = { Text("Category *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("admin_operator_category"))
+        OutlinedTextField(value = operatorType, onValueChange = { operatorType = it.uppercase(); errorMessage = null }, label = { Text("Operator type") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("admin_operator_type"))
+        OutlinedTextField(value = contactName, onValueChange = { contactName = it; errorMessage = null }, label = { Text("Contact person *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("admin_operator_contact_name"))
+        OutlinedTextField(value = contactEmail, onValueChange = { contactEmail = it.trim(); errorMessage = null }, label = { Text("Login email *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("admin_operator_email"))
+        OutlinedTextField(value = password, onValueChange = { password = it; errorMessage = null }, label = { Text("Temporary password *") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("admin_operator_password"), visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+        if (errorMessage != null) Text(errorMessage!!, color = StatusRed, fontSize = 12.sp)
+      }
+    },
+    confirmButton = {
+      Button(
+        enabled = !isSaving,
+        onClick = {
+          val emailValid = contactEmail.matches(Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"))
+          when {
+            businessName.isBlank() || category.isBlank() || contactName.isBlank() || contactEmail.isBlank() || password.isBlank() ->
+              errorMessage = "Complete all required fields."
+            !emailValid -> errorMessage = "Enter a valid email address."
+            password.length < 6 -> errorMessage = "Password must contain at least 6 characters."
+            else -> {
+              isSaving = true
+              errorMessage = null
+              scope.launch {
+                val result = RoamingRepository.createAdminOperatorWithBackend(
+                  businessName = businessName,
+                  category = category,
+                  contactName = contactName,
+                  contactEmail = contactEmail,
+                  password = password,
+                  operatorType = operatorType
+                )
+                isSaving = false
+                result.onSuccess(onCreated).onFailure {
+                  errorMessage = it.message ?: "Unable to create operator account."
+                }
+              }
+            }
+          }
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
+        modifier = Modifier.testTag("admin_create_operator_submit")
+      ) { Text(if (isSaving) "Creating..." else "Create Account", color = DarkNavyBg, fontWeight = FontWeight.Bold) }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss, enabled = !isSaving) { Text("Cancel", color = TextSecondary) }
+    },
+    containerColor = DarkNavyCard
+  )
 }
