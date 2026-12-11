@@ -66,6 +66,36 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
                 """,
                 (time.time(), time.time()),
             )
+            c.execute(
+                "INSERT OR IGNORE INTO canonical_cities (id, name, state, aliases_json, is_active) VALUES (?, ?, ?, '[]', 1)",
+                ("loc_mumbai", "Mumbai", "Maharashtra"),
+            )
+            c.execute(
+                "INSERT OR IGNORE INTO canonical_cities (id, name, state, aliases_json, is_active) VALUES (?, ?, ?, '[]', 1)",
+                ("loc_goa", "Goa", "Goa"),
+            )
+            c.execute(
+                """
+                INSERT OR IGNORE INTO private_bus_routes (
+                    id, origin_city_id, destination_city_id, origin_name,
+                    destination_name, distance_km, est_duration, is_active,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                """,
+                ("route_vrl_pr", "loc_mumbai", "loc_goa", "Mumbai", "Goa", 600, "12h", time.time(), time.time()),
+            )
+            c.execute(
+                """
+                INSERT OR REPLACE INTO private_bus_schedules (
+                    id, route_id, operator_id, operator_name, bus_type, vehicle_type,
+                    departure_time, arrival_time, duration, min_fare_inr, max_fare_inr,
+                    typical_capacity, updated_at, last_updated_iso
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                ("bus_vrl_pr", "route_vrl_pr", "op_vrl", "VRL Travels", "AC Sleeper",
+                 "SLEEPER", "19:00", "07:00", "12h", 1600, 2100, "36", time.time(),
+                 "2026-12-11T00:00:00Z"),
+            )
 
         cls.customer_ctx = {
             "user_id": "user_pr_1",
