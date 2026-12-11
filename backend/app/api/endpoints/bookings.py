@@ -40,7 +40,7 @@ class CreateBookingRequest(BaseModel):
     item_title: str
     category: str # STAY, BUS, PACKAGE, ACTIVITY
     amount_paid_inr: int
-    operator_id: str
+    operator_id: Optional[str] = None  # Untrusted legacy client hint; ownership is resolved server-side.
     date: str
     guest_name: str
     sub_item_id: Optional[str] = ""
@@ -157,9 +157,39 @@ async def create_booking(
     cat_upper = (body.category or "").strip().upper()
     pax = max(1, body.passenger_count or 1)
     server_amount_inr = int(body.amount_paid_inr or 0)
+    resolved_operator_id = ""
 
-    # Duplicate Booking Prevention & Server-side Price Verification
+    # Resolve booking ownership from the authoritative inventory record. Never trust
+    # an operator_id supplied by the client.
     with connect() as c:
+        ownership_queries = {
+            "STAY": ("SELECT operator_id FROM stays WHERE id=?", (body.item_id,)),
+            "PACKAGE": ("SELECT operator_id FROM packages WHERE id=?", (body.item_id,)),
+            "ACTIVITY": ("SELECT operator_id FROM activities WHERE id=?", (body.item_id,)),
+            "BUS": ("SELECT operator_id FROM private_bus_schedules WHERE id=?", (body.item_id,)),
+        }
+        ownership_query = ownership_queries.get(cat_upper)
+        if not ownership_query:
+            raise HTTPException(status_code=422, detail="Unsupported booking category")
+        inventory_row = c.execute(ownership_query[0], ownership_query[1]).fetchone()
+        if not inventory_row:
+            raise HTTPException(status_code=404, detail="Bookable inventory item not found")
+        resolved_operator_id = str(inventory_row["operator_id"] or "").strip()
+        if not resolved_operator_id:
+            log_security_event(
+                "BOOKING_OWNER_UNRESOLVED", user_id, current_user.get("role", "CUSTOMER"),
+                "REJECTED", f"Booking rejected: inventory item {body.item_id} has no assigned operator",
+                target_resource_id=body.item_id,
+            )
+            raise HTTPException(status_code=409, detail="This item is not currently assigned to an operator and cannot be booked.")
+        if body.operator_id and body.operator_id.strip() and body.operator_id.strip() != resolved_operator_id:
+            log_security_event(
+                "BOOKING_OPERATOR_MISMATCH", user_id, current_user.get("role", "CUSTOMER"),
+                "REJECTED", f"Client operator_id did not match inventory owner for item {body.item_id}",
+                target_resource_id=body.item_id,
+            )
+            raise HTTPException(status_code=409, detail="Booking operator does not match the selected inventory item.")
+
         if cat_upper == "PACKAGE" and body.item_id:
             pkg = c.execute("SELECT price_inr, discounted_price_inr FROM packages WHERE id=?", (body.item_id,)).fetchone()
             if pkg:
@@ -195,7 +225,7 @@ async def create_booking(
         """, (
             booking_id,
             user_id,
-            body.operator_id,
+            resolved_operator_id,
             body.item_id,
             body.item_title,
             cat_upper,
@@ -225,7 +255,7 @@ async def create_booking(
             "status": initial_status,
             "date": body.date,
             "reference_number": ref_no,
-            "operator_id": body.operator_id
+            "operator_id": resolved_operator_id
         })
 
     return {
