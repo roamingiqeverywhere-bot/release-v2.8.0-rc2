@@ -65,7 +65,7 @@ from .core.db import (
 from .services.storage_service import storage_service
 from .services.firestore_sync import firestore_sync
 from .api.endpoints import (
-    ai, chat, planner, destinations, admin, research, knowledge, trips,
+    ai, chat, planner, destinations, admin, admin_rbac, research, knowledge, trips,
     bus_routes, auth, bookings, operators, payments, expenses,
     packages, activities, community, chat_community, support, media, notifications,
     itineraries, excel, private_storage, wallet, paypur
@@ -923,6 +923,7 @@ app.include_router(knowledge.router, prefix="/api/v1")
 app.include_router(trips.router, prefix="/api/v1")
 app.include_router(expenses.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
+app.include_router(admin_rbac.router, prefix="/api/v1")
 app.include_router(itineraries.router, prefix="/api/v1")
 app.include_router(excel.router, prefix="/api/v1")
 
