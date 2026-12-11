@@ -1,0 +1,69 @@
+"""Centralized permission policy for RoamingIQ staff administration.
+
+This module is intentionally additive. Existing admin routes remain protected by
+require_admin_key until each route is migrated to an explicit permission.
+"""
+from typing import Any, Dict, FrozenSet
+
+ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
+    "SUPERADMIN": frozenset({"*"}),
+    "ADMIN": frozenset({
+        "admin.dashboard.read",
+        "users.read", "users.manage",
+        "bookings.read", "bookings.manage",
+        "operators.read", "operators.manage",
+        "catalog.read", "catalog.manage",
+        "community.read", "community.moderate",
+        "support.read", "support.manage",
+        "notifications.manage",
+        "reports.operational.read",
+        "system.alerts.read", "system.alerts.manage",
+    }),
+    "FINANCE": frozenset({
+        "admin.dashboard.read",
+        "bookings.read",
+        "payments.read", "payments.reconcile",
+        "refunds.read", "refunds.manage",
+        "reports.financial.read",
+    }),
+    "OPERATIONS": frozenset({
+        "admin.dashboard.read",
+        "bookings.read", "bookings.manage",
+        "operators.read", "operators.manage",
+        "inventory.read", "inventory.manage",
+        "support.read", "support.manage",
+        "reports.operational.read",
+        "system.alerts.read",
+    }),
+    "CONTENT_MANAGER": frozenset({
+        "admin.dashboard.read",
+        "catalog.read", "catalog.manage",
+        "media.read", "media.manage",
+        "community.read", "community.moderate",
+    }),
+    # Operators use the separate operator portal and ownership checks.
+    "OPERATOR": frozenset(),
+}
+
+KNOWN_STAFF_ROLES = frozenset(ROLE_PERMISSIONS)
+
+
+def normalize_staff_role(role: Any) -> str:
+    return str(role or "").strip().upper()
+
+
+def has_admin_permission(role: Any, permission: str) -> bool:
+    """Return False for unknown roles/permissions; never grant by default."""
+    normalized = normalize_staff_role(role)
+    if not permission or normalized not in ROLE_PERMISSIONS:
+        return False
+    permissions = ROLE_PERMISSIONS[normalized]
+    return "*" in permissions or permission in permissions
+
+
+def permissions_for_role(role: Any) -> list[str]:
+    normalized = normalize_staff_role(role)
+    if normalized not in ROLE_PERMISSIONS:
+        return []
+    permissions = ROLE_PERMISSIONS[normalized]
+    return ["*"] if "*" in permissions else sorted(permissions)
