@@ -11,6 +11,3 @@ CREATE TABLE IF NOT EXISTS admin_permission_grants (
     is_active INTEGER NOT NULL DEFAULT 1,
     PRIMARY KEY (staff_user_id, permission_key)
 );
-
-CREATE INDEX IF NOT EXISTS idx_admin_permission_grants_active
-    ON admin_permission_grants(staff_user_id, is_active, permission_key);
