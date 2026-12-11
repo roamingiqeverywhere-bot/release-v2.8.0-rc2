@@ -391,6 +391,19 @@ class PostgresDBAPIConnectionAdapter:
 
     def __init__(self, raw_conn: Any):
         self._conn = raw_conn
+        # Cloud PostgreSQL roles can arrive with an empty search_path (notably
+        # Neon pooled connections). RoamingIQ stores its production tables in
+        # public; set it explicitly for every newly checked-out connection so
+        # unqualified application SQL and migration tracking resolve safely.
+        cur = self._conn.cursor()
+        try:
+            cur.execute("SET search_path TO public")
+            self._conn.commit()
+        finally:
+            try:
+                cur.close()
+            except Exception:
+                pass
 
     def __enter__(self):
         return self
