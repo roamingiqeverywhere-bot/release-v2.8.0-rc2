@@ -395,9 +395,20 @@ class PostgresDBAPIConnectionAdapter:
         # Neon pooled connections). Set it for real PostgreSQL DB-API sessions.
         # Some tests deliberately inject sqlite3 connections into this adapter
         # to exercise PostgreSQL SQL translation; SQLite does not support SET.
-        wrapped_sqlite = isinstance(self._conn, sqlite3.Connection) or isinstance(
-            getattr(self._conn, "_conn", None), sqlite3.Connection
-        )
+        wrapped_sqlite = isinstance(self._conn, sqlite3.Connection)
+        wrapped_candidate = self._conn
+        # Test-only PostgreSQL DB-API shims may wrap an in-memory SQLite
+        # connection under either _conn or _backing. Unwrap known adapter
+        # attributes so PostgreSQL session setup is never sent to SQLite.
+        for _ in range(4):
+            if wrapped_sqlite:
+                break
+            wrapped_candidate = getattr(wrapped_candidate, "_conn", None) or getattr(
+                wrapped_candidate, "_backing", None
+            )
+            if wrapped_candidate is None:
+                break
+            wrapped_sqlite = isinstance(wrapped_candidate, sqlite3.Connection)
         if not wrapped_sqlite:
             cur = self._conn.cursor()
             try:
