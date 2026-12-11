@@ -43,7 +43,7 @@ class TestProductionDataIsolation(unittest.IsolatedAsyncioTestCase):
         with connect() as c:
             c.execute(
                 """
-                INSERT OR IGNORE INTO private_bus_routes (
+                INSERT OR REPLACE INTO private_bus_routes (
                     id, origin_city_id, destination_city_id, origin_name,
                     destination_name, distance_km, est_duration, is_active,
                     created_at, updated_at
