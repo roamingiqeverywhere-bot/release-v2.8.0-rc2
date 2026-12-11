@@ -222,7 +222,7 @@ class TestPhase15ProductionIntegration(unittest.IsolatedAsyncioTestCase):
                 item_title="Manali Himalayan Expedition",
                 category="PACKAGE",
                 amount_paid_inr=14500,
-                operator_id="op_himalaya",
+                operator_id="op_packages",
                 date="2026-12-15",
                 guest_name="Traveler Alpha",
             ),
