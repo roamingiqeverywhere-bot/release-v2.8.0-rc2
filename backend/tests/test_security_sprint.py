@@ -20,7 +20,40 @@ def setUpModule():
 
     # Initialize isolated test database schema and seed default fixture accounts
     init_db()
+    from backend.app.services.bus_route_service import bus_route_service
+    bus_route_service.ensure_tables()
     seed_default_accounts()
+    with connect() as c:
+        c.execute(
+            "INSERT OR IGNORE INTO canonical_cities (id, name, state, aliases_json, is_active) VALUES (?, ?, ?, '[]', 1)",
+            ("loc_pune", "Pune", "Maharashtra"),
+        )
+        c.execute(
+            "INSERT OR IGNORE INTO canonical_cities (id, name, state, aliases_json, is_active) VALUES (?, ?, ?, '[]', 1)",
+            ("loc_goa", "Goa", "Goa"),
+        )
+        c.execute(
+            """
+            INSERT OR IGNORE INTO private_bus_routes (
+                id, origin_city_id, destination_city_id, origin_name,
+                destination_name, distance_km, est_duration, is_active,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            ("route_security_b1", "loc_pune", "loc_goa", "Pune", "Goa", 450, "10h", time.time(), time.time()),
+        )
+        c.execute(
+            """
+            INSERT OR REPLACE INTO private_bus_schedules (
+                id, route_id, operator_id, operator_name, bus_type, vehicle_type,
+                departure_time, arrival_time, duration, min_fare_inr, max_fare_inr,
+                typical_capacity, updated_at, last_updated_iso
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("b1", "route_security_b1", "op_vrl", "VRL Travels", "AC Sleeper",
+             "SLEEPER", "20:00", "06:00", "10h", 1250, 1800, "36", time.time(),
+             "2026-12-11T00:00:00Z"),
+        )
 
 def tearDownModule():
     global _temp_test_dir
