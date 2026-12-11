@@ -50,8 +50,10 @@ fun OperatorPortalScreen(onBack: () -> Unit) {
   val allOperators by RoamingRepository.operatorsFlow.collectAsState()
   val allStays = RoamingRepository.stays
   val settlementDto by RoamingRepository.operatorSettlementsFlow.collectAsState()
-  val activeOpId = RoamingRepository.currentOperatorId?.takeIf { it.isNotBlank() } ?: "op_beachhouse"
-  val currentOperatorId = activeOpId
+  // Never substitute a demo/default operator identity. An absent session identity
+  // must resolve to no operator-owned records until the backend session is refreshed.
+  val activeOpId = RoamingRepository.currentOperatorId?.trim()?.takeIf { it.isNotEmpty() }
+  val currentOperatorId = activeOpId.orEmpty()
   val currentOperator = remember(currentOperatorId, allOperators) {
     allOperators.find { it.operatorId == currentOperatorId }
       ?: OperatorProfile(
@@ -135,10 +137,15 @@ fun OperatorPortalScreen(onBack: () -> Unit) {
   var newPhotoUrlInput by remember { mutableStateOf("") }
 
   // Operator's properties & bookings
-  val operatorStays = allStays.filter { it.assignedOperatorId == currentOperatorId || it.operatorId == currentOperatorId }
+  val operatorStays = if (currentOperatorId.isBlank()) {
+    emptyList()
+  } else {
+    allStays.filter { it.assignedOperatorId == currentOperatorId || it.operatorId == currentOperatorId }
+  }
 
   val operatorBookings = remember(allBookings, currentOperatorId) {
-    allBookings.filter { it.operatorId == currentOperatorId || it.operatorId.isBlank() }
+    if (currentOperatorId.isBlank()) emptyList()
+    else allBookings.filter { it.operatorId == currentOperatorId }
   }
 
   Scaffold(
