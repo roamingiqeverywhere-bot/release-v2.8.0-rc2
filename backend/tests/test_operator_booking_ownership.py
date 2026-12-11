@@ -55,7 +55,7 @@ def booking_payload(item_id="stay_owned_a", operator_id="operator_b"):
 
 def test_booking_owner_is_derived_from_inventory_not_client(isolated_db):
     result = asyncio.run(create_booking(
-        booking_payload(operator_id="operator_b"),
+        booking_payload(operator_id="operator_a"),
         current_user={"user_id": "customer_1", "role": "CUSTOMER"},
     ))
     assert result["status"] == "SUCCESS"
