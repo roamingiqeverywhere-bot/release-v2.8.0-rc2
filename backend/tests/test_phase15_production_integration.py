@@ -90,13 +90,14 @@ class TestPhase15ProductionIntegration(unittest.IsolatedAsyncioTestCase):
             c.execute(
                 """
                 INSERT OR REPLACE INTO packages (
-                    id, title, destination, category, description, cover_image_url,
+                    id, operator_id, title, destination, category, description, cover_image_url,
                     price_inr, discounted_price_inr, duration_days, duration_nights,
                     status, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     "pkg_manali_p15",
+                    "op_packages",
                     "Manali Himalayan Expedition",
                     "Manali",
                     "ADVENTURE",
