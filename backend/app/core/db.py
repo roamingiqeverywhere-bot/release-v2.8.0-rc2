@@ -395,7 +395,10 @@ class PostgresDBAPIConnectionAdapter:
         # Neon pooled connections). Set it for real PostgreSQL DB-API sessions.
         # Some tests deliberately inject sqlite3 connections into this adapter
         # to exercise PostgreSQL SQL translation; SQLite does not support SET.
-        if not isinstance(self._conn, sqlite3.Connection):
+        wrapped_sqlite = isinstance(self._conn, sqlite3.Connection) or isinstance(
+            getattr(self._conn, "_conn", None), sqlite3.Connection
+        )
+        if not wrapped_sqlite:
             cur = self._conn.cursor()
             try:
                 cur.execute("SET search_path TO public")
