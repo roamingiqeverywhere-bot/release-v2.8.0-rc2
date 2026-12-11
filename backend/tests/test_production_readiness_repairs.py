@@ -52,14 +52,14 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
             c.execute(
                 """
                 INSERT OR REPLACE INTO packages (
-                    id, title, destination, category, description, highlights_json,
+                    id, operator_id, title, destination, category, description, highlights_json,
                     cover_image_url, gallery_json, price_inr, discounted_price_inr,
                     duration_days, duration_nights, inclusions_json, exclusions_json,
                     terms_json, cancellation_policy, min_group_size, max_group_size,
                     is_featured, is_trending, is_recommended, status,
                     booking_deadline_days, created_at, updated_at
                 ) VALUES (
-                    'pkg_pr_catalog', 'Coorg Mist Expedition', 'Coorg', 'Adventure', 'Scenic stay & trek', '[]',
+                    'pkg_pr_catalog', 'op_packages', 'Coorg Mist Expedition', 'Coorg', 'Adventure', 'Scenic stay & trek', '[]',
                     'https://res.cloudinary.com/demo/image/upload/coorg.jpg', '[]', 12000, 8999,
                     3, 2, '[]', '[]', '[]', 'Standard policy', 2, 20, 1, 0, 1, 'PUBLISHED', 1, ?, ?
                 )
