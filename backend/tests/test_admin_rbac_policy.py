@@ -37,3 +37,9 @@ def test_unknown_roles_and_empty_permissions_fail_closed():
 
 def test_role_matching_is_case_and_whitespace_insensitive():
     assert has_admin_permission(" finance ", "payments.read")
+
+
+def test_generic_admin_has_no_permissions_until_explicit_grants_exist():
+    assert permissions_for_role("ADMIN") == []
+    assert not has_admin_permission("ADMIN", "users.read")
+    assert not has_admin_permission("ADMIN", "payments.read")
