@@ -2221,6 +2221,26 @@ data class BackendOperatorProfileDto(
     val created_at: Double = 0.0
 )
 
+data class BackendAdminCreateOperatorRequest(
+    val business_name: String,
+    val category: String,
+    val contact_name: String,
+    val contact_email: String,
+    val password: String,
+    val operator_type: String = ""
+)
+
+data class BackendAdminCreateOperatorResponse(
+    val status: String = "",
+    val operator_id: String = "",
+    val business_name: String = "",
+    val category: String = "",
+    val operator_type: String = "",
+    val contact_name: String = "",
+    val contact_email: String = "",
+    val created_at: Double = 0.0
+)
+
 data class BackendOperatorBookingActionRequest(
     val action: String,
     val reason: String? = ""
@@ -2890,6 +2910,12 @@ interface RoamingAuthoritativeApi {
     suspend fun listAdminOperators(
         @Header("Authorization") token: String
     ): List<BackendOperatorProfileDto>
+
+    @POST("api/v1/admin/operators")
+    suspend fun createAdminOperator(
+        @Header("Authorization") token: String,
+        @Body request: BackendAdminCreateOperatorRequest
+    ): BackendAdminCreateOperatorResponse
 
     @POST("api/v1/admin/operators/{operator_id}/status")
     suspend fun updateAdminOperatorStatus(

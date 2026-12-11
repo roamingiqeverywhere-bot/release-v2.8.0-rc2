@@ -6315,7 +6315,7 @@ object RoamingRepository {
       price_inr = pkg.originalPriceInr.takeIf { it > 0 } ?: pkg.priceInr,
       discounted_price_inr = pkg.discountedPriceInr,
       duration_days = pkg.durationDays,
-      duration_nights = maxOf(0, pkg.durationDays - 1),
+      duration_nights = pkg.durationNights,
       inclusions = pkg.inclusions,
       exclusions = pkg.exclusions,
       terms = pkg.terms,
@@ -7442,6 +7442,36 @@ object RoamingRepository {
         Result.failure(Exception(BackendClient.parseApiError(e), e))
       }
     }
+
+  suspend fun createAdminOperatorWithBackend(
+    businessName: String,
+    category: String,
+    contactName: String,
+    contactEmail: String,
+    password: String,
+    operatorType: String = ""
+  ): Result<BackendAdminCreateOperatorResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val bearer = authBearerOrNull()
+      ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    return@withContext try {
+      val response = BackendClient.getApi(aiEngineSettings.backendUrl).createAdminOperator(
+        token = bearer,
+        request = BackendAdminCreateOperatorRequest(
+          business_name = businessName.trim(),
+          category = category.trim(),
+          contact_name = contactName.trim(),
+          contact_email = contactEmail.trim(),
+          password = password,
+          operator_type = operatorType.trim()
+        )
+      )
+      fetchAdminOperatorsFromBackend()
+      Result.success(response)
+    } catch (e: Exception) {
+      handleAuthHttpFailure(e, expireOnForbidden = false)
+      Result.failure(Exception(BackendClient.parseApiError(e), e))
+    }
+  }
 
   suspend fun updateOperatorStatusWithBackend(
     operatorId: String,
