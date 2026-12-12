@@ -2442,11 +2442,11 @@ object RoamingRepository {
     var followingCount: Int = 0,
     var createdGroupsCount: Int = 0,
     var travelStyle: String = "Solo & Explorer",
-    var homeCity: String = "Pune, Maharashtra",
-    var preferredSeason: String = "Monsoon & Winter",
-    var totalKmExplored: Int = 2450,
-    var visitedDestinations: List<String> = listOf("Mahabaleshwar", "Alibaug", "Lonavala", "Ganpatipule", "Goa"),
-    var isVerified: Boolean = true
+    var homeCity: String = "",
+    var preferredSeason: String = "",
+    var totalKmExplored: Int = 0,
+    var visitedDestinations: List<String> = emptyList(),
+    var isVerified: Boolean = false
   )
 
   data class UserStats(
@@ -2490,12 +2490,12 @@ object RoamingRepository {
         bio = "Exploring Incredible India with RoamingIQ ${AppVersionInfo.shortVersion}",
         photoUrl = "",
         email = email,
-        travelStyle = "Solo & Explorer",
-        homeCity = "Pune, Maharashtra",
-        preferredSeason = "Monsoon & Winter",
-        totalKmExplored = 2450,
-        visitedDestinations = listOf("Mahabaleshwar", "Alibaug", "Lonavala", "Ganpatipule", "Goa"),
-        isVerified = true
+        travelStyle = "",
+        homeCity = "",
+        preferredSeason = "",
+        totalKmExplored = 0,
+        visitedDestinations = emptyList(),
+        isVerified = false
       )
     }
   }
@@ -5554,67 +5554,7 @@ object RoamingRepository {
     )
     _chatConnectionRequestsFlow.value = defaultRequests
 
-    val initialWallet = RoamingWalletInfo(
-      userId = "user_akash",
-      balanceInr = 2850.0,
-      rewardCoins = 1450,
-      linkedUpiId = "akash@okhdfcbank",
-      memberTier = "Gold Nomad",
-      totalKmExplored = 2450,
-      visitedPlaces = listOf("Mahabaleshwar", "Alibaug", "Lonavala", "Ganpatipule", "Goa"),
-      completedTrips = 5
-    )
-    _userWalletsMap["user_akash"] = initialWallet
-    _walletsFlow.value = mapOf("user_akash" to initialWallet)
-
-    val defaultTxns = mutableListOf(
-      WalletTransaction(
-        id = "txn_101",
-        title = "Booking Cashback - Mahabaleshwar Weekend",
-        amountInr = 350.0,
-        isCredit = true,
-        date = "28 Nov 2026",
-        description = "5% Instant RoamingIQ Cashback credited to wallet",
-        type = "CASHBACK"
-      ),
-      WalletTransaction(
-        id = "txn_102",
-        title = "UPI Top-up (Google Pay)",
-        amountInr = 1500.0,
-        isCredit = true,
-        date = "26 Nov 2026",
-        description = "Recharge via UPI ID akash@okhdfcbank",
-        type = "RECHARGE"
-      ),
-      WalletTransaction(
-        id = "txn_103",
-        title = "Pawna Lake Camping Discount",
-        amountInr = 500.0,
-        isCredit = false,
-        date = "24 Nov 2026",
-        description = "Applied toward custom itinerary booking",
-        type = "BOOKING_PAYMENT"
-      ),
-      WalletTransaction(
-        id = "txn_104",
-        title = "Referral Bonus - Riya Sharma",
-        amountInr = 250.0,
-        isCredit = true,
-        date = "20 Nov 2026",
-        description = "Friend joined RoamingIQ using your invite link",
-        type = "BONUS"
-      ),
-      WalletTransaction(
-        id = "txn_105",
-        title = "Roamer Welcome Gift",
-        amountInr = 1250.0,
-        isCredit = true,
-        date = "15 Nov 2026",
-        description = "Sign-up travel credit voucher",
-        type = "VOUCHER"
-      )
-    )
-    _walletTransactionsMap["user_akash"] = defaultTxns
+    // Customer wallets are created empty and scoped to the authenticated user.
 
     val initialConvs = listOf(
       DirectConversationItem(
@@ -5649,16 +5589,17 @@ object RoamingRepository {
   }
 
   fun getUserWallet(userId: String): RoamingWalletInfo {
+    require(userId.isNotBlank()) { "A signed-in user ID is required to access a wallet." }
     return _userWalletsMap.getOrPut(userId) {
       val w = RoamingWalletInfo(
         userId = userId,
-        balanceInr = 1500.0,
-        rewardCoins = 750,
-        linkedUpiId = "$userId@upi",
-        memberTier = "Silver Explorer",
-        totalKmExplored = 1200,
-        visitedPlaces = listOf("Lonavala", "Pune"),
-        completedTrips = 2
+        balanceInr = 0.0,
+        rewardCoins = 0,
+        linkedUpiId = "",
+        memberTier = "NONE",
+        totalKmExplored = 0,
+        visitedPlaces = emptyList(),
+        completedTrips = 0
       )
       _walletsFlow.value = _userWalletsMap.toMap()
       w
@@ -5666,7 +5607,8 @@ object RoamingRepository {
   }
 
   fun getUserWalletTransactions(userId: String): List<WalletTransaction> {
-    return _walletTransactionsMap[userId] ?: _walletTransactionsMap["user_akash"] ?: emptyList()
+    if (userId.isBlank()) return emptyList()
+    return _walletTransactionsMap[userId]?.toList() ?: emptyList()
   }
 
   fun addMoneyToWallet(userId: String, amountInr: Double, upiId: String, method: String = "UPI"): Result<Double> {
@@ -5741,7 +5683,9 @@ object RoamingRepository {
   }
 
   fun getUserBadges(userId: String): List<TravelerBadge> {
-    return listOf(
+    if (userId.isBlank()) return emptyList()
+    return emptyList() // Badges are shown only when earned records are returned by the backend.
+    /* return listOf(
       TravelerBadge(
         id = "badge_1",
         title = "Sahyadri Scout",
@@ -5782,7 +5726,7 @@ object RoamingRepository {
         isUnlocked = true,
         rewardCoins = 500
       )
-    )
+    ) */
   }
 
   fun getDiscoverableTravelers(): List<DiscoverableTraveler> = _discoverableTravelersFlow.value
