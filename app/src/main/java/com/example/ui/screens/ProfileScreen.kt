@@ -67,9 +67,9 @@ fun ProfileScreen(
   val walletsMap by RoamingRepository.walletsFlow.collectAsState()
 
   val sessionUser = RoamingRepository.currentSessionUser
-  val userId = sessionUser?.userId ?: "user_akash"
-  val userEmail = sessionUser?.email ?: "akash@roamingiq.in"
-  val authName = sessionUser?.displayName ?: "Akash Wanve"
+  val userId = sessionUser?.userId.orEmpty()
+  val userEmail = sessionUser?.email.orEmpty()
+  val authName = sessionUser?.displayName.orEmpty()
 
   // User profile & stats
   var profileData by remember(userId) { mutableStateOf(RoamingRepository.getUserProfile(userId, userEmail, authName)) }
@@ -83,7 +83,7 @@ fun ProfileScreen(
     RoamingRepository.getUserBadges(userId)
   }
   val pendingIncomingRequestsCount = remember(chatRequests, userId) {
-    chatRequests.count { (it.receiverId == userId || it.receiverId == "user_akash") && it.status == "PENDING" }
+    chatRequests.count { it.receiverId == userId && it.status == "PENDING" }
   }
 
   // Dialog states
