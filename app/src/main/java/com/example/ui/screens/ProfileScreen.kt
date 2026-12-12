@@ -391,217 +391,8 @@ fun ProfileScreen(
       }
 
       // =======================================================================
-      // 2. Wanderlust Journey & Explorer Milestones Card
-      // =======================================================================
-      item {
-        Card(
-          shape = RoundedCornerShape(18.dp),
-          colors = CardDefaults.cardColors(containerColor = MidnightCardElevated),
-          border = BorderStroke(1.dp, BorderMidnight),
-          modifier = Modifier.fillMaxWidth().testTag("wanderlust_journey_card")
-        ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Default.DirectionsWalk, contentDescription = null, tint = ElectricOrange, modifier = Modifier.size(20.dp))
-                Text("Travel Journey & Milestones", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = Color.White)
-              }
-              Surface(
-                color = VerifiedTeal.copy(alpha = 0.15f),
-                shape = RoundedCornerShape(8.dp)
-              ) {
-                Text(
-                  "Level 4: Trail Legend",
-                  fontSize = 10.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = VerifiedTeal,
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-              }
-            }
+      // Journey milestones and reward vault are intentionally not displayed until backed by verified user records.
 
-            // Kilometers Explored Progress Banner
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = DarkNavyBg,
-              border = BorderStroke(1.dp, CardBorder),
-              modifier = Modifier.fillMaxWidth()
-            ) {
-              Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
-                ) {
-                  Text("Total Wandered Across India", fontSize = 11.sp, color = TextSecondary)
-                  Text("${profileData.totalKmExplored} KM", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ElectricOrange)
-                }
-                LinearProgressIndicator(
-                  progress = { (profileData.totalKmExplored % 3000) / 3000f },
-                  modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                  color = ElectricOrange,
-                  trackColor = BorderMidnight
-                )
-                Text("550 km left to reach Level 5: Sahyadri Grandmaster", fontSize = 10.sp, color = TextMuted)
-              }
-            }
-
-            // Destinations Visited Chips
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Text("Destinations Visited (${profileData.visitedDestinations.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
-                TextButton(
-                  onClick = { showAddVisitedCityDialog = true },
-                  contentPadding = PaddingValues(0.dp)
-                ) {
-                  Icon(Icons.Default.AddLocationAlt, contentDescription = null, tint = TealAccent, modifier = Modifier.size(14.dp))
-                  Spacer(modifier = Modifier.width(4.dp))
-                  Text("+ Add Place", fontSize = 11.5.sp, color = TealAccent, fontWeight = FontWeight.Bold)
-                }
-              }
-
-              Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-              ) {
-                profileData.visitedDestinations.forEach { dest ->
-                  Surface(
-                    color = RoamingNavy,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, BorderMidnight)
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                      Icon(Icons.Default.CheckCircle, contentDescription = null, tint = StatusGreen, modifier = Modifier.size(12.dp))
-                      Text(dest, fontSize = 11.5.sp, color = Color.White, fontWeight = FontWeight.Medium)
-                    }
-                  }
-                }
-              }
-            }
-
-            HorizontalDivider(color = BorderMidnight, thickness = 1.dp)
-
-            // Badges Carousel
-            Text("Earned Explorer Badges (${travelerBadges.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary)
-            Row(
-              modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-              travelerBadges.forEach { badge ->
-                Card(
-                  shape = RoundedCornerShape(12.dp),
-                  colors = CardDefaults.cardColors(containerColor = DarkNavyBg),
-                  border = BorderStroke(1.dp, if (badge.isUnlocked) AccentGold.copy(alpha = 0.5f) else BorderMidnight),
-                  modifier = Modifier
-                    .width(130.dp)
-                    .clickable { selectedBadgeDetail = badge }
-                    .testTag("badge_card_${badge.id}")
-                ) {
-                  Column(
-                    modifier = Modifier.padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                  ) {
-                    Text(badge.iconEmoji, fontSize = 26.sp)
-                    Text(
-                      badge.title,
-                      fontSize = 11.5.sp,
-                      fontWeight = FontWeight.Bold,
-                      color = Color.White,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis
-                    )
-                    Text("+${badge.rewardCoins} Coins", fontSize = 10.sp, color = AccentGold, fontWeight = FontWeight.SemiBold)
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // =======================================================================
-      // 3. RoamingCoins Rewards Vault Card
-      // =======================================================================
-      item {
-        Card(
-          shape = RoundedCornerShape(18.dp),
-          colors = CardDefaults.cardColors(containerColor = MidnightCardElevated),
-          border = BorderStroke(1.dp, AccentGold.copy(alpha = 0.4f)),
-          modifier = Modifier.fillMaxWidth().testTag("rewards_vault_card")
-        ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("🪙", fontSize = 20.sp)
-                Text("RoamingCoins Rewards Vault", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = AccentGold)
-              }
-              Surface(
-                color = AccentGold.copy(alpha = 0.15f),
-                shape = RoundedCornerShape(8.dp)
-              ) {
-                Text(
-                  "100 Coins = ₹50 Cash",
-                  fontSize = 10.sp,
-                  fontWeight = FontWeight.Bold,
-                  color = AccentGold,
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-              }
-            }
-
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Column {
-                Text("Total Reward Coins", fontSize = 11.sp, color = TextSecondary)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  Text("${userWallet.rewardCoins}", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = AccentGold)
-                  Text("Coins (≈ ₹${userWallet.rewardCoins * 50 / 100})", fontSize = 12.sp, color = TextSecondary)
-                }
-              }
-
-              Button(
-                onClick = { showRedeemCoinsDialog = true },
-                colors = ButtonDefaults.buttonColors(containerColor = AccentGold),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("redeem_coins_button")
-              ) {
-                Text("Redeem Coins", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.Black)
-              }
-            }
-
-            Text(
-              "★ Earn RoamingCoins automatically on every verified tour booking, package review, and social community post.",
-              fontSize = 10.5.sp,
-              color = TextMuted,
-              lineHeight = 14.sp
-            )
-          }
-        }
-      }
-
-      // =======================================================================
       // 5. Membership & Trip Credit Dashboard Card
       // =======================================================================
       item {
@@ -631,7 +422,7 @@ fun ProfileScreen(
                 color = if (activeMem != null) StatusGreen.copy(alpha = 0.2f) else AccentGold.copy(alpha = 0.2f)
               ) {
                 Text(
-                  userWallet.memberTier.uppercase(),
+                  (activeMem?.planName ?: "NO ACTIVE PLAN").uppercase(),
                   fontSize = 10.sp,
                   fontWeight = FontWeight.Bold,
                   color = if (activeMem != null) StatusGreen else AccentGold,
@@ -641,7 +432,7 @@ fun ProfileScreen(
             }
 
             Text(
-              if (activeMem != null) activeMem.planName else "Gold Nomad Explorer (Annual Pass)",
+              if (activeMem != null) activeMem.planName else "No active membership",
               fontWeight = FontWeight.Bold,
               fontSize = 14.5.sp,
               color = TealAccent
@@ -1055,70 +846,7 @@ fun ProfileScreen(
     )
   }
 
-  // 4. Redeem RoamingCoins Dialog
-  if (showRedeemCoinsDialog) {
-    var coinsToRedeemText by remember { mutableStateOf("500") }
-    val coinsToRedeem = coinsToRedeemText.toIntOrNull() ?: 0
-    val cashCredit = (coinsToRedeem / 100) * 50.0
-
-    AlertDialog(
-      onDismissRequest = { showRedeemCoinsDialog = false },
-      title = {
-        Text("Redeem RoamingCoins for Cash", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AccentGold)
-      },
-      text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          Text("Available Coins: ${userWallet.rewardCoins} 🪙", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold)
-          Text("Redemption rate: 100 coins = ₹50.00 cash credit directly credited to your RoamingIQ Wallet.", fontSize = 11.5.sp, color = TextSecondary)
-
-          OutlinedTextField(
-            value = coinsToRedeemText,
-            onValueChange = { coinsToRedeemText = it.filter { ch -> ch.isDigit() } },
-            label = { Text("Coins to Redeem (Min 100)") },
-            modifier = Modifier.fillMaxWidth().testTag("redeem_coins_input"),
-            singleLine = true
-          )
-
-          Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = DarkNavyBg,
-            border = BorderStroke(1.dp, CardBorder),
-            modifier = Modifier.fillMaxWidth()
-          ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-              Text("You will receive:", fontSize = 11.sp, color = TextMuted)
-              Text("₹${String.format(java.util.Locale.US, "%.2f", cashCredit)} Cash Credit", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = StatusGreen)
-            }
-          }
-        }
-      },
-      confirmButton = {
-        Button(
-          onClick = {
-            if (coinsToRedeem < 100) {
-              Toast.makeText(context, "Minimum 100 coins required to redeem", Toast.LENGTH_SHORT).show()
-              return@Button
-            }
-            val res = RoamingRepository.redeemRewardCoins(userId, coinsToRedeem)
-            res.onSuccess { (remCoins, newBal) ->
-              Toast.makeText(context, "Successfully redeemed! ₹$cashCredit added to wallet. Balance: ₹$newBal", Toast.LENGTH_LONG).show()
-              showRedeemCoinsDialog = false
-            }.onFailure { err ->
-              Toast.makeText(context, err.message ?: "Failed to redeem coins.", Toast.LENGTH_LONG).show()
-            }
-          },
-          colors = ButtonDefaults.buttonColors(containerColor = AccentGold),
-          modifier = Modifier.testTag("confirm_redeem_coins_button")
-        ) {
-          Text("Confirm Redemption", color = Color.Black, fontWeight = FontWeight.Bold)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = { showRedeemCoinsDialog = false }) { Text("Cancel", color = TextSecondary) }
-      },
-      containerColor = MidnightCardElevated
-    )
-  }
+  // Reward redemption UI removed until a verified rewards ledger is available.
 
   // 7. Add Visited City Dialog
   if (showAddVisitedCityDialog) {
