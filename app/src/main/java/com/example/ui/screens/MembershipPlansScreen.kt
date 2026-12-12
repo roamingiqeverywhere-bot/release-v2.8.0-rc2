@@ -39,7 +39,7 @@ fun MembershipPlansScreen(
   val isDemoBlocked = activeEnv == AppEnvironment.DEMO
   val plans by RoamingRepository.membershipPlansFlow.collectAsState()
   val activeMemberships by RoamingRepository.customerMembershipsFlow.collectAsState()
-  val currentUserId = RoamingRepository.currentSessionUser?.userId ?: "user_akash"
+  val currentUserId = RoamingRepository.currentSessionUser?.userId.orEmpty()
   val currentActive = activeMemberships.find { it.userId == currentUserId && it.status == "ACTIVE" }
 
   var selectedPlanForCheckout by remember { mutableStateOf<MembershipPlan?>(null) }
