@@ -684,9 +684,7 @@ object RoamingRepository {
     PackageCategory("cat_romantic", "Romantic Getaways", "Sunset cruises & candlelight dinners", "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800", "Favorite", 6, true, true, true)
   )
 
-  val packageInvoices = mutableListOf(
-    PackageInvoice("INV-2026-001", "RIQ245678", "Akash Wanve", "Goa Getaway", "2026-10-27", 6000, 720, 280, 7000, "PAID")
-  )
+  val packageInvoices = mutableListOf<PackageInvoice>()
 
   val supportConversations = mutableListOf<SupportConversation>()
 
@@ -1321,37 +1319,13 @@ object RoamingRepository {
     }
   }
 
-  val posts = mutableListOf(
-    SocialPost(
-      id = "post_1",
-      authorName = "Rohan Sharma",
-      authorHandle = "@rohan_travels",
-      authorAvatar = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200",
-      destinationTag = "Goa",
-      caption = "Sunset at Chapora Fort! Nothing beats the evening breeze and coastal view in North Goa.",
-      imageUrl = "https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?w=800",
-      likesCount = 42,
-      commentsCount = 8,
-      timestamp = "2 hours ago"
-    ),
-    SocialPost(
-      id = "post_2",
-      authorName = "Ananya Sen",
-      authorHandle = "@ananya_explores",
-      authorAvatar = "https://images.unsplash.com/photo-1517841905240-472988babdf9?w=200",
-      destinationTag = "Gokarna",
-      caption = "Cliff walk across Om Beach and Half Moon Beach. The trek is truly magical!",
-      imageUrl = "https://images.unsplash.com/photo-1582972236019-ea4af57592fb?w=800",
-      likesCount = 89,
-      commentsCount = 14,
-      timestamp = "Yesterday"
-    )
-  )
+  // Social posts are loaded from authenticated community sources; no sample feed on fresh installs.
+  val posts = mutableListOf<SocialPost>()
 
   private val _postsFlow = MutableStateFlow(posts.toList())
   val postsFlow: StateFlow<List<SocialPost>> = _postsFlow.asStateFlow()
 
-  private val _followingUsers = MutableStateFlow<Set<String>>(setOf("@akash_travels", "@kavya_backpacker"))
+  private val _followingUsers = MutableStateFlow<Set<String>>(emptySet())
   val followingUsersFlow: StateFlow<Set<String>> = _followingUsers.asStateFlow()
 
   val reportedPosts = mutableListOf<Pair<String, String>>()
@@ -5322,160 +5296,9 @@ object RoamingRepository {
   }
 
   fun initDefaultCommunityTravelersAndWallets() {
-    val defaultTravelers = listOf(
-      DiscoverableTraveler(
-        userId = "user_riya_sharma",
-        name = "Riya Sharma",
-        username = "@riya_wanderlust",
-        avatar = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400",
-        bio = "Landscape photographer & Western Ghats enthusiast 📸",
-        travelStyle = "Solo & Scenic Stays",
-        homeCity = "Mumbai, Maharashtra",
-        recentDestination = "Mahabaleshwar",
-        isVerified = true,
-        tripsCount = 6,
-        followersCount = 340
-      ),
-      DiscoverableTraveler(
-        userId = "user_rohan_deshmukh",
-        name = "Rohan Deshmukh",
-        username = "@rohan_treks",
-        avatar = "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400",
-        bio = "Sahyadri fort lover, weekend trekker & camper ⛰️",
-        travelStyle = "Trekking & Camping",
-        homeCity = "Pune, Maharashtra",
-        recentDestination = "Devkund Waterfall",
-        isVerified = true,
-        tripsCount = 9,
-        followersCount = 520
-      ),
-      DiscoverableTraveler(
-        userId = "user_tanvi_patil",
-        name = "Tanvi Patil",
-        username = "@tanvi_coastal",
-        avatar = "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400",
-        bio = "Beach lover, heritage fort lover & Konkan foodie 🌊",
-        travelStyle = "Heritage & Beach",
-        homeCity = "Kolhapur, Maharashtra",
-        recentDestination = "Alibaug",
-        isVerified = true,
-        tripsCount = 5,
-        followersCount = 290
-      ),
-      DiscoverableTraveler(
-        userId = "user_sid_travels",
-        name = "Siddharth Mehta",
-        username = "@sid_backpacker",
-        avatar = "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400",
-        bio = "Road trips, bike journeys & budget expeditions 🏍️",
-        travelStyle = "Backpacker & Biker",
-        homeCity = "Thane, Maharashtra",
-        recentDestination = "Lonavala & Pawna",
-        isVerified = true,
-        tripsCount = 7,
-        followersCount = 410
-      ),
-      DiscoverableTraveler(
-        userId = "user_sneha_k",
-        name = "Sneha Kulkarni",
-        username = "@sneha_explorer",
-        avatar = "https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=400",
-        bio = "Monsoon trails, cultural temples & vineyard routes 🌿",
-        travelStyle = "Culture & Nature",
-        homeCity = "Nashik, Maharashtra",
-        recentDestination = "Bhandardara",
-        isVerified = true,
-        tripsCount = 4,
-        followersCount = 185
-      ),
-      DiscoverableTraveler(
-        userId = "user_kabir_nomad",
-        name = "Kabir Verma",
-        username = "@kabir_nomad",
-        avatar = "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=400",
-        bio = "Remote tech roamer exploring coastal coffee stays 💻",
-        travelStyle = "Workation & Luxury",
-        homeCity = "Goa",
-        recentDestination = "North Goa",
-        isVerified = true,
-        tripsCount = 8,
-        followersCount = 630
-      )
-    )
-    _discoverableTravelersFlow.value = defaultTravelers
-
-    val defaultRequests = listOf(
-      ChatConnectionRequest(
-        requestId = "req_rohan_1",
-        senderId = "user_rohan_deshmukh",
-        senderName = "Rohan Deshmukh",
-        senderAvatar = "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400",
-        receiverId = "user_akash",
-        receiverName = "Akash Wanve",
-        receiverAvatar = "",
-        message = "Saw you're planning the Devkund Trek package. Want to team up and share travel tips?",
-        status = "PENDING",
-        timestamp = "2 hrs ago"
-      ),
-      ChatConnectionRequest(
-        requestId = "req_tanvi_1",
-        senderId = "user_tanvi_patil",
-        senderName = "Tanvi Patil",
-        senderAvatar = "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400",
-        receiverId = "user_akash",
-        receiverName = "Akash Wanve",
-        receiverAvatar = "",
-        message = "Loved your travel review for the Alibaug beach camp! Are you visiting Ganpatipule soon?",
-        status = "PENDING",
-        timestamp = "1 day ago"
-      ),
-      ChatConnectionRequest(
-        requestId = "req_out_kabir",
-        senderId = "user_akash",
-        senderName = "Akash Wanve",
-        senderAvatar = "",
-        receiverId = "user_kabir_nomad",
-        receiverName = "Kabir Verma",
-        receiverAvatar = "https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=400",
-        message = "Hey Kabir, saw your Goa workation itinerary! Wondering about Wi-Fi speeds in Palolem.",
-        status = "PENDING",
-        timestamp = "Yesterday"
-      )
-    )
-    _chatConnectionRequestsFlow.value = defaultRequests
-
-    // Customer wallets are created empty and scoped to the authenticated user.
-
-    val initialConvs = listOf(
-      DirectConversationItem(
-        id = "conv_riya_sharma",
-        otherUserId = "user_riya_sharma",
-        otherUserName = "Riya Sharma",
-        otherUserAvatar = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400",
-        lastMessageText = "The sunset viewpoint at Mahabaleshwar was stunning! Are you planning to visit?",
-        lastMessageTime = "10:30 AM",
-        unreadCount = 1
-      ),
-      DirectConversationItem(
-        id = "conv_rohan_deshmukh",
-        otherUserId = "user_rohan_deshmukh",
-        otherUserName = "Rohan Deshmukh",
-        otherUserAvatar = "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400",
-        lastMessageText = "Hey! Let's split a cab for the Devkund waterfall trek this Saturday.",
-        lastMessageTime = "Yesterday",
-        unreadCount = 0
-      ),
-      DirectConversationItem(
-        id = "conv_tanvi_patil",
-        otherUserId = "user_tanvi_patil",
-        otherUserName = "Tanvi Patil",
-        otherUserAvatar = "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400",
-        lastMessageText = "Thanks for the stay recommendation in Alibaug! Booked through RoamingIQ.",
-        lastMessageTime = "27 Nov",
-        unreadCount = 0
-      )
-    )
-    _directConversationsFlow.value = initialConvs
+    // No fictional travelers or wallets are seeded into customer community views.
+    _discoverableTravelersFlow.value = emptyList()
+    _directConversationsFlow.value = emptyList()
   }
 
   fun getUserWallet(userId: String): RoamingWalletInfo {
@@ -6680,84 +6503,8 @@ object RoamingRepository {
       }
     }
 
-  private fun getSeedMessagesForConversation(convId: String, currentUid: String): List<DirectChatMessage> {
-    return when {
-      convId.contains("riya") -> listOf(
-        DirectChatMessage(
-          id = "msg_riya_1",
-          senderId = "user_riya_sharma",
-          senderName = "Riya Sharma",
-          receiverId = currentUid,
-          messageText = "Hi there! I saw you are planning a trip to Mahabaleshwar soon 🍓",
-          timestamp = "10:20 AM",
-          isDelivered = true,
-          isRead = true,
-          isOutgoing = false
-        ),
-        DirectChatMessage(
-          id = "msg_riya_2",
-          senderId = currentUid,
-          senderName = "You",
-          receiverId = "user_riya_sharma",
-          messageText = "Yes! Exploring strawberry farms and Arthur's Seat viewpoint. Any stay tips?",
-          timestamp = "10:25 AM",
-          isDelivered = true,
-          isRead = true,
-          isOutgoing = true
-        ),
-        DirectChatMessage(
-          id = "msg_riya_3",
-          senderId = "user_riya_sharma",
-          senderName = "Riya Sharma",
-          receiverId = currentUid,
-          messageText = "The sunset viewpoint at Mahabaleshwar was stunning! Are you planning to visit?",
-          timestamp = "10:30 AM",
-          isDelivered = true,
-          isRead = false,
-          isOutgoing = false
-        )
-      )
-      convId.contains("rohan") -> listOf(
-        DirectChatMessage(
-          id = "msg_rohan_1",
-          senderId = "user_rohan_deshmukh",
-          senderName = "Rohan Deshmukh",
-          receiverId = currentUid,
-          messageText = "Hey! Let's split a cab for the Devkund waterfall trek this Saturday.",
-          timestamp = "Yesterday",
-          isDelivered = true,
-          isRead = true,
-          isOutgoing = false
-        )
-      )
-      convId.contains("tanvi") -> listOf(
-        DirectChatMessage(
-          id = "msg_tanvi_1",
-          senderId = "user_tanvi_patil",
-          senderName = "Tanvi Patil",
-          receiverId = currentUid,
-          messageText = "Thanks for the stay recommendation in Alibaug! Booked through RoamingIQ.",
-          timestamp = "27 Nov",
-          isDelivered = true,
-          isRead = true,
-          isOutgoing = false
-        )
-      )
-      else -> listOf(
-        DirectChatMessage(
-          id = "msg_seed_${System.currentTimeMillis()}",
-          senderId = "user_roamer",
-          senderName = "Fellow Explorer",
-          receiverId = currentUid,
-          messageText = "Connection request accepted! Happy to share travel tips and itineraries.",
-          timestamp = "Just now",
-          isDelivered = true,
-          isRead = true,
-          isOutgoing = false
-        )
-      )
-    }
-  }
+  private fun getSeedMessagesForConversation(@Suppress("UNUSED_PARAMETER") convId: String, @Suppress("UNUSED_PARAMETER") currentUid: String): List<DirectChatMessage> = emptyList()
+
 
   suspend fun sendDirectChatMessageWithBackend(
     receiverId: String,
