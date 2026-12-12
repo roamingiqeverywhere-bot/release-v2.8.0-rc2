@@ -5684,49 +5684,8 @@ object RoamingRepository {
 
   fun getUserBadges(userId: String): List<TravelerBadge> {
     if (userId.isBlank()) return emptyList()
-    return emptyList() // Badges are shown only when earned records are returned by the backend.
-    /* return listOf(
-      TravelerBadge(
-        id = "badge_1",
-        title = "Sahyadri Scout",
-        description = "Completed 3 mountain treks across the Western Ghats",
-        iconEmoji = "🏔️",
-        isUnlocked = true,
-        rewardCoins = 200
-      ),
-      TravelerBadge(
-        id = "badge_2",
-        title = "Coastline Wanderer",
-        description = "Explored Konkan and Goa coastal beach trails",
-        iconEmoji = "🌊",
-        isUnlocked = true,
-        rewardCoins = 250
-      ),
-      TravelerBadge(
-        id = "badge_3",
-        title = "Smart Saver",
-        description = "Saved over ₹3,000 using RoamingIQ package deals",
-        iconEmoji = "💰",
-        isUnlocked = true,
-        rewardCoins = 300
-      ),
-      TravelerBadge(
-        id = "badge_4",
-        title = "Community Pioneer",
-        description = "Shared verified travel reviews and helped 50+ roamers",
-        iconEmoji = "⭐",
-        isUnlocked = true,
-        rewardCoins = 400
-      ),
-      TravelerBadge(
-        id = "badge_5",
-        title = "Globe Trotter",
-        description = "Explored 5 distinct destination hubs across India",
-        iconEmoji = "✈️",
-        isUnlocked = true,
-        rewardCoins = 500
-      )
-    ) */
+    // No badges are unlocked from local defaults; only verified backend awards may be displayed.
+    return emptyList()
   }
 
   fun getDiscoverableTravelers(): List<DiscoverableTraveler> = _discoverableTravelersFlow.value
