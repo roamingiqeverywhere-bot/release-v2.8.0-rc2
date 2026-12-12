@@ -1255,47 +1255,8 @@ object RoamingRepository {
     _activitiesFlow.value = activities.toList()
   }
 
-  val bookings = mutableListOf(
-    BookingRecord(
-      bookingId = "RIQ245678",
-      userId = "user_akash",
-      itemTitle = "Goa - Hotel Booking",
-      category = "STAY",
-      amountPaidInr = 4996,
-      status = "Confirmed",
-      date = "2026-11-28",
-      referenceNumber = "REF-HTL-245",
-      operatorId = "op_beachhouse",
-      datesSubtitle = "28-30 Nov · 2 Guests",
-      guestName = "Akash Wanve"
-    ),
-    BookingRecord(
-      bookingId = "RIQ245621",
-      userId = "user_akash",
-      itemTitle = "Pune -> Goa (Bus)",
-      category = "BUS",
-      amountPaidInr = 1250,
-      status = "Upcoming",
-      date = "2026-11-27",
-      referenceNumber = "REF-BUS-901",
-      operatorId = "op_vrl",
-      datesSubtitle = "27 Nov · 1 Seat",
-      guestName = "Akash Wanve"
-    ),
-    BookingRecord(
-      bookingId = "RIQ345600",
-      userId = "user_akash",
-      itemTitle = "Konkan Package",
-      category = "PACKAGE",
-      amountPaidInr = 31960,
-      status = "Awaiting Confirmation",
-      date = "2026-12-05",
-      referenceNumber = "REF-PKG-442",
-      operatorId = "op_konkan",
-      datesSubtitle = "5-8 Dec · 4 Travelers",
-      guestName = "Akash Wanve"
-    )
-  )
+  // Customer bookings are loaded only from authenticated backend records.
+  val bookings = mutableListOf<BookingRecord>()
 
   val operators = mutableListOf(
     OperatorProfile("op_beachhouse", "The Beach House Resort", "Accommodation", contactEmail = "partner@beachhousegoa.in", status = "APPROVED"),
@@ -3511,57 +3472,8 @@ object RoamingRepository {
   private val _upiAccountConfigsFlow = kotlinx.coroutines.flow.MutableStateFlow(upiAccountConfigs.toList())
   val upiAccountConfigsFlow: kotlinx.coroutines.flow.StateFlow<List<UpiAccountConfig>> = _upiAccountConfigsFlow
 
-  val directUpiTransactions = mutableListOf(
-    DirectUpiTransaction(
-      transactionId = "UPI-TXN-982101",
-      bookingId = "RIQ-HTL-774921",
-      customerId = "user_01",
-      customerName = "Akash Wanve",
-      upiAccountId = "upi_01",
-      upiIdUsed = "roamingiq@ptyes",
-      payeeName = "RoamingIQ",
-      amountInr = 12500,
-      referenceNumber = "RIQ-HTL-774921",
-      userSubmittedUtr = "430219842105",
-      status = "AWAITING_VERIFICATION",
-      createdAt = "2026-11-01 09:30 AM",
-      transactionRef = "RIQHTL774921A",
-      verificationStatus = "PENDING_VERIFICATION",
-      paymentApp = "GOOGLE_PAY",
-      paymentAppPackage = "com.google.android.apps.nbu.paisa.user",
-      upiTxnId = "430219842105",
-      gpayResponseStatus = "SUBMITTED",
-      itemTitle = "Ocean Crest Beach Resort",
-      category = "STAY",
-      bookingStatus = "AWAITING_UPI_VERIFICATION"
-    ),
-    DirectUpiTransaction(
-      transactionId = "UPI-TXN-982100",
-      bookingId = "RIQ-BUS-883012",
-      customerId = "user_02",
-      customerName = "Priya Sharma",
-      upiAccountId = "upi_01",
-      upiIdUsed = "roamingiq@ptyes",
-      payeeName = "RoamingIQ",
-      amountInr = 1450,
-      referenceNumber = "RIQ-BUS-883012",
-      userSubmittedUtr = "430219842099",
-      status = "VERIFIED",
-      createdAt = "2026-10-31 04:15 PM",
-      verifiedAt = "2026-10-31 04:20 PM",
-      verifiedBy = "admin_01",
-      matchedBankTransactionId = "UTR430219842099",
-      transactionRef = "RIQBUS883012A",
-      verificationStatus = "SUCCESS",
-      paymentApp = "GOOGLE_PAY",
-      paymentAppPackage = "com.google.android.apps.nbu.paisa.user",
-      upiTxnId = "430219842099",
-      gpayResponseStatus = "SUCCESS",
-      itemTitle = "Mumbai to Goa Express Sleeper",
-      category = "BUS",
-      bookingStatus = "CONFIRMED"
-    )
-  )
+  // Payment transactions must come from the verified payment backend.
+  val directUpiTransactions = mutableListOf<DirectUpiTransaction>()
   private val _directUpiTransactionsFlow = kotlinx.coroutines.flow.MutableStateFlow(directUpiTransactions.toList())
   val directUpiTransactionsFlow: kotlinx.coroutines.flow.StateFlow<List<DirectUpiTransaction>> = _directUpiTransactionsFlow
 
@@ -3571,30 +3483,8 @@ object RoamingRepository {
   private val _selectedPaymentAuditLogsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<PaymentAuditLogEntry>>(emptyList())
   val selectedPaymentAuditLogsFlow: kotlinx.coroutines.flow.StateFlow<List<PaymentAuditLogEntry>> = _selectedPaymentAuditLogsFlow
 
-  val bankIncomingTransactions = mutableListOf(
-    BankIncomingTransaction(
-      id = "BANK-FEED-101",
-      utrNumber = "430219842099",
-      creditedAmountInr = 1450,
-      receivingUpiId = "roamingiq@ptyes",
-      senderUpiId = "priya@okicici",
-      transactionTimestamp = "2026-10-31 04:18 PM",
-      status = "MATCHED_AND_RECONCILED",
-      matchedUpiTxnId = "UPI-TXN-982100",
-      matchedBookingId = "RIQ-BUS-883012"
-    ),
-    BankIncomingTransaction(
-      id = "BANK-FEED-102",
-      utrNumber = "430219842105",
-      creditedAmountInr = 12500,
-      receivingUpiId = "roamingiq@ptyes",
-      senderUpiId = "akash@okaxis",
-      transactionTimestamp = "2026-11-01 09:32 AM",
-      status = "UNMATCHED",
-      matchedUpiTxnId = null,
-      matchedBookingId = null
-    )
-  )
+  // Bank feed entries are populated only by the authenticated reconciliation source.
+  val bankIncomingTransactions = mutableListOf<BankIncomingTransaction>()
   private val _bankIncomingTransactionsFlow = kotlinx.coroutines.flow.MutableStateFlow(bankIncomingTransactions.toList())
   val bankIncomingTransactionsFlow: kotlinx.coroutines.flow.StateFlow<List<BankIncomingTransaction>> = _bankIncomingTransactionsFlow
 
