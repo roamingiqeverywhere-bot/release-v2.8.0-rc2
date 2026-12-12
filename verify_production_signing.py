@@ -4,7 +4,7 @@ import json
 import subprocess
 import hashlib
 
-EXPECTED_PKG = "com.roamingiq.app.v2"
+EXPECTED_PKG = "com.roamingiq.app.next"
 EXPECTED_VERSION_NAME = "2.8.1"
 EXPECTED_VERSION_CODE = "273"
 KEYSTORE_PATH = os.environ.get(

@@ -112,7 +112,7 @@ jobs:
           apk = os.environ["APK_PATH"]
           with zipfile.ZipFile(apk) as z:
               manifest = z.read("AndroidManifest.xml")
-              target_pkg = "com.roamingiq.app.v2"
+              target_pkg = "com.roamingiq.app.next"
               if target_pkg.encode("utf-16le") not in manifest and target_pkg.encode("utf-8") not in manifest:
                   print(f"ERROR: Target package ID {target_pkg} not found in AndroidManifest.xml!")
                   sys.exit(1)
