@@ -219,23 +219,23 @@ class TestProductionLoginRepairHttp(unittest.TestCase):
         self.assertEqual(upd_body["user"]["phone"], "+919911223344")
 
         # Password reset request + token confirm + re-login with new password
-        rst_code, rst_body = self._http("POST", "/api/v1/auth/reset-password", {"email": "http_cust@roamingiq.in"})
+        rst_code, rst_body = self._http("POST", "/api/v1/auth/reset-password", {
+            "email": "http_cust@roamingiq.in",
+            "phone": "+919911223344",
+        })
         self.assertEqual(rst_code, 200)
         self.assertFalse(rst_body["smtp_configured"])
+        self.assertIn("If the supplied details match an account", rst_body["message"])
         with connect() as c:
-            row = c.execute("SELECT token FROM password_resets WHERE email='http_cust@roamingiq.in'").fetchone()
-            reset_tok = row["token"]
-        cnf_code, _ = self._http("POST", "/api/v1/auth/reset-password/confirm", {
-            "token": reset_tok,
-            "new_password": "UpdatedPass#2026",
-        })
-        self.assertEqual(cnf_code, 200)
+            row = c.execute("SELECT COUNT(*) AS n FROM password_resets WHERE email='http_cust@roamingiq.in' AND used=0").fetchone()
+        self.assertEqual(row["n"], 0)  # No deliverable email means no usable reset token.
 
-        new_login_code, _ = self._http("POST", "/api/v1/auth/login", {
+        # The existing password remains valid because no reset token was delivered.
+        unchanged_login_code, _ = self._http("POST", "/api/v1/auth/login", {
             "email": "http_cust@roamingiq.in",
-            "password": "UpdatedPass#2026",
+            "password": "Password#2026",
         })
-        self.assertEqual(new_login_code, 200)
+        self.assertEqual(unchanged_login_code, 200)
 
         # Invalid JWT on /me returns 401
         inv_code, _ = self._http("GET", "/api/v1/auth/me", token="tampered.jwt.token")
