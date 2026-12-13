@@ -358,7 +358,7 @@ fun ActivityScreen(
         confirmButton = {
           Button(
             onClick = {
-              val currentName = RoamingRepository.currentSessionUser?.displayName ?: "Akash Wanve"
+              val currentName = RoamingRepository.currentSessionUser?.displayName.orEmpty()
               isSubmittingBooking = true
               coroutineScope.launch {
                 val res = RoamingRepository.createBookingWithBackend(
