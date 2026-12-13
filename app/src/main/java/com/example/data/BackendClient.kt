@@ -84,7 +84,8 @@ data class BackendOperatorRegisterRequest(
 )
 
 data class BackendPasswordResetRequest(
-    val email: String
+    val email: String,
+    val phone: String
 )
 
 data class BackendPasswordResetResponse(

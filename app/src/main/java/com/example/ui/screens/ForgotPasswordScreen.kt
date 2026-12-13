@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
   var email by remember { mutableStateOf("") }
+  var phone by remember { mutableStateOf("") }
   var resetResponse by remember { mutableStateOf<BackendPasswordResetResponse?>(null) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var isLoading by remember { mutableStateOf(false) }
@@ -136,7 +137,7 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
           ) {
             Text("Reset Password", style = MaterialTheme.typography.headlineLarge, color = RoamingInkDark)
             Text(
-              "Enter your registered email address to request a password reset email, or enter a reset token below.",
+              "Enter the email address and mobile number registered to your account. We will send a one-time reset token to your email.",
               style = MaterialTheme.typography.bodyMedium,
               color = Color(0xFF475569)
             )
@@ -163,6 +164,17 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
               singleLine = true
             )
 
+            OutlinedTextField(
+              value = phone,
+              onValueChange = { phone = it; errorMessage = null },
+              label = { Text("Registered Mobile Number") },
+              leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = RoamingTeal) },
+              shape = RoundedCornerShape(14.dp),
+              colors = creamFieldColors,
+              modifier = Modifier.fillMaxWidth().testTag("forgot_phone_input"),
+              singleLine = true
+            )
+
             if (errorMessage != null) {
               Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -180,45 +192,29 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
             }
 
             resetResponse?.let { resp ->
-              val dispatched = resp.email_dispatched
               val bannerText = resp.delivery_notice.ifBlank { resp.message }.ifBlank {
-                if (dispatched) "Password reset email dispatched." else "SMTP delivery unavailable."
+                "If your details match an account, check your registered email inbox and spam folder for reset instructions."
               }
-              if (dispatched && resp.smtp_configured) {
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = Color(0xFFDCFCE7),
-                  border = BorderStroke(1.dp, Color(0xFF86EFAC)),
-                  modifier = Modifier.fillMaxWidth().testTag("forgot_email_dispatched_banner")
-                ) {
-                  Text(bannerText, color = Color(0xFF166534), fontSize = 12.sp, modifier = Modifier.padding(10.dp))
-                }
-              } else {
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = RoamingOrange.copy(alpha = 0.14f),
-                  border = BorderStroke(1.dp, RoamingOrange),
-                  modifier = Modifier.fillMaxWidth().testTag("forgot_smtp_warning_banner")
-                ) {
-                  Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                      if (!resp.smtp_configured) "Email Dispatch Not Configured (${resp.delivery_status.ifBlank { "SMTP_NOT_CONFIGURED" }})"
-                      else "Email Delivery Delayed (${resp.delivery_status.ifBlank { "DELIVERY_FAILED" }})",
-                      color = Color(0xFF9A3412),
-                      fontWeight = FontWeight.Bold,
-                      fontSize = 12.sp
-                    )
-                    Text(bannerText, color = RoamingInkDark, fontSize = 11.5.sp)
-                  }
-                }
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = RoamingTeal.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, RoamingTeal.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth().testTag("forgot_reset_request_banner")
+              ) {
+                Text(
+                  bannerText + " For security, this screen does not confirm whether an email was sent.",
+                  color = RoamingInkDark,
+                  fontSize = 12.sp,
+                  modifier = Modifier.padding(10.dp)
+                )
               }
             }
 
             Button(
               onClick = {
                 val trimmed = email.trim()
-                if (trimmed.isBlank()) {
-                  Toast.makeText(context, "Please enter your email", Toast.LENGTH_SHORT).show()
+                if (trimmed.isBlank() || phone.trim().isBlank()) {
+                  Toast.makeText(context, "Please enter your registered email and mobile number", Toast.LENGTH_SHORT).show()
                   return@Button
                 }
                 if (!isLoading) {
@@ -226,7 +222,7 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
                   errorMessage = null
                   resetResponse = null
                   coroutineScope.launch {
-                    val res = RoamingRepository.requestPasswordResetDetailed(trimmed)
+                    val res = RoamingRepository.requestPasswordResetDetailed(trimmed, phone.trim())
                     isLoading = false
                     res.onSuccess { resp ->
                       resetResponse = resp
@@ -286,7 +282,7 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
               OutlinedTextField(
                 value = newPassword,
                 onValueChange = { newPassword = it; confirmError = null },
-                label = { Text("New Password (min 6 chars)") },
+                label = { Text("New Password (min 8 chars)") },
                 leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = RoamingTeal) },
                 visualTransformation = PasswordVisualTransformation(),
                 shape = RoundedCornerShape(14.dp),
@@ -336,8 +332,8 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
                     confirmError = "Please enter the reset token."
                     return@Button
                   }
-                  if (newPassword.length < 6) {
-                    confirmError = "New password must be at least 6 characters."
+                  if (newPassword.length < 8) {
+                    confirmError = "New password must be at least 8 characters."
                     return@Button
                   }
                   if (newPassword != confirmPassword) {

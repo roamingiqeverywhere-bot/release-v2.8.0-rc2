@@ -198,7 +198,7 @@ class Phase25CompletenessTest {
                 when {
                     path == "/api/v1/auth/reset-password" -> jsonResponse(
                         req, 200,
-                        """{"status":"SMTP_NOT_CONFIGURED","smtp_configured":false,"email_dispatched":false,"delivery_status":"SMTP_NOT_CONFIGURED","delivery_notice":"SMTP email service is not configured on this server; no reset email was sent.","message":"No reset email sent."}"""
+                        """{"status":"SUCCESS","smtp_configured":false,"email_dispatched":false,"delivery_status":"ACCEPTED","delivery_notice":"If the supplied details match an account, password reset instructions will be sent to its registered email.","message":"If the supplied details match an account, password reset instructions will be sent to its registered email."}"""
                     )
                     path == "/api/v1/auth/reset-password/confirm" -> {
                         val json = JSONObject(body)
@@ -215,12 +215,12 @@ class Phase25CompletenessTest {
             .build()
         BackendClient.configureForTesting("https://test.roamingiq.local/", client)
 
-        val resetRes = RoamingRepository.requestPasswordResetDetailed("traveler.p25@roamingiq.in")
+        val resetRes = RoamingRepository.requestPasswordResetDetailed("traveler.p25@roamingiq.in", "+919876543210")
         assertTrue(resetRes.isSuccess)
         val resetDto = resetRes.getOrThrow()
         assertFalse(resetDto.smtp_configured)
         assertFalse(resetDto.email_dispatched)
-        assertEquals("SMTP_NOT_CONFIGURED", resetDto.delivery_status)
+        assertEquals("ACCEPTED", resetDto.delivery_status)
 
         val badConfirm = RoamingRepository.confirmPasswordResetBackend("wrong-token", "newpass123")
         assertTrue(badConfirm.isFailure)
