@@ -581,7 +581,7 @@ def _send_password_reset_email(recipient: str, reset_token: str) -> tuple[bool, 
             f"Hello Traveler,\n\n"
             f"A password reset was requested for your RoamingIQ account.\n"
             f"Your one-time reset token is:\n\n{reset_token}\n\n"
-            f"Enter this token on the Reset Password screen within 60 minutes to choose a new password.\n"
+            f"Enter this token on the Reset Password screen within 30 minutes to choose a new password.\n"
             f"If you did not request this, you can safely ignore this message.\n"
         )
         with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
@@ -600,7 +600,7 @@ def _send_password_reset_email(recipient: str, reset_token: str) -> tuple[bool, 
 async def request_password_reset(body: PasswordResetRequest):
     email = (body.email or "").strip().lower()
     phone_digits = re.sub(r"\D", "", body.phone or "")
-    if not validate_email_format(email) or len(phone_digits) < 7:
+    if not validate_email_format(email) or len(phone_digits) < 10:
         raise HTTPException(status_code=422, detail="A valid registered email and mobile number are required")
 
     smtp_configured = bool(settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_FROM)
@@ -618,7 +618,8 @@ async def request_password_reset(body: PasswordResetRequest):
                     "delivery_status": "ACCEPTED", "delivery_notice": generic_message, "message": generic_message}
         user_row = c.execute("SELECT id, status, phone FROM users WHERE LOWER(email)=?", (email,)).fetchone()
         stored_digits = re.sub(r"\D", "", (user_row["phone"] or "")) if user_row else ""
-        if user_row and stored_digits and secrets.compare_digest(stored_digits, phone_digits):
+        phone_matches = (stored_digits[-10:] == phone_digits[-10:]) if len(stored_digits) >= 10 and len(phone_digits) >= 10 else secrets.compare_digest(stored_digits, phone_digits)
+        if user_row and stored_digits and phone_matches:
             user_id = user_row["id"]
         else:
             # No token is created for a mismatch; do not disclose which field failed.
