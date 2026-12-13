@@ -39,7 +39,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TravellerProfileScreen(
-  userId: String = "user_akash",
+  userId: String = "",
   onBack: () -> Unit,
   onNavigateToChat: (String) -> Unit = {},
   onSelectPost: (SocialPost) -> Unit = {}
@@ -51,7 +51,7 @@ fun TravellerProfileScreen(
     RoamingRepository.getUserProfile(
       userId = userId,
       email = if (userId.contains("@")) userId else "$userId@roamingiq.in",
-      authName = if (userId == "user_akash") "Akash Wanve" else "Verified Roamer"
+      authName = ""
     )
   }
 
@@ -106,7 +106,7 @@ fun TravellerProfileScreen(
   // Check verified traveler status (user has confirmed bookings or verified badge)
   val isVerified = remember(userId) {
     val bookings = RoamingRepository.getBookingsForUser(userId)
-    bookings.any { it.status.equals("Confirmed", true) || it.status.equals("Completed", true) } || userId == "user_akash"
+    bookings.any { it.status.equals("Confirmed", true) || it.status.equals("Completed", true) }
   }
 
   Scaffold(
@@ -376,11 +376,9 @@ fun TravellerProfileScreen(
           // Trips Completed
           item {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-              val trips = listOf(
-                "Goa Coastal Explorer" to "Completed in Oct 2026 • 4 Days",
-                "Alibaug Heritage & Beach Trail" to "Completed in Sep 2026 • 2 Days",
-                "Mahabaleshwar Highland Trek" to "Completed in Aug 2026 • 3 Days"
-              )
+              val trips = RoamingRepository.getBookingsForUser(userId)
+                .filter { it.status.equals("Completed", true) }
+                .map { it.itemTitle to "${it.date} • ${it.datesSubtitle}" }
               trips.forEach { (title, subtitle) ->
                 Card(
                   shape = RoundedCornerShape(12.dp),

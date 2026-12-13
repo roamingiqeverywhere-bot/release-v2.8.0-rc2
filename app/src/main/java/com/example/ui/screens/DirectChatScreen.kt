@@ -76,11 +76,12 @@ fun DirectChatScreen(
   var connectTargetTraveler by remember { mutableStateOf<DiscoverableTraveler?>(null) }
   var connectNoteInput by remember { mutableStateOf("") }
 
-  val incomingRequests = remember(connectionRequests) {
-    connectionRequests.filter { it.status == "PENDING" && (it.receiverId == "user_akash" || it.receiverId.contains("user_")) }
+  val currentUserId = RoamingRepository.currentSessionUser?.userId.orEmpty()
+  val incomingRequests = remember(connectionRequests, currentUserId) {
+    if (currentUserId.isBlank()) emptyList() else connectionRequests.filter { it.status == "PENDING" && it.receiverId == currentUserId }
   }
-  val outgoingRequests = remember(connectionRequests) {
-    connectionRequests.filter { it.senderId == "user_akash" || it.senderId.contains("user_") }
+  val outgoingRequests = remember(connectionRequests, currentUserId) {
+    if (currentUserId.isBlank()) emptyList() else connectionRequests.filter { it.senderId == currentUserId }
   }
 
   suspend fun refreshConversations(showSpinner: Boolean = true) {
@@ -428,7 +429,7 @@ fun DirectChatScreen(
             }
 
             items(currentMessages, key = { it.id }) { msg ->
-              val isMe = msg.isOutgoing || msg.senderId == "user_akash"
+              val isMe = msg.isOutgoing || (currentUserId.isNotBlank() && msg.senderId == currentUserId)
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start
