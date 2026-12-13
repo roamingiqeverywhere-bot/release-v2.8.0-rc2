@@ -5657,23 +5657,23 @@ object RoamingRepository {
     }
   }
 
-  suspend fun requestPasswordResetDetailed(email: String): Result<BackendPasswordResetResponse> =
+  suspend fun requestPasswordResetDetailed(email: String, phone: String): Result<BackendPasswordResetResponse> =
     kotlinx.coroutines.withContext(Dispatchers.IO) {
       val clean = email.trim().lowercase()
-      if (clean.isBlank()) {
-        return@withContext Result.failure(IllegalArgumentException("Please enter your registered email address."))
+      if (clean.isBlank() || phone.trim().isBlank()) {
+        return@withContext Result.failure(IllegalArgumentException("Please enter your registered email address and mobile number."))
       }
       return@withContext try {
         val resp = BackendClient.getApi(aiEngineSettings.backendUrl)
-          .resetPassword(BackendPasswordResetRequest(email = clean))
+          .resetPassword(BackendPasswordResetRequest(email = clean, phone = phone.trim()))
         Result.success(resp)
       } catch (e: Exception) {
         Result.failure(Exception(BackendClient.parseApiError(e), e))
       }
     }
 
-  suspend fun requestPasswordResetBackend(email: String): Pair<Boolean, String> =
-    requestPasswordResetDetailed(email).fold(
+  suspend fun requestPasswordResetBackend(email: String, phone: String): Pair<Boolean, String> =
+    requestPasswordResetDetailed(email, phone).fold(
       onSuccess = { resp ->
         val text = resp.delivery_notice.ifBlank {
           resp.message.ifBlank { "Password reset request processed." }
