@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
   var email by remember { mutableStateOf("") }
+  var phone by remember { mutableStateOf("") }
   var resetResponse by remember { mutableStateOf<BackendPasswordResetResponse?>(null) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   var isLoading by remember { mutableStateOf(false) }
@@ -136,7 +137,7 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
           ) {
             Text("Reset Password", style = MaterialTheme.typography.headlineLarge, color = RoamingInkDark)
             Text(
-              "Enter your registered email address to request a password reset email, or enter a reset token below.",
+              "Enter the email address and mobile number registered to your account. We will send a one-time reset token to your email.",
               style = MaterialTheme.typography.bodyMedium,
               color = Color(0xFF475569)
             )
@@ -160,6 +161,17 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
               shape = RoundedCornerShape(14.dp),
               colors = creamFieldColors,
               modifier = Modifier.fillMaxWidth().testTag("forgot_email_input"),
+              singleLine = true
+            )
+
+            OutlinedTextField(
+              value = phone,
+              onValueChange = { phone = it; errorMessage = null },
+              label = { Text("Registered Mobile Number") },
+              leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = RoamingTeal) },
+              shape = RoundedCornerShape(14.dp),
+              colors = creamFieldColors,
+              modifier = Modifier.fillMaxWidth().testTag("forgot_phone_input"),
               singleLine = true
             )
 
@@ -217,8 +229,8 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
             Button(
               onClick = {
                 val trimmed = email.trim()
-                if (trimmed.isBlank()) {
-                  Toast.makeText(context, "Please enter your email", Toast.LENGTH_SHORT).show()
+                if (trimmed.isBlank() || phone.trim().isBlank()) {
+                  Toast.makeText(context, "Please enter your registered email and mobile number", Toast.LENGTH_SHORT).show()
                   return@Button
                 }
                 if (!isLoading) {
@@ -226,7 +238,7 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
                   errorMessage = null
                   resetResponse = null
                   coroutineScope.launch {
-                    val res = RoamingRepository.requestPasswordResetDetailed(trimmed)
+                    val res = RoamingRepository.requestPasswordResetDetailed(trimmed, phone.trim())
                     isLoading = false
                     res.onSuccess { resp ->
                       resetResponse = resp
@@ -286,7 +298,7 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
               OutlinedTextField(
                 value = newPassword,
                 onValueChange = { newPassword = it; confirmError = null },
-                label = { Text("New Password (min 6 chars)") },
+                label = { Text("New Password (min 8 chars)") },
                 leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = RoamingTeal) },
                 visualTransformation = PasswordVisualTransformation(),
                 shape = RoundedCornerShape(14.dp),
@@ -336,8 +348,8 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
                     confirmError = "Please enter the reset token."
                     return@Button
                   }
-                  if (newPassword.length < 6) {
-                    confirmError = "New password must be at least 6 characters."
+                  if (newPassword.length < 8) {
+                    confirmError = "New password must be at least 8 characters."
                     return@Button
                   }
                   if (newPassword != confirmPassword) {
