@@ -192,37 +192,21 @@ fun ForgotPasswordScreen(onBackToLogin: () -> Unit) {
             }
 
             resetResponse?.let { resp ->
-              val dispatched = resp.email_dispatched
               val bannerText = resp.delivery_notice.ifBlank { resp.message }.ifBlank {
-                if (dispatched) "Password reset email dispatched." else "SMTP delivery unavailable."
+                "If your details match an account, check your registered email inbox and spam folder for reset instructions."
               }
-              if (dispatched && resp.smtp_configured) {
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = Color(0xFFDCFCE7),
-                  border = BorderStroke(1.dp, Color(0xFF86EFAC)),
-                  modifier = Modifier.fillMaxWidth().testTag("forgot_email_dispatched_banner")
-                ) {
-                  Text(bannerText, color = Color(0xFF166534), fontSize = 12.sp, modifier = Modifier.padding(10.dp))
-                }
-              } else {
-                Surface(
-                  shape = RoundedCornerShape(10.dp),
-                  color = RoamingOrange.copy(alpha = 0.14f),
-                  border = BorderStroke(1.dp, RoamingOrange),
-                  modifier = Modifier.fillMaxWidth().testTag("forgot_smtp_warning_banner")
-                ) {
-                  Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                      if (!resp.smtp_configured) "Email Dispatch Not Configured (${resp.delivery_status.ifBlank { "SMTP_NOT_CONFIGURED" }})"
-                      else "Email Delivery Delayed (${resp.delivery_status.ifBlank { "DELIVERY_FAILED" }})",
-                      color = Color(0xFF9A3412),
-                      fontWeight = FontWeight.Bold,
-                      fontSize = 12.sp
-                    )
-                    Text(bannerText, color = RoamingInkDark, fontSize = 11.5.sp)
-                  }
-                }
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = RoamingTeal.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, RoamingTeal.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth().testTag("forgot_reset_request_banner")
+              ) {
+                Text(
+                  bannerText + " For security, this screen does not confirm whether an email was sent.",
+                  color = RoamingInkDark,
+                  fontSize = 12.sp,
+                  modifier = Modifier.padding(10.dp)
+                )
               }
             }
 
