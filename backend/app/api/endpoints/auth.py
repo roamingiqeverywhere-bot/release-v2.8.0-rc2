@@ -71,6 +71,7 @@ class OperatorRegisterRequest(BaseModel):
 
 class PasswordResetRequest(BaseModel):
     email: str
+    phone: str
 
 def validate_email_format(email: str) -> bool:
     return bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email.strip()))
@@ -597,56 +598,61 @@ def _send_password_reset_email(recipient: str, reset_token: str) -> tuple[bool, 
 
 @router.post("/reset-password")
 async def request_password_reset(body: PasswordResetRequest):
-    email = body.email.strip().lower()
-    if not validate_email_format(email):
-        raise HTTPException(status_code=422, detail="Invalid email format")
+    email = (body.email or "").strip().lower()
+    phone_digits = re.sub(r"\D", "", body.phone or "")
+    if not validate_email_format(email) or len(phone_digits) < 7:
+        raise HTTPException(status_code=422, detail="A valid registered email and mobile number are required")
 
-    smtp_configured = bool(settings.SMTP_HOST and settings.SMTP_USER)
-    reset_token = f"rst_{uuid.uuid4().hex}"
-    expires_at = time.time() + 3600  # 1 hour
-    user_exists = False
+    smtp_configured = bool(settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_FROM)
+    now = time.time()
+    # Keep the response identical for unknown accounts and mismatched email/mobile pairs.
+    generic_message = "If the supplied details match an account, password reset instructions will be sent to its registered email."
+    user_id = None
     with connect() as c:
-        user_row = c.execute("SELECT id, status FROM users WHERE LOWER(email)=?", (email,)).fetchone()
-        user_exists = bool(user_row)
-        c.execute("""
-        INSERT INTO password_resets (token, email, expires_at, used)
-        VALUES (?, ?, ?, 0)
-        """, (reset_token, email, expires_at))
-
-    email_dispatched = False
-    delivery_status = "SMTP_NOT_CONFIGURED"
-    delivery_notice = "Email delivery is unavailable on this server because SMTP credentials are not configured."
-
-    if smtp_configured:
-        if user_exists:
-            email_dispatched, delivery_status = _send_password_reset_email(email, reset_token)
-            delivery_notice = (
-                "Reset token email dispatched to your inbox."
-                if email_dispatched
-                else "SMTP server failed to dispatch reset email. Please try again later."
-            )
+        recent = c.execute(
+            "SELECT COUNT(*) AS n FROM password_resets WHERE LOWER(email)=? AND expires_at>?",
+            (email, now)
+        ).fetchone()
+        if int(recent["n"] or 0) >= 5:
+            return {"status": "SUCCESS", "smtp_configured": smtp_configured, "email_dispatched": False,
+                    "delivery_status": "ACCEPTED", "delivery_notice": generic_message, "message": generic_message}
+        user_row = c.execute("SELECT id, status, phone FROM users WHERE LOWER(email)=?", (email,)).fetchone()
+        stored_digits = re.sub(r"\D", "", (user_row["phone"] or "")) if user_row else ""
+        if user_row and stored_digits and secrets.compare_digest(stored_digits, phone_digits):
+            user_id = user_row["id"]
         else:
-            delivery_status = "ACCEPTED_IF_REGISTERED"
-            delivery_notice = "If this email address is registered, a reset token has been sent."
+            # No token is created for a mismatch; do not disclose which field failed.
+            return {"status": "SUCCESS", "smtp_configured": smtp_configured, "email_dispatched": False,
+                    "delivery_status": "ACCEPTED", "delivery_notice": generic_message, "message": generic_message}
 
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = __import__("hashlib").sha256(raw_token.encode("utf-8")).hexdigest()
+        expires_at = now + 1800
+        # Invalidate any outstanding reset tokens for this account before issuing a new one.
+        c.execute("UPDATE password_resets SET used=1 WHERE LOWER(email)=? AND used=0", (email,))
+        c.execute(
+            "INSERT INTO password_resets (token, email, expires_at, used) VALUES (?, ?, ?, 0)",
+            (token_hash, email, expires_at)
+        )
+
+    dispatched, delivery_status = _send_password_reset_email(email, raw_token) if smtp_configured else (False, "SMTP_NOT_CONFIGURED")
+    if not dispatched:
+        # Do not leave a usable reset token when email delivery failed or SMTP is unavailable.
+        with connect() as c:
+            c.execute("UPDATE password_resets SET used=1 WHERE token=?", (token_hash,))
     log_security_event(
-        "PASSWORD_RESET_REQUESTED",
-        None,
-        "CUSTOMER",
-        "SUCCESS" if (not smtp_configured or email_dispatched or not user_exists) else "FAILED",
-        f"Password reset requested for {email} (smtp_configured={smtp_configured}, status={delivery_status})",
+        "PASSWORD_RESET_REQUESTED", user_id, "CUSTOMER",
+        "SUCCESS" if dispatched else "FAILED",
+        f"Email-based password reset request processed (delivery_status={delivery_status})",
+        target_resource_id=user_id,
     )
     return {
         "status": "SUCCESS",
         "smtp_configured": smtp_configured,
-        "email_dispatched": email_dispatched,
-        "delivery_status": delivery_status,
-        "delivery_notice": delivery_notice,
-        "message": (
-            "If this email address is registered, password reset instructions have been dispatched."
-            if smtp_configured
-            else "If this email address is registered, password reset token was generated; however, automated email delivery is not configured (SMTP_NOT_CONFIGURED)."
-        ),
+        "email_dispatched": dispatched,
+        "delivery_status": delivery_status if dispatched else "ACCEPTED",
+        "delivery_notice": generic_message,
+        "message": generic_message,
     }
 
 
@@ -656,40 +662,32 @@ async def confirm_password_reset(body: PasswordResetConfirmRequest):
     new_password = body.new_password or ""
     if not token:
         raise HTTPException(status_code=422, detail="Reset token is required")
-    if len(new_password) < 6:
-        raise HTTPException(status_code=422, detail="New password must be at least 6 characters")
+    if len(new_password) < 8:
+        raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
 
+    token_hash = __import__("hashlib").sha256(token.encode("utf-8")).hexdigest()
     now = time.time()
     with connect() as c:
-        row = c.execute("SELECT * FROM password_resets WHERE token=?", (token,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=400, detail="Invalid password reset token")
-        if int(row["used"] or 0) != 0:
-            raise HTTPException(status_code=400, detail="This password reset token has already been used")
-        if float(row["expires_at"] or 0) <= now:
-            raise HTTPException(status_code=400, detail="Password reset token has expired")
+        row = c.execute("SELECT * FROM password_resets WHERE token=?", (token_hash,)).fetchone()
+        if not row or int(row["used"] or 0) != 0 or float(row["expires_at"] or 0) <= now:
+            raise HTTPException(status_code=400, detail="Invalid or expired password reset token")
 
         email = (row["email"] or "").strip().lower()
         user = c.execute("SELECT id, role FROM users WHERE LOWER(email)=?", (email,)).fetchone()
         if not user:
-            raise HTTPException(status_code=404, detail="Associated account not found")
+            raise HTTPException(status_code=400, detail="Invalid or expired password reset token")
 
         pwd_hash, salt = hash_password(new_password)
         c.execute("UPDATE users SET password_hash=?, salt=? WHERE id=?", (pwd_hash, salt, user["id"]))
-        c.execute("UPDATE password_resets SET used=1 WHERE token=?", (token,))
+        c.execute("UPDATE password_resets SET used=1 WHERE token=?", (token_hash,))
+        # Revoke every other outstanding token for the same email.
+        c.execute("UPDATE password_resets SET used=1 WHERE LOWER(email)=? AND used=0", (email,))
 
     log_security_event(
-        "PASSWORD_RESET_COMPLETED",
-        user["id"],
-        user["role"],
-        "SUCCESS",
-        f"Password updated via reset token for {email}",
-        target_resource_id=user["id"],
+        "PASSWORD_RESET_COMPLETED", user["id"], user["role"], "SUCCESS",
+        "Password updated via email-verified reset token", target_resource_id=user["id"],
     )
-    return {
-        "status": "SUCCESS",
-        "message": "Your password has been updated. You may now sign in with your new password.",
-    }
+    return {"status": "SUCCESS", "message": "Your password has been updated. You may now sign in with your new password."}
 
 class UpdateProfileRequest(BaseModel):
     full_name: Optional[str] = None
