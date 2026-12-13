@@ -2421,7 +2421,7 @@ object RoamingRepository {
       UserProfileData(
         userId = userId,
         displayName = fallbackName,
-        username = "@" + email.substringBefore("@").lowercase(),
+        username = email.substringBefore("@").takeIf { it.isNotBlank() }?.let { "@" + it.lowercase() } ?: "",
         bio = "Exploring Incredible India with RoamingIQ ${AppVersionInfo.shortVersion}",
         photoUrl = "",
         email = email,
@@ -4724,12 +4724,13 @@ object RoamingRepository {
   val membershipAuditLogsFlow: StateFlow<List<MembershipAuditLog>> = _membershipAuditLogsFlow.asStateFlow()
 
   @Synchronized
-  fun getTripCreditWallet(userId: String = "user_akash"): TripCreditWallet {
+  fun getTripCreditWallet(userId: String = ""): TripCreditWallet {
+    if (userId.isBlank()) return TripCreditWallet(userId = "")
     return tripCreditWallets.getOrPut(userId) { TripCreditWallet(userId = userId) }
   }
 
   @Synchronized
-  fun checkItineraryAccess(destinationId: String, userId: String = "user_akash"): ItineraryAccessResult {
+  fun checkItineraryAccess(destinationId: String, userId: String = ""): ItineraryAccessResult {
     // 1. First 50 Admin-selected Free Itineraries (permanently free to all)
     if (destinationId in freeItineraryDestinationIds) {
       return ItineraryAccessResult(hasAccess = true, reason = "FREE_ACCESS", priceInr = 0, message = "Free Itinerary Access")
@@ -5302,7 +5303,7 @@ object RoamingRepository {
   }
 
   fun getUserWallet(userId: String): RoamingWalletInfo {
-    require(userId.isNotBlank()) { "A signed-in user ID is required to access a wallet." }
+    if (userId.isBlank()) return RoamingWalletInfo(userId = "", balanceInr = 0.0, rewardCoins = 0, linkedUpiId = "", memberTier = "NONE", totalKmExplored = 0, visitedPlaces = emptyList(), completedTrips = 0)
     return _userWalletsMap.getOrPut(userId) {
       val w = RoamingWalletInfo(
         userId = userId,
