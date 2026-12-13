@@ -1,4 +1,5 @@
 import logging
+import hashlib
 import os
 import secrets
 import time
@@ -614,8 +615,14 @@ async def request_password_reset(body: PasswordResetRequest):
             (email, now)
         ).fetchone()
         if int(recent["n"] or 0) >= 5:
-            return {"status": "SUCCESS", "smtp_configured": smtp_configured, "email_dispatched": False,
-                    "delivery_status": "ACCEPTED", "delivery_notice": generic_message, "message": generic_message}
+            return {
+                "status": "SUCCESS",
+                "smtp_configured": smtp_configured,
+                "email_dispatched": False,
+                "delivery_status": "ACCEPTED",
+                "delivery_notice": generic_message,
+                "message": generic_message,
+            }
         user_row = c.execute("SELECT id, status, phone FROM users WHERE LOWER(email)=?", (email,)).fetchone()
         stored_digits = re.sub(r"\D", "", (user_row["phone"] or "")) if user_row else ""
         phone_matches = (stored_digits[-10:] == phone_digits[-10:]) if len(stored_digits) >= 10 and len(phone_digits) >= 10 else secrets.compare_digest(stored_digits, phone_digits)
@@ -627,7 +634,7 @@ async def request_password_reset(body: PasswordResetRequest):
                     "delivery_status": "ACCEPTED", "delivery_notice": generic_message, "message": generic_message}
 
         raw_token = secrets.token_urlsafe(32)
-        token_hash = __import__("hashlib").sha256(raw_token.encode("utf-8")).hexdigest()
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
         expires_at = now + 1800
         # Invalidate any outstanding reset tokens for this account before issuing a new one.
         c.execute("UPDATE password_resets SET used=1 WHERE LOWER(email)=? AND used=0", (email,))
@@ -647,11 +654,13 @@ async def request_password_reset(body: PasswordResetRequest):
         f"Email-based password reset request processed (delivery_status={delivery_status})",
         target_resource_id=user_id,
     )
+    # Never expose whether an account matched or whether SMTP dispatched successfully.
+    # Delivery outcome remains in server-side security logs only.
     return {
         "status": "SUCCESS",
         "smtp_configured": smtp_configured,
-        "email_dispatched": dispatched,
-        "delivery_status": delivery_status if dispatched else "ACCEPTED",
+        "email_dispatched": False,
+        "delivery_status": "ACCEPTED",
         "delivery_notice": generic_message,
         "message": generic_message,
     }
@@ -666,7 +675,7 @@ async def confirm_password_reset(body: PasswordResetConfirmRequest):
     if len(new_password) < 8:
         raise HTTPException(status_code=422, detail="New password must be at least 8 characters")
 
-    token_hash = __import__("hashlib").sha256(token.encode("utf-8")).hexdigest()
+    token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     now = time.time()
     with connect() as c:
         row = c.execute("SELECT * FROM password_resets WHERE token=?", (token_hash,)).fetchone()
