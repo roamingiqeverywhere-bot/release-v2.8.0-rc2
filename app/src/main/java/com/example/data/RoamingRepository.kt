@@ -5689,8 +5689,8 @@ object RoamingRepository {
       if (cleanToken.isBlank()) {
         return@withContext Result.failure(IllegalArgumentException("Please enter your password reset token."))
       }
-      if (newPassword.length < 6) {
-        return@withContext Result.failure(IllegalArgumentException("New password must be at least 6 characters."))
+      if (newPassword.length < 8) {
+        return@withContext Result.failure(IllegalArgumentException("New password must be at least 8 characters."))
       }
       return@withContext try {
         val resp = BackendClient.getApi(aiEngineSettings.backendUrl)
