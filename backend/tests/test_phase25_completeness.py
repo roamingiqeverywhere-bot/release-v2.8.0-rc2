@@ -2,6 +2,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import tempfile
 import time
 import unittest
@@ -112,8 +113,8 @@ class TestPhase25Completeness(unittest.IsolatedAsyncioTestCase):
         with connect() as c:
             c.execute(
                 """
-                INSERT OR REPLACE INTO users (id, email, password_hash, salt, full_name, role, status, created_at)
-                VALUES ('user_p25_cust', 'p25cust@roamingiq.in', ?, ?, 'Phase 25 Traveler', 'CUSTOMER', 'ACTIVE', 1000)
+                INSERT OR REPLACE INTO users (id, email, password_hash, salt, full_name, phone, role, status, created_at)
+                VALUES ('user_p25_cust', 'p25cust@roamingiq.in', ?, ?, 'Phase 25 Traveler', '+919876543210', 'CUSTOMER', 'ACTIVE', 1000)
                 """,
                 (pwd_hash, salt),
             )
@@ -255,10 +256,13 @@ class TestPhase25Completeness(unittest.IsolatedAsyncioTestCase):
     async def test_02_password_reset_honest_smtp_status_and_confirm_flow(self):
         settings.SMTP_HOST = ""
         settings.SMTP_USER = ""
-        res_unconfigured = await request_password_reset(PasswordResetRequest(email="p25cust@roamingiq.in"))
+        res_unconfigured = await request_password_reset(PasswordResetRequest(email="p25cust@roamingiq.in", phone="+919876543210"))
         self.assertFalse(res_unconfigured["smtp_configured"])
         self.assertFalse(res_unconfigured["email_dispatched"])
-        self.assertEqual(res_unconfigured["delivery_status"], "SMTP_NOT_CONFIGURED")
+        self.assertEqual(res_unconfigured["delivery_status"], "ACCEPTED")
+        with connect() as c:
+            unusable = c.execute("SELECT COUNT(*) AS n FROM password_resets WHERE email='p25cust@roamingiq.in' AND used=0").fetchone()
+        self.assertEqual(unusable["n"], 0)
 
         # Configure SMTP with mocked smtplib.SMTP
         settings.SMTP_HOST = "smtp.roamingiq.local"
@@ -270,19 +274,21 @@ class TestPhase25Completeness(unittest.IsolatedAsyncioTestCase):
         _FakeSmtpServer.sent_messages.clear()
 
         with patch("smtplib.SMTP", _FakeSmtpServer):
-            res_dispatched = await request_password_reset(PasswordResetRequest(email="p25cust@roamingiq.in"))
+            res_dispatched = await request_password_reset(PasswordResetRequest(email="p25cust@roamingiq.in", phone="+919876543210"))
 
         self.assertTrue(res_dispatched["smtp_configured"])
-        self.assertTrue(res_dispatched["email_dispatched"])
-        self.assertEqual(res_dispatched["delivery_status"], "EMAIL_DISPATCHED")
+        self.assertFalse(res_dispatched["email_dispatched"])
+        self.assertEqual(res_dispatched["delivery_status"], "ACCEPTED")
         self.assertEqual(len(_FakeSmtpServer.sent_messages), 1)
 
+        email_body = _FakeSmtpServer.sent_messages[0].get_content()
+        token = email_body.split("Your one-time reset token is:", 1)[1].strip().splitlines()[0]
         with connect() as c:
             row = c.execute(
-                "SELECT token FROM password_resets WHERE email='p25cust@roamingiq.in' AND used=0 ORDER BY expires_at DESC LIMIT 1"
+                "SELECT token FROM password_resets WHERE email='p25cust@roamingiq.in' ORDER BY expires_at DESC LIMIT 1"
             ).fetchone()
         self.assertIsNotNone(row)
-        token = row["token"]
+        self.assertNotEqual(row["token"], token)  # Only the SHA-256 digest is stored.
 
         conf_res = await confirm_password_reset(PasswordResetConfirmRequest(token=token, new_password="NewPass@2026"))
         self.assertEqual(conf_res["status"], "SUCCESS")
