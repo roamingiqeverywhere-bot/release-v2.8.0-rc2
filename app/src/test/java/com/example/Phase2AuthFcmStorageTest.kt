@@ -331,7 +331,7 @@ class Phase2AuthFcmStorageTest {
             failMeWith401 = false
 
             // 7. Password recovery works directly via FastAPI
-            val (resetOk, _) = RoamingRepository.requestPasswordResetBackend("aarav@roamingiq.in")
+            val (resetOk, _) = RoamingRepository.requestPasswordResetBackend("aarav@roamingiq.in", "+919900112233")
             assertTrue(resetOk)
             val confirmRes = RoamingRepository.confirmPasswordResetBackend("reset_tok_123", "NewStrongPass#2026")
             assertTrue(confirmRes.isSuccess)
