@@ -191,9 +191,9 @@ class TestSecurityAndRoleSeparation(unittest.IsolatedAsyncioTestCase):
 
     # 9. Password reset cannot be abused
     async def test_09_password_reset_endpoint_safety(self):
-        resp = await request_password_reset(PasswordResetRequest(email="nonexistent_target_user@domain.com"))
+        resp = await request_password_reset(PasswordResetRequest(email="nonexistent_target_user@domain.com", phone="9876543210"))
         self.assertEqual(resp["status"], "SUCCESS")
-        self.assertIn("If this email address is registered", resp["message"])
+        self.assertIn("If the supplied details match an account", resp["message"])
 
     # 10. Duplicate booking prevention
     async def test_10_duplicate_booking_prevention(self):
