@@ -613,7 +613,8 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
         # Static fallback HTML portal must never claim a debug APK is an official production release
         static_html = Path("public/index.html").read_text(encoding="utf-8")
         self.assertNotIn("Official Android Debug Binary Verified", static_html)
-        self.assertIn("DEBUG_PRE_RELEASE_ONLY", static_html)
+        self.assertIn("Debug APKs are never presented as official releases.", static_html)
+        self.assertIn("Download is enabled only after the backend verifies the production signature and SHA-256 checksum.", static_html)
 
 
 if __name__ == "__main__":
