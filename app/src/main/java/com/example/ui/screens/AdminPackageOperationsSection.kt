@@ -40,7 +40,7 @@ fun AdminPackageOperationsSection(packages:List<TravelPackage>,onMessage:(String
   item {
    Text("Add supplier assignment",style=MaterialTheme.typography.titleMedium)
    var ex by remember{mutableStateOf(false)}
-   ExposedDropdownMenuBox(expanded=ex,onExpandedChange={ex=it}){OutlinedTextField(type,{},{},label={Text("Service type")},readOnly=true,modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=ex,onDismissRequest={ex=false}){listOf("BUS","TRAIN","FLIGHT","STAY","LOCAL_TRANSPORT","ACTIVITY","EVENT").forEach{DropdownMenuItem(text={Text(it)},onClick={type=it;ex=false})}}}
+   ExposedDropdownMenuBox(expanded=ex,onExpandedChange={ex=it}){OutlinedTextField(value=type,onValueChange={},label={Text("Service type")},readOnly=true,modifier=Modifier.menuAnchor().fillMaxWidth());ExposedDropdownMenu(expanded=ex,onDismissRequest={ex=false}){listOf("BUS","TRAIN","FLIGHT","STAY","LOCAL_TRANSPORT","ACTIVITY","EVENT").forEach{DropdownMenuItem(text={Text(it)},onClick={type=it;ex=false})}}}
    OutlinedTextField(supplier,{supplier=it},label={Text("Supplier / operator")},modifier=Modifier.fillMaxWidth())
    OutlinedTextField(serviceName,{serviceName=it},label={Text("Service / booking reference")},modifier=Modifier.fillMaxWidth())
    OutlinedTextField(serviceDate,{serviceDate=it},label={Text("Service date (YYYY-MM-DD)")},modifier=Modifier.fillMaxWidth())
@@ -52,7 +52,6 @@ fun AdminPackageOperationsSection(packages:List<TravelPackage>,onMessage:(String
    }}){Text("Save assignment")}
   }
   item{Text("Current assignments",style=MaterialTheme.typography.titleMedium);if(services.isEmpty())Text("No assignments recorded for this departure.")}
-  items(services.size){i->val svc=services[i];item{}}
   items(services.size){i->val svc=services[i];Card{Column(Modifier.padding(12.dp)){Text("${svc.service_type} — ${svc.service_name}");Text("Supplier: ${svc.supplier_name}");Text("${svc.availability_status} · ${svc.confirmation_status}");TextButton(onClick={scope.launch{RoamingRepository.updatePackageOperationsService(svc.id,mapOf("availability_status" to "AVAILABLE","confirmation_status" to "CONFIRMED")).onSuccess{onMessage("Marked confirmed; verify supplier evidence first.");refresh()}.onFailure{onMessage(it.message?:"Update failed")}}}){Text("Mark confirmed")}}}}
   item{Text("Booking and payment switches are intentionally not exposed here. Keep both disabled until supplier confirmations and operational review are complete.")}
  }
