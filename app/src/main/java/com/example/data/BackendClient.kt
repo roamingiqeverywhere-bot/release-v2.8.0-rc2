@@ -2291,6 +2291,14 @@ data class BackendAdminAllotWalletRequest(
 )
 
 // ==========================================
+data class BackendPackageServiceRequest(val departure_date:String,val service_type:String,val supplier_name:String="",val service_name:String="",val booking_method:String="ADMIN_ASSISTED",val booking_url:String="",val service_date:String="",val quantity:Int=1,val unit_cost_inr:Int=0,val customer_price_inr:Int=0,val currency:String="INR",val availability_status:String="UNVERIFIED",val confirmation_status:String="PENDING",val cancellation_terms:String="",val evidence_url:String="",val notes:String="")
+data class BackendPackageServiceDto(val id:String="",val package_id:String="",val departure_date:String="",val service_type:String="",val supplier_name:String="",val service_name:String="",val booking_method:String="",val booking_url:String="",val service_date:String="",val quantity:Int=1,val unit_cost_inr:Int=0,val customer_price_inr:Int=0,val currency:String="INR",val availability_status:String="UNVERIFIED",val confirmation_status:String="PENDING",val cancellation_terms:String="",val evidence_url:String="",val notes:String="")
+data class BackendPackageServicesResponse(val package_id:String="",val departure_date:String="",val services:List<BackendPackageServiceDto> = emptyList())
+data class BackendPackageServiceMutationResponse(val status:String="",val service:BackendPackageServiceDto?=null)
+data class BackendPackageBookingConfigDto(val package_id:String="",val booking_method:String="ADMIN_CONFIRMED",val customer_booking_enabled:Boolean=false,val payment_enabled:Boolean=false,val minimum_confirmed_services:Int=1,val customer_terms:String="")
+data class BackendPackageBookingConfigResponse(val config:BackendPackageBookingConfigDto=BackendPackageBookingConfigDto())
+data class BackendPackageReadinessResponse(val package_id:String="",val departures:Map<String,Map<String,Any?>> = emptyMap(),val customer_booking_enabled:Boolean=false,val payment_enabled:Boolean=false)
+
 // RETROFIT API INTERFACE
 // ==========================================
 
@@ -2873,6 +2881,20 @@ interface RoamingAuthoritativeApi {
     suspend fun getOperatorSettlements(
         @Header("Authorization") token: String
     ): BackendOperatorSettlementsDto
+
+    // Admin holiday package operations
+    @GET("api/v1/admin/package-operations/packages/{package_id}/services")
+    suspend fun getPackageOperationsServices(@Header("Authorization") token:String,@Path("package_id") packageId:String,@Query("departure_date") departureDate:String):BackendPackageServicesResponse
+    @POST("api/v1/admin/package-operations/packages/{package_id}/services")
+    suspend fun createPackageOperationsService(@Header("Authorization") token:String,@Path("package_id") packageId:String,@Body request:BackendPackageServiceRequest):BackendPackageServiceMutationResponse
+    @PATCH("api/v1/admin/package-operations/services/{service_id}")
+    suspend fun updatePackageOperationsService(@Header("Authorization") token:String,@Path("service_id") serviceId:String,@Body request:Map<String,@JvmSuppressWildcards Any?>):BackendPackageServiceMutationResponse
+    @GET("api/v1/admin/package-operations/packages/{package_id}/booking-config")
+    suspend fun getPackageOperationsBookingConfig(@Header("Authorization") token:String,@Path("package_id") packageId:String):BackendPackageBookingConfigResponse
+    @PUT("api/v1/admin/package-operations/packages/{package_id}/booking-config")
+    suspend fun updatePackageOperationsBookingConfig(@Header("Authorization") token:String,@Path("package_id") packageId:String,@Body request:Map<String,@JvmSuppressWildcards Any?>):Map<String,Any?>
+    @GET("api/v1/admin/package-operations/packages/{package_id}/readiness")
+    suspend fun getPackageOperationsReadiness(@Header("Authorization") token:String,@Path("package_id") packageId:String):BackendPackageReadinessResponse
 
     // Admin
     @GET("api/v1/admin/bookings")

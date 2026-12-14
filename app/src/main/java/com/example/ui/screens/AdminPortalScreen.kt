@@ -266,7 +266,8 @@ fun AdminPortalScreen(
       3 to "Bookings",
       108 to "Payment Management",
       104 to "Custom Requests",
-      6 to "Support Inbox"
+      6 to "Support Inbox",
+      110 to "Package Operations"
     ),
     "Catalog & Media" to listOf(
       106 to "Destinations",
@@ -467,6 +468,7 @@ fun AdminPortalScreen(
             }
           )
         }
+        110 -> { item { AdminPackageOperationsSection(packages = adminPackages, onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }) } }
         109 -> { // AI KNOWLEDGE BASE & POSTGRESQL RAG MANAGER (Phase 7)
           adminKnowledgeManagerSection(
             documents = kbDocuments,

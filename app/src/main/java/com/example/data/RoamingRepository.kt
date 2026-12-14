@@ -9483,4 +9483,26 @@ object RoamingRepository {
       Result.failure(Exception(BackendClient.parseApiError(e), e))
     }
   }
+
+  suspend fun fetchPackageOperationsServices(packageId:String,departureDate:String):Result<BackendPackageServicesResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val token=authBearerOrNull() ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    try { Result.success(BackendClient.getApi(aiEngineSettings.backendUrl).getPackageOperationsServices(token,packageId,departureDate)) } catch(e:Exception) { Result.failure(Exception(BackendClient.parseApiError(e),e)) }
+  }
+  suspend fun createPackageOperationsService(packageId:String,request:BackendPackageServiceRequest):Result<BackendPackageServiceDto> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val token=authBearerOrNull() ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    try { Result.success(BackendClient.getApi(aiEngineSettings.backendUrl).createPackageOperationsService(token,packageId,request).service ?: error("Missing created service")) } catch(e:Exception) { Result.failure(Exception(BackendClient.parseApiError(e),e)) }
+  }
+  suspend fun updatePackageOperationsService(serviceId:String,request:Map<String,Any?>):Result<BackendPackageServiceDto> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val token=authBearerOrNull() ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    try { Result.success(BackendClient.getApi(aiEngineSettings.backendUrl).updatePackageOperationsService(token,serviceId,request).service ?: error("Missing updated service")) } catch(e:Exception) { Result.failure(Exception(BackendClient.parseApiError(e),e)) }
+  }
+  suspend fun fetchPackageOperationsConfig(packageId:String):Result<BackendPackageBookingConfigDto> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val token=authBearerOrNull() ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    try { Result.success(BackendClient.getApi(aiEngineSettings.backendUrl).getPackageOperationsBookingConfig(token,packageId).config) } catch(e:Exception) { Result.failure(Exception(BackendClient.parseApiError(e),e)) }
+  }
+  suspend fun fetchPackageOperationsReadiness(packageId:String):Result<BackendPackageReadinessResponse> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    val token=authBearerOrNull() ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+    try { Result.success(BackendClient.getApi(aiEngineSettings.backendUrl).getPackageOperationsReadiness(token,packageId)) } catch(e:Exception) { Result.failure(Exception(BackendClient.parseApiError(e),e)) }
+  }
+
 }
