@@ -165,11 +165,11 @@ class Settings:
         # Controlled Direct APK Release Artifact Paths (gated by verified release signing manifest)
         self.VERIFIED_RELEASE_APK_PATH: str = os.getenv(
             "VERIFIED_RELEASE_APK_PATH",
-            "release_dist/verified_apk/RoamingIQ-2.5.0-release.apk"
+            "release_dist/verified_apk/RoamingIQ-2.8.1-release.apk"
         ).strip()
         self.VERIFIED_RELEASE_APK_MANIFEST: str = os.getenv(
             "VERIFIED_RELEASE_APK_MANIFEST",
-            "release_dist/verified_apk/release_apk_manifest.json"
+            "release_dist/verified_apk/RoamingIQ-2.8.1-release-manifest.json"
         ).strip()
 
         self.GOOGLE_MAPS_API_KEY: str = os.getenv("GOOGLE_MAPS_API_KEY", "")
