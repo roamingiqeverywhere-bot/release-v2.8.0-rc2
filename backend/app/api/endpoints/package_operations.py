@@ -122,8 +122,9 @@ async def list_package_services(package_id: str, departure_date: str):
 
 @router.post("/packages/{package_id}/services")
 async def create_package_service(package_id: str, payload: Dict[str, Any], admin: Dict[str, Any] = Depends(require_admin_key)):
-    data = _service_payload(payload)
     departure = _valid_date(str(payload.get("departure_date") or ""), "departure_date")
+    service_fields = {key: value for key, value in payload.items() if key != "departure_date"}
+    data = _service_payload(service_fields)
     now = time.time()
     service_id = f"svc_{uuid.uuid4().hex[:16]}"
     columns = ["id", "package_id", "departure_date"] + list(data)
