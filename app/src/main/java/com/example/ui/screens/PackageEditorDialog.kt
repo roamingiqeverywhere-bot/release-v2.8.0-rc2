@@ -39,7 +39,7 @@ fun PackageEditorDialog(
   var category by remember { mutableStateOf(editingPackage?.category ?: "Adventure") }
   var description by remember { mutableStateOf(editingPackage?.description.orEmpty()) }
   var durationDays by remember { mutableStateOf((editingPackage?.durationDays ?: 3).toString()) }
-  var durationNights by remember { mutableStateOf(((editingPackage?.durationDays ?: 3) - 1).coerceAtLeast(0).toString()) }
+  var durationNights by remember { mutableStateOf((editingPackage?.durationNights ?: ((editingPackage?.durationDays ?: 3) - 1).coerceAtLeast(0)).toString()) }
   var price by remember { mutableStateOf((editingPackage?.priceInr ?: 0).toString()) }
   var discountedPrice by remember { mutableStateOf((editingPackage?.discountedPriceInr ?: 0).toString()) }
   var minGroup by remember { mutableStateOf((editingPackage?.minGroupSize ?: 1).toString()) }
@@ -196,10 +196,6 @@ fun PackageEditorDialog(
               }
               if (offer > 0 && offer > base) {
                 Toast.makeText(context, "Offer price cannot exceed base price.", Toast.LENGTH_LONG).show()
-                return@Button
-              }
-              if (coverUrl.isBlank()) {
-                Toast.makeText(context, "Add a cover image URL before saving.", Toast.LENGTH_LONG).show()
                 return@Button
               }
               isSaving = true

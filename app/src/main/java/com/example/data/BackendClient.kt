@@ -127,6 +127,7 @@ data class BackendPackageItem(
     val category: String = "",
     val description: String = "",
     val highlights: List<String> = emptyList(),
+    val itinerary: List<Map<String, Any?>> = emptyList(),
     val cover_image_url: String = "",
     val gallery: List<String> = emptyList(),
     val price_inr: Int = 0,
