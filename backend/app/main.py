@@ -381,7 +381,7 @@ async def download_apk():
 # RoamingIQ shared public web portal. Static page calls the same versioned API as Android.
 @app.get("/", response_class=HTMLResponse)
 async def web_app_dashboard():
-    portal_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "public", "index.html"))
+    portal_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "public", "index.html"))
     if not os.path.isfile(portal_path):
         return HTMLResponse("<h1>RoamingIQ portal unavailable</h1>", status_code=503)
     return FileResponse(portal_path, media_type="text/html; charset=utf-8")
