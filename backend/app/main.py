@@ -68,7 +68,7 @@ from .api.endpoints import (
     ai, chat, planner, destinations, admin, admin_rbac, research, knowledge, trips,
     bus_routes, auth, bookings, operators, payments, expenses,
     packages, activities, community, chat_community, support, media, notifications,
-    itineraries, excel, private_storage, wallet, paypur
+    itineraries, excel, private_storage, wallet, paypur, package_operations
 )
 from .api.endpoints.paypur import run_paypur_background_reconciliation
 import asyncio
@@ -608,6 +608,7 @@ app.include_router(paypur.router, prefix="/api/v1")
 
 # Packages & Activities Endpoints
 app.include_router(packages.router, prefix="/api/v1")
+app.include_router(package_operations.router, prefix="/api/v1")
 app.include_router(activities.router, prefix="/api/v1")
 
 # Travel Social Community, Chat & Group Trips
