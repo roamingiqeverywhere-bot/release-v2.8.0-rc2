@@ -3105,7 +3105,9 @@ object RoamingRepository {
       isRecommended = dto.is_recommended,
       status = dto.status,
       bookingDeadlineDays = dto.booking_deadline_days,
-      departures = mappedDepartures
+      departures = mappedDepartures,
+      durationNights = dto.duration_nights,
+      itinerary = dto.itinerary
     )
   }
 
@@ -5933,6 +5935,7 @@ object RoamingRepository {
       discounted_price_inr = pkg.discountedPriceInr,
       duration_days = pkg.durationDays,
       duration_nights = pkg.durationNights,
+      itinerary = pkg.itinerary,
       inclusions = pkg.inclusions,
       exclusions = pkg.exclusions,
       terms = pkg.terms,
