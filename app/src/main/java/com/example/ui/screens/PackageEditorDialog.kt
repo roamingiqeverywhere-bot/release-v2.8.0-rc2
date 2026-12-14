@@ -39,7 +39,7 @@ fun PackageEditorDialog(
   var category by remember { mutableStateOf(editingPackage?.category ?: "Adventure") }
   var description by remember { mutableStateOf(editingPackage?.description.orEmpty()) }
   var durationDays by remember { mutableStateOf((editingPackage?.durationDays ?: 3).toString()) }
-  var durationNights by remember { mutableStateOf(((editingPackage?.durationDays ?: 3) - 1).coerceAtLeast(0).toString()) }
+  var durationNights by remember { mutableStateOf((editingPackage?.durationNights ?: ((editingPackage?.durationDays ?: 3) - 1).coerceAtLeast(0)).toString()) }
   var price by remember { mutableStateOf((editingPackage?.priceInr ?: 0).toString()) }
   var discountedPrice by remember { mutableStateOf((editingPackage?.discountedPriceInr ?: 0).toString()) }
   var minGroup by remember { mutableStateOf((editingPackage?.minGroupSize ?: 1).toString()) }
@@ -198,8 +198,8 @@ fun PackageEditorDialog(
                 Toast.makeText(context, "Offer price cannot exceed base price.", Toast.LENGTH_LONG).show()
                 return@Button
               }
-              if (coverUrl.isBlank()) {
-                Toast.makeText(context, "Add a cover image URL before saving.", Toast.LENGTH_LONG).show()
+              if (coverUrl.isNotBlank() && !coverUrl.startsWith("https://")) {
+                Toast.makeText(context, "Cover image URL must start with https://.", Toast.LENGTH_LONG).show()
                 return@Button
               }
               isSaving = true
@@ -240,7 +240,8 @@ fun PackageEditorDialog(
                 departures = departures.filter { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }.map {
                   PackageDeparture(departureDate = it, availableSlots = maxPax, totalCapacity = maxPax)
                 },
-                durationNights = nights
+                durationNights = nights,
+                itinerary = editingPackage?.itinerary ?: emptyList()
               )
               scope.launch {
                 val result = RoamingRepository.createOrUpdatePackageWithBackend(pkg, editingPackage != null)
