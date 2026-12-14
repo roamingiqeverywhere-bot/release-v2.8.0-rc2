@@ -471,7 +471,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
 
     async def test_07_apk_routes_block_unverified_release_and_never_mislabel_debug(self):
         with tempfile.TemporaryDirectory() as td:
-            missing_apk = os.path.join(td, "RoamingIQ-2.7.0-release.apk")
+            missing_apk = os.path.join(td, "RoamingIQ-2.8.1-release.apk")
             missing_manifest = os.path.join(td, "release_apk_manifest.json")
             with mock.patch.dict(
                 os.environ,
@@ -482,8 +482,8 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
             ):
                 meta = await get_apk_distribution_metadata()
                 self.assertEqual(meta["package_name"], "com.roamingiq.app.next")
-                self.assertEqual(meta["version_name"], "2.7.0")
-                self.assertEqual(meta["version_code"], 270)
+                self.assertEqual(meta["version_name"], "2.8.1")
+                self.assertEqual(meta["version_code"], 273)
                 self.assertFalse(meta["release_ready"])
                 self.assertEqual(meta["signing_status"], "PENDING_RELEASE_SIGNING")
                 self.assertIsNone(meta["download_url"])
@@ -492,7 +492,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(rel_resp.status_code, 404)
 
                 html = await landing_page()
-                self.assertNotIn('href="/apk_downloads/RoamingIQ-2.7.0.apk"', html)
+                self.assertNotIn('href="/apk_downloads/RoamingIQ-2.8.1.apk"', html)
                 self.assertIn("Pending Release Signing Verification", html)
 
                 # Reject release manifest signed by known debug certificate
@@ -503,8 +503,8 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                     json.dumps(
                         {
                             "package_name": "com.roamingiq.app.next",
-                            "version_name": "2.7.0",
-                            "version_code": 270,
+                            "version_name": "2.8.1",
+                            "version_code": 273,
                             "build_type": "RELEASE",
                             "signing_status": "RELEASE_SIGNED_VERIFIED",
                             "signer_sha256": KNOWN_DEBUG_SIGNER_SHA256,
@@ -522,8 +522,8 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                     json.dumps(
                         {
                             "package_name": "com.roamingiq.app.next",
-                            "version_name": "2.7.0",
-                            "version_code": 270,
+                            "version_name": "2.8.1",
+                            "version_code": 273,
                             "build_type": "RELEASE",
                             "signing_status": "RELEASE_SIGNED_VERIFIED",
                             "signer_sha256": "61ecdb150b2786e0239d26d60d84c49e2e52494727637156298afe6533752ffa",
@@ -541,8 +541,8 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                     json.dumps(
                         {
                             "package_name": "com.roamingiq.app.next",
-                            "version_name": "2.7.0",
-                            "version_code": 270,
+                            "version_name": "2.8.1",
+                            "version_code": 273,
                             "build_type": "RELEASE",
                             "signing_status": "RELEASE_SIGNED_VERIFIED",
                             "signer_sha256": "AA:BB:CC:DD:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB",
@@ -561,8 +561,8 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                     json.dumps(
                         {
                             "package_name": "com.roamingiq.app.next",
-                            "version_name": "2.7.0",
-                            "version_code": 270,
+                            "version_name": "2.8.1",
+                            "version_code": 273,
                             "build_type": "RELEASE",
                             "signing_status": "RELEASE_SIGNED_VERIFIED",
                             "signer_sha256": "F7:D9:67:CA:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB",
@@ -580,8 +580,8 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                     json.dumps(
                         {
                             "package_name": "com.roamingiq.app.next",
-                            "version_name": "2.7.0",
-                            "version_code": 270,
+                            "version_name": "2.8.1",
+                            "version_code": 273,
                             "build_type": "RELEASE",
                             "signing_status": "RELEASE_SIGNED_VERIFIED",
                             "signer_sha256": "F7:D9:67:CA:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB",
@@ -595,7 +595,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ok_meta["signing_status"], "RELEASE_SIGNED_VERIFIED")
                 ok_resp = await download_verified_release_apk()
                 self.assertEqual(ok_resp.status_code, 200)
-                self.assertEqual(ok_resp.filename, "RoamingIQ-2.7.0-release.apk")
+                self.assertEqual(ok_resp.filename, "RoamingIQ-2.8.1-release.apk")
 
         # Verify /download-apk is bound to download_verified_release_apk (never serves debug APK as official)
         import backend.app.main as main_mod
@@ -613,7 +613,8 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
         # Static fallback HTML portal must never claim a debug APK is an official production release
         static_html = Path("public/index.html").read_text(encoding="utf-8")
         self.assertNotIn("Official Android Debug Binary Verified", static_html)
-        self.assertIn("DEBUG_PRE_RELEASE_ONLY", static_html)
+        self.assertIn("Debug APKs are never presented as official releases.", static_html)
+        self.assertIn("Download is enabled only after the backend verifies the production signature and SHA-256 checksum.", static_html)
 
 
 if __name__ == "__main__":
