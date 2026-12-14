@@ -133,6 +133,7 @@ data class BackendPackageItem(
     val discounted_price_inr: Int = 0,
     val duration_days: Int = 1,
     val duration_nights: Int = 0,
+    val itinerary: List<Map<String, Any>> = emptyList(),
     val inclusions: List<String> = emptyList(),
     val exclusions: List<String> = emptyList(),
     val terms: List<String> = emptyList(),
