@@ -3087,7 +3087,18 @@ object RoamingRepository {
       imageUrl = dto.cover_image_url.ifBlank { galleryList.firstOrNull() ?: "" },
       maxGroupSize = dto.max_group_size,
       bookedCount = dto.booked_count,
-      itineraryDays = emptyList(),
+      itineraryDays = dto.itinerary.mapIndexed { index, day ->
+        val dayNumber = day["day"]?.toString()?.takeIf { it.isNotBlank() } ?: (index + 1).toString()
+        val date = day["date"]?.toString()?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        val title = day["title"]?.toString()?.takeIf { it.isNotBlank() } ?: "Day $dayNumber"
+        val activities = (day["activities"] as? List<*>)?.mapNotNull { it?.toString() }?.filter { it.isNotBlank() }.orEmpty()
+        val notes = day["notes"]?.toString()?.takeIf { it.isNotBlank() }
+        buildString {
+          append("Day $dayNumber$date: $title")
+          if (activities.isNotEmpty()) append("\n" + activities.joinToString("\n") { "• $it" })
+          if (notes != null) append("\nNotes: $notes")
+        }
+      },
       inclusions = dto.inclusions,
       exclusions = dto.exclusions,
       startDate = mappedDepartures.firstOrNull()?.departureDate ?: "2026-11-28",
@@ -5936,6 +5947,7 @@ object RoamingRepository {
       inclusions = pkg.inclusions,
       exclusions = pkg.exclusions,
       terms = pkg.terms,
+      itinerary = pkg.itineraryDays.mapIndexed { index, day -> mapOf("day" to (index + 1), "title" to day) },
       cancellation_policy = pkg.cancellationPolicy,
       min_group_size = pkg.minGroupSize,
       max_group_size = pkg.maxGroupSize,
