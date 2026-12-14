@@ -1,0 +1,126 @@
+{
+  "record_type": "roamingiq_package_draft_import",
+  "status": "DRAFT",
+  "package_payload": {
+    "title": "Rishikesh 5-Day Adventure Escape from Pune",
+    "destination": "Rishikesh, Uttarakhand",
+    "category": "Adventure",
+    "description": "A five-day Rishikesh adventure itinerary for travellers departing from Pune. Planned activities include Ganga-side sightseeing, Shivpuri rafting, adventure sports, Kunjapuri sunrise and a New Year's Eve experience. Travel dates, transport connections, supplier availability and final commercial terms remain subject to verification.",
+    "highlights": [
+      "16 km white-water rafting, subject to river and operator conditions",
+      "Bungee jumping and giant swing with a verified operator",
+      "Flying fox / zipline and optional reverse bungee",
+      "Kunjapuri sunrise and yoga / meditation",
+      "Beatles Ashram, Ram Jhula, Parmarth Niketan and Ganga Aarti",
+      "Neer Garh waterfall and New Year's Eve experience"
+    ],
+    "cover_image_url": "",
+    "gallery": [],
+    "price_inr": 28000,
+    "discounted_price_inr": 0,
+    "duration_days": 5,
+    "duration_nights": 6,
+    "inclusions": [
+      "Planning estimate for return rail travel from Pune",
+      "Planning estimate for six nights in hostel dormitory accommodation",
+      "Estimated local/shared transfers",
+      "Estimated meals and listed activities within the working budget",
+      "₹1,500 per-person contingency allowance included in the estimate"
+    ],
+    "exclusions": [
+      "Any activity not confirmed with the final supplier",
+      "Personal expenses, shopping and meals outside the agreed plan",
+      "Travel insurance and medical expenses",
+      "Any fare difference, surge pricing or optional upgrade"
+    ],
+    "terms": [
+      "DRAFT ONLY — not bookable and not a confirmed offer.",
+      "Working budget is ₹28,000 per person; indicative planning range is ₹21,600–₹32,400 per person.",
+      "Pune–Delhi–Haridwar rail connections and inter-station transfers must be checked against official schedules before sale.",
+      "Rafting, kayaking, bungee, giant swing, zipline and reverse bungee are subject to operator availability, age/weight/health eligibility, weather and safety closures.",
+      "Cliff jumping and body surfing only where expressly permitted by the licensed rafting operator.",
+      "New Year's Eve event, accommodation rates and all supplier prices require written confirmation.",
+      "No departure inventory or available slots have been created."
+    ],
+    "cancellation_policy": "To be finalized after accommodation, rail and activity suppliers confirm their cancellation terms. Do not accept bookings against this draft.",
+    "itinerary": [
+      {
+        "day": 1,
+        "date": "2026-12-27",
+        "title": "Rishikesh heritage and Ganga evening",
+        "activities": [
+          "Beatles Ashram",
+          "Ram Jhula",
+          "Parmarth Niketan",
+          "Triveni Ghat / Ganga Aarti"
+        ],
+        "notes": "Arrival and local timing to be aligned with the verified rail itinerary."
+      },
+      {
+        "day": 2,
+        "date": "2026-12-28",
+        "title": "Shivpuri rafting and zipline",
+        "activities": [
+          "16 km rafting subject to river conditions",
+          "Cliff jumping / body surfing only if permitted by operator",
+          "Flying fox / zipline"
+        ],
+        "notes": "Use a licensed operator; activity sequence depends on weather and river safety."
+      },
+      {
+        "day": 3,
+        "date": "2026-12-29",
+        "title": "High-adrenaline adventure day",
+        "activities": [
+          "Bungee jumping",
+          "Giant swing",
+          "Reverse bungee"
+        ],
+        "notes": "Each activity is subject to operator availability and participant eligibility."
+      },
+      {
+        "day": 4,
+        "date": "2026-12-30",
+        "title": "Kunjapuri sunrise and slow travel",
+        "activities": [
+          "Kunjapuri sunrise",
+          "Yoga / meditation",
+          "Cafes and Ganga riverside walk"
+        ],
+        "notes": "Sunrise transport and session to be confirmed."
+      },
+      {
+        "day": 5,
+        "date": "2026-12-31",
+        "title": "Waterfall and New Year's Eve",
+        "activities": [
+          "Neer Garh waterfall",
+          "New Year's Eve celebration"
+        ],
+        "notes": "Neelkanth Mahadev may replace the waterfall only if transport and timing permit; do not promise both until routed."
+      }
+    ],
+    "min_group_size": 1,
+    "max_group_size": 2,
+    "is_featured": false,
+    "is_trending": false,
+    "is_recommended": false,
+    "status": "DRAFT",
+    "booking_deadline_days": 3,
+    "departure_dates": [],
+    "operator_id": "",
+    "operator_name": "RoamingIQ Official"
+  },
+  "planning_dates": {
+    "pune_departure": "2026-12-25",
+    "destination_days": "2026-12-27 to 2026-12-31",
+    "return_window": "2027-01-02",
+    "hostel_nights": "2026-12-26 through 2026-12-31 (6 nights)"
+  },
+  "commercial_estimate_inr_per_person": {
+    "working_budget": 28000,
+    "low": 21600,
+    "high": 32400
+  },
+  "transport_note": "All train numbers/times previously discussed are provisional. Verify official IRCTC schedules and Delhi station transfer feasibility before publishing."
+}
