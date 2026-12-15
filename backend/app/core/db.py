@@ -6,6 +6,7 @@ import re
 import sqlite3
 import time
 from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 from .config import settings
 
@@ -494,9 +495,24 @@ def _is_postgres_url(db_url: str) -> bool:
 
 
 def _normalize_postgres_url_for_sqlalchemy(db_url: str) -> str:
+    """Normalize provider URLs for the installed PostgreSQL DB-API drivers.
+
+    Neon URLs can include the channel_binding option, which is not accepted
+    by the deployed SQLAlchemy/DB-API driver combination. Remove only that
+    option while preserving TLS settings and all other query parameters.
+    """
     if db_url.startswith("postgres://"):
-        return "postgresql://" + db_url[len("postgres://"):]
-    return db_url
+        db_url = "postgresql://" + db_url[len("postgres://"):]
+
+    parts = urlsplit(db_url)
+    if not parts.query:
+        return db_url
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if key.lower() != "channel_binding"
+    ]
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 def _open_postgres_connection(db_url: str) -> PostgresDBAPIConnectionAdapter:
