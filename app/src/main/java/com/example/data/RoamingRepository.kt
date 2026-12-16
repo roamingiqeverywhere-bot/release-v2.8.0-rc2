@@ -9256,7 +9256,7 @@ object RoamingRepository {
         val dto = resp.branding ?: return@withContext Result.failure(IllegalStateException("Empty branding response"))
         synchronized(this@RoamingRepository) {
           branding = branding.copy(
-            brandName = dto.app_name.ifBlank { branding.brandName },
+            brandName = dto.brand_name.ifBlank { dto.app_name.ifBlank { branding.brandName } },
             tagline = dto.tagline.ifBlank { branding.tagline },
             supportingTagline = dto.supporting_tagline.ifBlank { branding.supportingTagline },
             mainLogoUrl = dto.main_logo_url.ifBlank { branding.mainLogoUrl },
