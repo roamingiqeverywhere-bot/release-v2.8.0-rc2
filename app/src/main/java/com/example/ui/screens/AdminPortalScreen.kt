@@ -935,17 +935,24 @@ fun AdminPortalScreen(
                         enableLoginBackground = adminEnableLoginBg,
                         loginBackgroundFitMode = adminLoginBgFitMode
                       )
-                      RoamingRepository.publishBranding(published, context)
-                      RoamingRepository.updateHomeContent(
-                        HomeContentConfig(
-                          heroTitle = adminHeroTitle,
-                          heroSubtitle = adminHeroSubtitle,
-                          heroBannerUrl = adminHeroBannerUrl,
-                          seasonalOfferTitle = adminPromoTitle,
-                          seasonalOfferSubtitle = adminPromoSubtitle
-                        )
-                      )
-                      Toast.makeText(context, "Branding & CMS Published Live!", Toast.LENGTH_LONG).show()
+                      scope.launch {
+                        try {
+                          RoamingRepository.publishBrandingAndHomeContent(
+                            published,
+                            HomeContentConfig(
+                              heroTitle = adminHeroTitle,
+                              heroSubtitle = adminHeroSubtitle,
+                              heroBannerUrl = adminHeroBannerUrl,
+                              seasonalOfferTitle = adminPromoTitle,
+                              seasonalOfferSubtitle = adminPromoSubtitle
+                            ),
+                            context
+                          )
+                          Toast.makeText(context, "Branding & homepage CMS published successfully.", Toast.LENGTH_LONG).show()
+                        } catch (error: Exception) {
+                          Toast.makeText(context, "Publish failed: ${error.message ?: "Unknown error"}", Toast.LENGTH_LONG).show()
+                        }
+                      }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
                     modifier = Modifier.weight(1f)
