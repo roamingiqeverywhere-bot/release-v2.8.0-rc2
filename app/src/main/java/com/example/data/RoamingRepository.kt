@@ -8053,18 +8053,51 @@ object RoamingRepository {
           destination = savedLocal.destination,
           params = mapOf(
             "origin" to savedLocal.origin,
+            "start_date" to savedLocal.preferences.startDate,
             "days" to savedLocal.durationDays,
             "travelers" to savedLocal.travellersCount,
             "budget_per_person_inr" to savedLocal.preferences.budgetInr,
-            "mood" to savedLocal.preferences.groupType
+            "budget_is_total" to savedLocal.preferences.isTotalBudget,
+            "mood" to savedLocal.preferences.groupType,
+            "interests" to savedLocal.preferences.interests,
+            "accommodation_type" to savedLocal.preferences.accommodationType,
+            "activity_intensity" to savedLocal.preferences.activityIntensity,
+            "mandatory_attractions" to savedLocal.preferences.mandatoryAttractions,
+            "transport_type" to savedLocal.preferences.transportType,
+            "rooms_count" to savedLocal.preferences.roomsCount
           ),
           itinerary = mapOf(
             "title" to savedLocal.title,
             "destination" to savedLocal.destination,
             "overview" to savedLocal.overview,
             "estimated_cost_inr" to savedLocal.budgetBreakdown.totalEstimatedCostInr,
+            "budget_breakdown" to mapOf(
+              "stay_cost_inr" to savedLocal.budgetBreakdown.stayCostInr,
+              "transport_cost_inr" to savedLocal.budgetBreakdown.transportCostInr,
+              "activities_cost_inr" to savedLocal.budgetBreakdown.activitiesCostInr,
+              "meals_cost_inr" to savedLocal.budgetBreakdown.mealsCostInr,
+              "emergency_buffer_inr" to savedLocal.budgetBreakdown.emergencyBufferInr,
+              "total_estimated_cost_inr" to savedLocal.budgetBreakdown.totalEstimatedCostInr,
+              "user_budget_inr" to savedLocal.budgetBreakdown.userBudgetInr,
+              "is_over_budget" to savedLocal.budgetBreakdown.isOverBudget,
+              "budget_status_message" to savedLocal.budgetBreakdown.budgetStatusMessage,
+              "cost_saving_tips" to savedLocal.budgetBreakdown.costSavingTips,
+              "line_items" to savedLocal.budgetBreakdown.lineItems.map { item ->
+                mapOf("label" to item.label, "amount_inr" to item.amountInr, "category" to item.category)
+              },
+              "feasibility" to savedLocal.budgetBreakdown.feasibility.name,
+              "deficit_inr" to savedLocal.budgetBreakdown.deficitInr,
+              "surplus_inr" to savedLocal.budgetBreakdown.surplusInr
+            ),
             "days" to daysPayload,
-            "travel_tips" to savedLocal.safetyAdvice
+            "travel_tips" to savedLocal.safetyAdvice,
+            "map_route_summary" to savedLocal.mapRouteSummary,
+            "map_link" to savedLocal.mapLink,
+            "source_attribution" to savedLocal.sourceAttribution,
+            "provider_note" to savedLocal.providerNote,
+            "mandatory_attractions_included" to savedLocal.mandatoryAttractionsIncluded,
+            "saved_state" to "DRAFT",
+            "booking_confirmed" to false
           )
         )
       )
