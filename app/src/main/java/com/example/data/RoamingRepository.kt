@@ -8015,7 +8015,7 @@ object RoamingRepository {
             emergencyBufferInr = (budgetSnapshot["emergency_buffer_inr"] as? Number)?.toInt() ?: 0,
             totalEstimatedCostInr = estCost,
             userBudgetInr = (budgetSnapshot["user_budget_inr"] as? Number)?.toInt() ?: budgetInr * travelersCount,
-            isOverBudget = budgetSnapshot["is_over_budget"] as? Boolean ?: estCost > budgetInr * travelersCount,
+            isOverBudget = budgetSnapshot["is_over_budget"] as? Boolean ?: (estCost > (budgetInr * travelersCount)),
             budgetStatusMessage = (budgetSnapshot["budget_status_message"] as? String).orEmpty().ifBlank { "Saved estimate — recheck before booking" },
             costSavingTips = (budgetSnapshot["cost_saving_tips"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
           ),
