@@ -2423,7 +2423,7 @@ object RoamingRepository {
         displayName = fallbackName,
         username = email.substringBefore("@").takeIf { it.isNotBlank() }?.let { "@" + it.lowercase() } ?: "",
         bio = "Exploring Incredible India with RoamingIQ ${AppVersionInfo.shortVersion}",
-        photoUrl = "",
+        photoUrl = avatarUrl?.takeIf { it.startsWith("https://") } ?: "",
         email = email,
         travelStyle = "",
         homeCity = "",
@@ -2676,7 +2676,7 @@ object RoamingRepository {
         displayName = fullName.ifBlank { "RoamingIQ Administrator" },
         username = "@admin_central",
         bio = "Platform Operations & Governance",
-        photoUrl = "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200",
+        photoUrl = avatarUrl?.takeIf { it.startsWith("https://") } ?: "",
         email = email
       )
       "OPERATOR" -> UserProfileData(
