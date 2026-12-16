@@ -67,7 +67,8 @@ data class BackendMeUser(
     val role: String = "CUSTOMER",
     val operator_id: String? = null,
     val is_admin: Boolean = false,
-    val account_status: String = "ACTIVE"
+    val account_status: String = "ACTIVE",
+    val avatar_url: String? = null
 )
 
 data class BackendMeResponse(
