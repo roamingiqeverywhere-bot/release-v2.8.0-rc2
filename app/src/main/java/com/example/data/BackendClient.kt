@@ -1509,7 +1509,7 @@ data class BackendItinerariesListResponse(
 )
 
 data class BackendBrandingDto(
-    val app_name: String = "RoamingIQ",
+    val brand_name: String = "RoamingIQ",
     val tagline: String = "Travel Smarter. Explore More.",
     val supporting_tagline: String = "",
     val main_logo_url: String = "",
@@ -1525,6 +1525,9 @@ data class BackendBrandingDto(
     val contact_phone: String = "",
     val welcome_message: String = "",
     val login_button_text: String = "Continue",
+    val hero_title: String = "Plan Your Next Journey",
+    val hero_subtitle: String = "",
+    val hero_banner_url: String = "",
     val branding_version: Int = 1
 )
 
