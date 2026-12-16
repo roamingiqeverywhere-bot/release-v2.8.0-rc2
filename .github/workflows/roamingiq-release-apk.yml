@@ -12,6 +12,8 @@ on:
       - "app/src/**"
       - "backend/app/**"
       - "backend/tests/**"
+      - "website/**"
+      - ".github/workflows/publish-roamingiq-website.yml"
 
 permissions:
   actions: write
