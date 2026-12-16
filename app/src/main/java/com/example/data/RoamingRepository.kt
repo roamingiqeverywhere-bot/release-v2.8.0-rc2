@@ -2473,6 +2473,59 @@ object RoamingRepository {
     }
   }
 
+
+  suspend fun uploadCustomerProfilePhoto(
+    filename: String,
+    contentType: String,
+    bytes: ByteArray
+  ): Result<String> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    if (activeEnvironment == AppEnvironment.DEMO) {
+      return@withContext Result.failure(IllegalStateException("Profile photo uploads are unavailable in Demo Mode."))
+    }
+    val token = authBearerOrNull()
+      ?: return@withContext Result.failure(IllegalStateException("Please sign in to change your profile photo."))
+    if (bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) {
+      return@withContext Result.failure(IllegalArgumentException("Choose an image up to 5 MB."))
+    }
+    return@withContext try {
+      val mediaType = contentType.toMediaTypeOrNull()
+        ?: return@withContext Result.failure(IllegalArgumentException("Unsupported image type."))
+      val body = bytes.toRequestBody(mediaType)
+      val part = MultipartBody.Part.createFormData("file", filename, body)
+      val response = BackendClient.getApi(aiEngineSettings.backendUrl).uploadProfilePhoto(token, part)
+      val url = response.avatar_url.trim()
+      if (response.status != "SUCCESS" || !url.startsWith("https://")) {
+        return@withContext Result.failure(IllegalStateException("The server did not confirm a persistent profile photo URL."))
+      }
+      val uid = currentSessionUser?.userId.orEmpty()
+      userProfilesMap[uid]?.photoUrl = url
+      if (currentSessionUser?.userId == uid) currentSessionUser?.photoUrl = url
+      Result.success(url)
+    } catch (e: Exception) {
+      handleAuthHttpFailure(e, expireOnForbidden = false)
+      Result.failure(Exception(BackendClient.parseApiError(e), e))
+    }
+  }
+
+  suspend fun removeCustomerProfilePhoto(): Result<Boolean> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    if (activeEnvironment == AppEnvironment.DEMO) {
+      return@withContext Result.failure(IllegalStateException("Profile photo removal is unavailable in Demo Mode."))
+    }
+    val token = authBearerOrNull()
+      ?: return@withContext Result.failure(IllegalStateException("Please sign in to change your profile photo."))
+    return@withContext try {
+      val response = BackendClient.getApi(aiEngineSettings.backendUrl).removeProfilePhoto(token)
+      if (response.status != "SUCCESS") return@withContext Result.failure(IllegalStateException("The server did not confirm photo removal."))
+      val uid = currentSessionUser?.userId.orEmpty()
+      userProfilesMap[uid]?.photoUrl = ""
+      if (currentSessionUser?.userId == uid) currentSessionUser?.photoUrl = ""
+      Result.success(true)
+    } catch (e: Exception) {
+      handleAuthHttpFailure(e, expireOnForbidden = false)
+      Result.failure(Exception(BackendClient.parseApiError(e), e))
+    }
+  }
+
   fun addVisitedDestination(userId: String, destination: String) {
     val profile = userProfilesMap[userId]
     if (profile != null && destination.isNotBlank()) {
