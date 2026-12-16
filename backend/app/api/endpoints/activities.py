@@ -85,8 +85,15 @@ async def list_activities(
     include_all_status: bool = False,
     limit: int = 100,
     offset: int = 0,
+    authorization: Optional[str] = Header(default=None),
 ):
-    """Browse activities and experiences."""
+    """Browse published activities publicly; only administrators may view drafts."""
+    if include_all_status:
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(status_code=403, detail="Administrator authentication is required to view unpublished activities.")
+        viewer = await get_current_user(authorization=authorization)
+        if str(viewer.get("role") or "").upper() not in ("ADMIN", "SUPERADMIN"):
+            raise HTTPException(status_code=403, detail="Only administrators may view unpublished activities.")
     limit = max(1, min(int(limit or 100), 500))
     offset = max(0, int(offset or 0))
     with connect() as c:
