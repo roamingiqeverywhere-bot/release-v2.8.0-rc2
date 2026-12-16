@@ -7945,7 +7945,11 @@ object RoamingRepository {
         val travelersCount = ((params["travelers"] as? Number)?.toInt() ?: 2).coerceAtLeast(1)
         val budgetInr = ((params["budget_per_person_inr"] as? Number)?.toInt() ?: 7500).coerceAtLeast(500)
         val originStr = (params["origin"] as? String).orEmpty().ifBlank { "Pune" }
-        val estCost = ((itin["estimated_cost_inr"] as? Number)?.toInt() ?: (budgetInr * travelersCount)).coerceAtLeast(0)
+        val startDate = (params["start_date"] as? String).orEmpty().ifBlank { "2026-11-28" }
+        val budgetSnapshot = itin["budget_breakdown"] as? Map<*, *> ?: emptyMap<Any, Any>()
+        val estCost = ((budgetSnapshot["total_estimated_cost_inr"] as? Number)?.toInt()
+          ?: (itin["estimated_cost_inr"] as? Number)?.toInt()
+          ?: (budgetInr * travelersCount)).coerceAtLeast(0)
         val overview = (itin["overview"] as? String).orEmpty()
         val rawTips = (itin["travel_tips"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
 
@@ -7988,22 +7992,32 @@ object RoamingRepository {
           preferences = TravelPreferences(
             origin = originStr,
             destination = dto.destination,
+            startDate = startDate,
             durationDays = daysCount,
             budgetInr = budgetInr,
-            travellersCount = travelersCount
+            travellersCount = travelersCount,
+            groupType = (params["mood"] as? String).orEmpty().ifBlank { "Friends" },
+            interests = (params["interests"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList(),
+            accommodationType = (params["accommodation_type"] as? String).orEmpty().ifBlank { "Resort" },
+            activityIntensity = (params["activity_intensity"] as? String).orEmpty().ifBlank { "Moderate" },
+            isTotalBudget = params["budget_is_total"] as? Boolean ?: false,
+            mandatoryAttractions = (params["mandatory_attractions"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList(),
+            transportType = (params["transport_type"] as? String).orEmpty().ifBlank { "Bus" },
+            roomsCount = (params["rooms_count"] as? Number)?.toInt()
           ),
           overview = overview,
           dayPlans = rawDays,
           budgetBreakdown = BudgetBreakdown(
-            stayCostInr = (estCost * 0.4).toInt(),
-            transportCostInr = (estCost * 0.25).toInt(),
-            activitiesCostInr = (estCost * 0.15).toInt(),
-            mealsCostInr = (estCost * 0.2).toInt(),
-            emergencyBufferInr = 0,
+            stayCostInr = (budgetSnapshot["stay_cost_inr"] as? Number)?.toInt() ?: (estCost * 0.4).toInt(),
+            transportCostInr = (budgetSnapshot["transport_cost_inr"] as? Number)?.toInt() ?: (estCost * 0.25).toInt(),
+            activitiesCostInr = (budgetSnapshot["activities_cost_inr"] as? Number)?.toInt() ?: (estCost * 0.15).toInt(),
+            mealsCostInr = (budgetSnapshot["meals_cost_inr"] as? Number)?.toInt() ?: (estCost * 0.2).toInt(),
+            emergencyBufferInr = (budgetSnapshot["emergency_buffer_inr"] as? Number)?.toInt() ?: 0,
             totalEstimatedCostInr = estCost,
-            userBudgetInr = budgetInr * travelersCount,
-            isOverBudget = estCost > budgetInr * travelersCount,
-            budgetStatusMessage = "Saved trip plan"
+            userBudgetInr = (budgetSnapshot["user_budget_inr"] as? Number)?.toInt() ?: budgetInr * travelersCount,
+            isOverBudget = budgetSnapshot["is_over_budget"] as? Boolean ?: estCost > budgetInr * travelersCount,
+            budgetStatusMessage = (budgetSnapshot["budget_status_message"] as? String).orEmpty().ifBlank { "Saved estimate — recheck before booking" },
+            costSavingTips = (budgetSnapshot["cost_saving_tips"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
           ),
           safetyAdvice = rawTips,
           isSaved = true
