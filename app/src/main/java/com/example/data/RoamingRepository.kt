@@ -291,7 +291,7 @@ object RoamingRepository {
     }
 
     previousBrandingSnapshot = branding.copy()
-    branding = updated.copy(published = true, updatedAt = java.time.Instant.now().toString(), updatedBy = currentSessionUser?.displayName ?: "admin")
+    branding = updated.copy(published = true, updatedAt = System.currentTimeMillis().toString(), updatedBy = currentSessionUser?.displayName ?: "admin")
     _brandingFlow.value = branding.copy()
     brandingDraft = branding.copy()
 
@@ -319,7 +319,7 @@ object RoamingRepository {
     }
     FirestoreRepository.saveBrandingToFirestore(branding)
     FirestoreRepository.saveHomeContentToFirestore(homeContent)
-    auditLogs.add(0, AuditLogEntry("log_${System.currentTimeMillis()}", "PUBLISH_HOME_CMS", currentSessionUser?.id ?: "admin", java.time.LocalDate.now().toString(), "Published branding and homepage content to PostgreSQL"))
+    auditLogs.add(0, AuditLogEntry("log_${System.currentTimeMillis()}", "PUBLISH_HOME_CMS", currentSessionUser?.displayName ?: "admin", System.currentTimeMillis().toString(), "Published branding and homepage content to PostgreSQL"))
   }
 
   fun publishBranding(updated: AppBranding, context: android.content.Context? = null) {
