@@ -2423,7 +2423,7 @@ object RoamingRepository {
         displayName = fallbackName,
         username = email.substringBefore("@").takeIf { it.isNotBlank() }?.let { "@" + it.lowercase() } ?: "",
         bio = "Exploring Incredible India with RoamingIQ ${AppVersionInfo.shortVersion}",
-        photoUrl = "",
+        photoUrl = currentSessionUser?.takeIf { it.userId == userId }?.photoUrl?.takeIf { it.startsWith("https://") } ?: "",
         email = email,
         travelStyle = "",
         homeCity = "",
