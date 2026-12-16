@@ -1177,6 +1177,7 @@ data class BackendTripRequestCreate(
 data class BackendTripRequestResponse(
     val id: String = "",
     val owner_id: String = "",
+    val support_thread_id: String = "",
     val status: String = "",
     val message: String = ""
 )
