@@ -1510,6 +1510,8 @@ data class BackendItinerariesListResponse(
 
 data class BackendBrandingDto(
     val brand_name: String = "RoamingIQ",
+    // Legacy response compatibility; the PostgreSQL CMS writes brand_name.
+    val app_name: String = "",
     val tagline: String = "Travel Smarter. Explore More.",
     val supporting_tagline: String = "",
     val main_logo_url: String = "",
