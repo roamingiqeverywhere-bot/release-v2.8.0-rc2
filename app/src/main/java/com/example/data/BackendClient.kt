@@ -1245,6 +1245,11 @@ data class BackendUpdateProfileResponse(
     val user: Map<String, Any?> = emptyMap()
 )
 
+data class BackendProfilePhotoResponse(
+    val status: String = "",
+    val avatar_url: String = ""
+)
+
 data class BackendTripPlanRequest(
     val origin: String = "Pune",
     val destination: String,
@@ -3117,6 +3122,18 @@ interface RoamingAuthoritativeApi {
         @Part("folder") folder: RequestBody,
         @Part("listing_id") listingId: RequestBody? = null
     ): BackendMediaUploadResponse
+
+    @Multipart
+    @POST("api/v1/media/profile-photo")
+    suspend fun uploadProfilePhoto(
+        @Header("Authorization") token: String,
+        @Part file: MultipartBody.Part
+    ): BackendProfilePhotoResponse
+
+    @DELETE("api/v1/media/profile-photo")
+    suspend fun removeProfilePhoto(
+        @Header("Authorization") token: String
+    ): BackendProfilePhotoResponse
 
     @GET("api/v1/media/assets")
     suspend fun listMediaAssets(
