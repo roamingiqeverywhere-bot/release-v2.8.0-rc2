@@ -248,6 +248,80 @@ object RoamingRepository {
     publishBranding(updated)
   }
 
+  /**
+   * Publishes branding and homepage content to the authoritative PostgreSQL CMS.
+   * Local/Firestore state is updated only after the backend confirms the write.
+   */
+  suspend fun publishBrandingAndHomeContent(
+    updated: AppBranding,
+    home: HomeContentConfig,
+    context: android.content.Context? = null
+  ) {
+    check(activeEnvironment != AppEnvironment.DEMO) { "Publishing is disabled in demo mode." }
+    val bearer = authBearerOrNull()
+    check(!bearer.isNullOrBlank()) { "Your admin session has expired. Sign in again before publishing." }
+
+    val response = BackendClient.getApi(aiEngineSettings.backendUrl).updateAdminBranding(
+      token = bearer,
+      request = BackendBrandingDto(
+        brand_name = updated.brandName,
+        tagline = updated.tagline,
+        supporting_tagline = updated.supportingTagline,
+        main_logo_url = updated.mainLogoUrl,
+        splash_logo_url = updated.splashLogoUrl,
+        login_logo_url = updated.loginLogoUrl,
+        splash_background_url = updated.splashBackgroundUrl,
+        login_background_url = updated.loginBackgroundUrl,
+        primary_color_hex = updated.primaryColorHex,
+        secondary_color_hex = updated.secondaryColorHex,
+        background_color_hex = updated.backgroundColorHex,
+        card_color_hex = updated.cardColorHex,
+        contact_email = updated.contactEmail,
+        contact_phone = updated.contactPhone,
+        welcome_message = updated.welcomeMessage,
+        login_button_text = updated.loginButtonText,
+        hero_title = home.heroTitle,
+        hero_subtitle = home.heroSubtitle,
+        hero_banner_url = home.heroBannerUrl,
+        branding_version = updated.brandingVersion
+      )
+    )
+    check(response.status.equals("SUCCESS", ignoreCase = true)) {
+      "The CMS backend did not confirm the publish operation."
+    }
+
+    previousBrandingSnapshot = branding.copy()
+    branding = updated.copy(published = true, updatedAt = System.currentTimeMillis().toString(), updatedBy = currentSessionUser?.displayName ?: "admin")
+    _brandingFlow.value = branding.copy()
+    brandingDraft = branding.copy()
+
+    homeContent.heroTitle = home.heroTitle
+    homeContent.heroSubtitle = home.heroSubtitle
+    homeContent.heroBannerUrl = home.heroBannerUrl
+    homeContent.ctaText = home.ctaText
+    homeContent.seasonalOfferTitle = home.seasonalOfferTitle
+    homeContent.seasonalOfferSubtitle = home.seasonalOfferSubtitle
+    _homeContentFlow.value = homeContent.copy()
+
+    context?.let { ctx ->
+      val prefs = ctx.getSharedPreferences("roaming_branding_prefs", android.content.Context.MODE_PRIVATE)
+      prefs.edit()
+        .putString("published_main_logo", branding.mainLogoUrl)
+        .putString("published_splash_logo", branding.splashLogoUrl)
+        .putString("published_login_logo", branding.loginLogoUrl)
+        .putString("published_brand_name", branding.brandName)
+        .putString("published_tagline", branding.tagline)
+        .putString("published_supporting_tagline", branding.supportingTagline)
+        .putString("published_splash_bg", branding.splashBackgroundUrl)
+        .putString("published_login_bg", branding.loginBackgroundUrl)
+        .putInt("published_branding_version", branding.brandingVersion)
+        .apply()
+    }
+    FirestoreRepository.saveBrandingToFirestore(branding)
+    FirestoreRepository.saveHomeContentToFirestore(homeContent)
+    auditLogs.add(0, AuditLogEntry("log_${System.currentTimeMillis()}", "PUBLISH_HOME_CMS", currentSessionUser?.displayName ?: "admin", System.currentTimeMillis().toString(), "Published branding and homepage content to PostgreSQL"))
+  }
+
   fun publishBranding(updated: AppBranding, context: android.content.Context? = null) {
     previousBrandingSnapshot = branding.copy()
     branding = updated.copy(published = true, updatedAt = "2026-11-06", updatedBy = currentSessionUser?.displayName ?: "admin")
@@ -9182,7 +9256,7 @@ object RoamingRepository {
         val dto = resp.branding ?: return@withContext Result.failure(IllegalStateException("Empty branding response"))
         synchronized(this@RoamingRepository) {
           branding = branding.copy(
-            brandName = dto.app_name.ifBlank { branding.brandName },
+            brandName = dto.brand_name.ifBlank { dto.app_name.ifBlank { branding.brandName } },
             tagline = dto.tagline.ifBlank { branding.tagline },
             supportingTagline = dto.supporting_tagline.ifBlank { branding.supportingTagline },
             mainLogoUrl = dto.main_logo_url.ifBlank { branding.mainLogoUrl },
