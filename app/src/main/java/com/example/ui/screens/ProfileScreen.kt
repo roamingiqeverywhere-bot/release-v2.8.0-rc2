@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -94,6 +96,37 @@ fun ProfileScreen(
   var showAboutUsDialog by remember { mutableStateOf(false) }
   var selectedBadgeDetail by remember { mutableStateOf<TravelerBadge?>(null) }
   var versionTapCount by remember { mutableIntStateOf(0) }
+  var showPhotoActionsDialog by remember { mutableStateOf(false) }
+  var profilePhotoUploading by remember { mutableStateOf(false) }
+
+  val profilePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    if (uri != null) {
+      profileScope.launch {
+        profilePhotoUploading = true
+        try {
+          val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+          val extension = when (mime.lowercase()) {
+            "image/png" -> "png"
+            "image/webp" -> "webp"
+            else -> "jpg"
+          }
+          val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("Unable to read the selected image.")
+          val result = RoamingRepository.uploadCustomerProfilePhoto("profile.$extension", mime, bytes)
+          result.onSuccess { url ->
+            profileData = profileData.copy(photoUrl = url)
+            Toast.makeText(context, "Profile photo updated", Toast.LENGTH_SHORT).show()
+          }.onFailure { error ->
+            Toast.makeText(context, error.message ?: "Profile photo upload failed", Toast.LENGTH_LONG).show()
+          }
+        } catch (error: Exception) {
+          Toast.makeText(context, error.message ?: "Unable to use this image", Toast.LENGTH_LONG).show()
+        } finally {
+          profilePhotoUploading = false
+        }
+      }
+    }
+  }
 
   // Edit profile form state
   var editDisplayName by remember { mutableStateOf(profileData.displayName) }
@@ -118,6 +151,42 @@ fun ProfileScreen(
       RoamingRepository.fetchSavedTripsFromBackend()
       RoamingRepository.fetchCommunityPostsFromBackend()
     }
+  }
+
+
+  if (showPhotoActionsDialog) {
+    AlertDialog(
+      onDismissRequest = { showPhotoActionsDialog = false },
+      title = { Text("Profile photo") },
+      text = { Text("Choose a new photo from your gallery or remove the current photo.") },
+      confirmButton = {
+        TextButton(onClick = {
+          showPhotoActionsDialog = false
+          profilePhotoPicker.launch("image/*")
+        }) { Text("Choose from gallery") }
+      },
+      dismissButton = {
+        Row {
+          if (profileData.photoUrl.isNotBlank()) {
+            TextButton(onClick = {
+              showPhotoActionsDialog = false
+              profileScope.launch {
+                profilePhotoUploading = true
+                val result = RoamingRepository.removeCustomerProfilePhoto()
+                result.onSuccess {
+                  profileData = profileData.copy(photoUrl = "")
+                  Toast.makeText(context, "Profile photo removed", Toast.LENGTH_SHORT).show()
+                }.onFailure { error ->
+                  Toast.makeText(context, error.message ?: "Could not remove photo", Toast.LENGTH_LONG).show()
+                }
+                profilePhotoUploading = false
+              }
+            }) { Text("Remove") }
+          }
+          TextButton(onClick = { showPhotoActionsDialog = false }) { Text("Cancel") }
+        }
+      }
+    )
   }
 
   Scaffold(
@@ -199,6 +268,7 @@ fun ProfileScreen(
                     Brush.sweepGradient(listOf(TealAccent, ElectricOrange, AccentGold, TealAccent))
                   )
                   .padding(3.dp)
+                  .clickable(enabled = !profilePhotoUploading) { showPhotoActionsDialog = true }
                   .testTag("profile_avatar_display")
               ) {
                 Box(
@@ -208,7 +278,9 @@ fun ProfileScreen(
                     .background(DarkNavyBg),
                   contentAlignment = Alignment.Center
                 ) {
-                  if (profileData.photoUrl.isNotBlank()) {
+                  if (profilePhotoUploading) {
+                    CircularProgressIndicator(modifier = Modifier.size(25.dp), color = ElectricOrange, strokeWidth = 2.dp)
+                  } else if (profileData.photoUrl.isNotBlank()) {
                     AsyncImage(
                       model = profileData.photoUrl,
                       contentDescription = "Profile Avatar",
