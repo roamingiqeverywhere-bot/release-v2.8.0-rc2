@@ -387,7 +387,7 @@ fun SavedItemsScreen(
                                   title = dest.name,
                                   subtitle = dest.state,
                                   imageUrl = dest.imageUrl,
-                                  priceLabel = "₹${dest.estimatedPrice}"
+                                  priceLabel = ""
                                 )
                                 refreshTrigger++
                               }

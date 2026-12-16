@@ -147,15 +147,15 @@ fun ExploreScreen(
 
     val attributeFiltered = queryFiltered.filter { dest ->
       val stateOk = selectedState == "All" || dest.state.equals(selectedState, ignoreCase = true)
-      val budgetOk = maxBudgetPerDay == 0 || dest.sampleBudgetPerDay <= maxBudgetPerDay
+      // Curated sampleBudgetPerDay is not a live quote. Never filter destinations using it.
+      val budgetOk = true
       val ratingOk = dest.rating >= minRating
       stateOk && budgetOk && ratingOk
     }
 
     when (sortBy) {
       "Top Rated" -> attributeFiltered.sortedByDescending { it.rating }
-      "Budget: Low to High" -> attributeFiltered.sortedBy { it.sampleBudgetPerDay }
-      "Budget: High to Low" -> attributeFiltered.sortedByDescending { it.sampleBudgetPerDay }
+      // Prices depend on dates, availability and trip composition; do not sort on sample metadata.
       else -> attributeFiltered
     }
   }
@@ -356,7 +356,7 @@ fun ExploreScreen(
                     title = dest.name,
                     subtitle = dest.state,
                     imageUrl = dest.imageUrl,
-                    priceLabel = "₹${dest.sampleBudgetPerDay}/day"
+                    priceLabel = ""
                   ).onSuccess { saved ->
                     savedIds = RoamingRepository.savedDestinationIds.toSet()
                     Toast.makeText(

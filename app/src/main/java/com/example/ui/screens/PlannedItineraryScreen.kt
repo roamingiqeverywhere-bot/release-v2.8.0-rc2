@@ -447,12 +447,11 @@ fun PlannedItineraryScreen(
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                  Text("Estimated Trip Cost (Per Person)", style = MaterialTheme.typography.titleMedium, color = TextLight)
+                  Text("Destination planning details", style = MaterialTheme.typography.titleMedium, color = TextLight)
                   HorizontalDivider(color = RoamingBorder)
-                  SettlementRow("Daily Budget Estimate", "₹${destination.sampleBudgetPerDay}/day", VerifiedTeal)
+                  SettlementRow("Live quote", "Request based on dates & availability", VerifiedTeal)
                   SettlementRow("Suggested Duration", destination.duration, TextSecondaryLight)
                   HorizontalDivider(color = RoamingBorder)
-                  SettlementRow("Total Estimated Cost", "₹${destination.estimatedPrice}", RoamingOrange, isBold = true)
                 }
               }
 

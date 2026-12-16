@@ -624,12 +624,6 @@ fun OverviewSection(
             style = MaterialTheme.typography.titleSmall,
             color = TextLight
           )
-          Text(
-            text = "Daily Est: ₹${destination.sampleBudgetPerDay}",
-            style = MaterialTheme.typography.labelSmall,
-            color = VerifiedTeal,
-            fontWeight = FontWeight.Bold
-          )
         }
       }
     }

@@ -1154,7 +1154,7 @@ private fun HomeDestinationPosterCard(
           overflow = TextOverflow.Ellipsis
         )
         Text(
-          text = "${dest.category.ifBlank { "Guide" }} • ₹${dest.sampleBudgetPerDay}/day",
+          text = dest.category.ifBlank { "Explore destination" },
           style = MaterialTheme.typography.labelSmall,
           fontWeight = FontWeight.Bold,
           color = VerifiedTeal,
