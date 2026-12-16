@@ -5,7 +5,7 @@ import shutil
 import json
 import hashlib
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, AsyncMock
 from backend.app.core.config import settings
 from backend.app.core.db import connect, init_db
 from backend.app.services.storage_service import storage_service
@@ -20,13 +20,16 @@ from backend.app.api.endpoints.media import (
     record_uploaded_media,
     MediaSignatureRequest,
     MediaRecordRequest,
+    upload_customer_profile_photo,
+    remove_customer_profile_photo,
 )
 from backend.app.core.auth import HTTPException
 
 
 class DummyUploadFile:
-    def __init__(self, filename: str, content: bytes):
+    def __init__(self, filename: str, content: bytes, content_type: str = "image/jpeg"):
         self.filename = filename
+        self.content_type = content_type
         self._content = content
 
     async def read(self):
@@ -53,6 +56,55 @@ class TestMediaStorageModule(unittest.IsolatedAsyncioTestCase):
         settings.DATABASE_PATH = cls._orig_db_path
         if os.path.exists(cls.temp_dir):
             shutil.rmtree(cls.temp_dir, ignore_errors=True)
+
+
+    async def test_customer_profile_photo_is_owned_and_persisted(self):
+        with connect() as c:
+            c.execute(
+                "INSERT OR IGNORE INTO users (id,email,password_hash,salt,full_name,role,status,created_at) VALUES (?,?,?,?,?,?,?,?)",
+                (self.mock_user["user_id"], self.mock_user["email"], "hash", "salt", "Media Test", "CUSTOMER", "ACTIVE", 1.0),
+            )
+        stored_url = "https://res.cloudinary.com/roamingiq/image/upload/profile.jpg"
+        with patch.object(storage_service, "save_media", new=AsyncMock(return_value={
+            "secure_url": stored_url, "url": stored_url, "public_id": "roamingiq/profile_photos/profile",
+            "folder": "profile_photos", "filename": "profile.jpg", "resource_type": "image"
+        })) as save:
+            result = await upload_customer_profile_photo(
+                DummyUploadFile("profile.jpg", b"\xff\xd8\xff" + b"A" * 128),
+                current_user=self.mock_user,
+            )
+        self.assertEqual(result["avatar_url"], stored_url)
+        save.assert_awaited_once()
+        with connect() as c:
+            row = c.execute("SELECT avatar_url FROM users WHERE id=?", (self.mock_user["user_id"],)).fetchone()
+        self.assertEqual(row["avatar_url"], stored_url)
+
+        with self.assertRaises(HTTPException) as denied:
+            await upload_customer_profile_photo(
+                DummyUploadFile("profile.jpg", b"\xff\xd8\xff", "image/jpeg"),
+                current_user=self.admin_user,
+            )
+        self.assertEqual(denied.exception.status_code, 403)
+
+        removed = await remove_customer_profile_photo(current_user=self.mock_user)
+        self.assertEqual(removed["avatar_url"], "")
+        with connect() as c:
+            row = c.execute("SELECT avatar_url FROM users WHERE id=?", (self.mock_user["user_id"],)).fetchone()
+        self.assertEqual(row["avatar_url"], "")
+
+    async def test_profile_photo_rejects_non_image_and_oversized_files(self):
+        with self.assertRaises(HTTPException) as mime_error:
+            await upload_customer_profile_photo(
+                DummyUploadFile("payload.svg", b"<svg/>", "image/svg+xml"),
+                current_user=self.mock_user,
+            )
+        self.assertEqual(mime_error.exception.status_code, 415)
+        with self.assertRaises(HTTPException) as size_error:
+            await upload_customer_profile_photo(
+                DummyUploadFile("large.jpg", b"x" * (5 * 1024 * 1024 + 1)),
+                current_user=self.mock_user,
+            )
+        self.assertEqual(size_error.exception.status_code, 413)
 
     async def test_01_valid_image_upload_and_retrieval(self):
         fake_jpg_content = b"\xFF\xD8\xFF\xE0\x00\x10JFIF" + b"A" * 1024

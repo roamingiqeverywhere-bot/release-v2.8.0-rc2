@@ -67,7 +67,8 @@ data class BackendMeUser(
     val role: String = "CUSTOMER",
     val operator_id: String? = null,
     val is_admin: Boolean = false,
-    val account_status: String = "ACTIVE"
+    val account_status: String = "ACTIVE",
+    val avatar_url: String? = null
 )
 
 data class BackendMeResponse(
@@ -1243,6 +1244,11 @@ data class BackendUpdateProfileRequest(
 data class BackendUpdateProfileResponse(
     val status: String = "",
     val user: Map<String, Any?> = emptyMap()
+)
+
+data class BackendProfilePhotoResponse(
+    val status: String = "",
+    val avatar_url: String = ""
 )
 
 data class BackendTripPlanRequest(
@@ -3117,6 +3123,18 @@ interface RoamingAuthoritativeApi {
         @Part("folder") folder: RequestBody,
         @Part("listing_id") listingId: RequestBody? = null
     ): BackendMediaUploadResponse
+
+    @Multipart
+    @POST("api/v1/media/profile-photo")
+    suspend fun uploadProfilePhoto(
+        @Header("Authorization") token: String,
+        @Part file: MultipartBody.Part
+    ): BackendProfilePhotoResponse
+
+    @DELETE("api/v1/media/profile-photo")
+    suspend fun removeProfilePhoto(
+        @Header("Authorization") token: String
+    ): BackendProfilePhotoResponse
 
     @GET("api/v1/media/assets")
     suspend fun listMediaAssets(

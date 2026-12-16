@@ -258,8 +258,8 @@ class RoamingIQ250FrontendAcceptanceTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("profile_avatar_display").assertExists()
-        // Avatar display must not be clickable to launch a customer media upload picker
-        composeTestRule.onNodeWithTag("profile_avatar_display").assertHasNoClickAction()
+        // Customer avatar is intentionally clickable to open the profile-photo gallery/removal actions.
+        composeTestRule.onNodeWithTag("profile_avatar_display").assertHasClickAction()
         composeTestRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(AppVersionInfo.displayVersion))
         composeTestRule.onNodeWithText(AppVersionInfo.displayVersion).assertExists()
     }
