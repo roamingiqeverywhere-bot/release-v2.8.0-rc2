@@ -935,7 +935,7 @@ fun AdminPortalScreen(
                         enableLoginBackground = adminEnableLoginBg,
                         loginBackgroundFitMode = adminLoginBgFitMode
                       )
-                      scope.launch {
+                      adminScope.launch {
                         try {
                           RoamingRepository.publishBrandingAndHomeContent(
                             published,
