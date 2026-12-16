@@ -4,7 +4,7 @@ Static Bootstrap 5.3 website intended for Cloudflare Pages. No build step is req
 
 ## Runtime configuration
 
-Edit `assets/js/config.js` and set `apiBase` to the existing Cloudflare Worker Gateway API base, including `/api/v1`. The default `/api/v1` works when the domain is configured to proxy that path to the Worker.
+`assets/js/config.js` defaults to the existing RoamingIQ Worker Gateway at `https://roamingiq-worker-gateway.roamingiqindia.workers.dev/api/v1`. After the API custom domain is configured, change this to `https://api.roamingiq.in/api/v1` if desired. The current repository `cloudflare/wrangler.toml` has an empty `UPSTREAM_API_BASE`; the Worker will deliberately return 503 for API forwarding until the deployed Worker environment variable is set to the actual public HTTPS FastAPI origin. Do not guess or commit that origin.
 
 ## Existing API integrations
 
@@ -22,7 +22,7 @@ The admin portal uses the existing administrator login and bearer token. It does
 
 ## Branding and advertisements
 
-The Brand Studio edits the backend's shared app branding configuration (logo URLs, hero content, primary/secondary colours, app background and card colours). Google AdSense configuration is stored in the same platform branding document. Ad rendering requires a valid approved AdSense publisher account, publisher client ID, ad slot IDs and the visitor consent choice where required.
+The Brand Studio edits the backend's shared app branding configuration (logo URLs, hero content, primary/secondary colours, app background and card colours). Google AdSense configuration is stored in the same platform branding document. Ad rendering requires a valid approved AdSense publisher account, publisher client ID, ad slot IDs and the visitor consent choice where required. The Google-supplied `ads.txt` publisher record must be published at the site root after approval; it is not fabricated by the app.
 
 ## Deployment
 
