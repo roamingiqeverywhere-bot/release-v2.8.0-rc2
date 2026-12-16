@@ -2423,7 +2423,7 @@ object RoamingRepository {
         displayName = fallbackName,
         username = email.substringBefore("@").takeIf { it.isNotBlank() }?.let { "@" + it.lowercase() } ?: "",
         bio = "Exploring Incredible India with RoamingIQ ${AppVersionInfo.shortVersion}",
-        photoUrl = avatarUrl?.takeIf { it.startsWith("https://") } ?: "",
+        photoUrl = "",
         email = email,
         travelStyle = "",
         homeCity = "",
@@ -2664,7 +2664,8 @@ object RoamingRepository {
     email: String,
     fullName: String,
     role: String,
-    operatorId: String?
+    operatorId: String?,
+    avatarUrl: String? = null
   ) {
     val cleanRole = role.uppercase().ifBlank { "CUSTOMER" }
     backendAuthToken = token
@@ -2689,6 +2690,7 @@ object RoamingRepository {
       )
       else -> getUserProfile(userId, email, fullName.ifBlank { null }).apply {
         if (fullName.isNotBlank()) displayName = fullName
+        if (!avatarUrl.isNullOrBlank() && avatarUrl.startsWith("https://")) photoUrl = avatarUrl
       }
     }
     if (activeEnvironment.allowsPersistentAuth) {
