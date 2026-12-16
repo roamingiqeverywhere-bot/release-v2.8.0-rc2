@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -475,6 +477,56 @@ fun ActivityScreen(
         // Results Count
         item {
           Text("${filteredActivities.size} activities available", fontSize = 12.sp, color = TextSecondary)
+        }
+
+        // Empty catalogue: never leave travellers at a blank screen.
+        if (filteredActivities.isEmpty()) {
+          item {
+            Card(
+              shape = RoundedCornerShape(18.dp),
+              colors = CardDefaults.cardColors(containerColor = DarkNavyCard),
+              border = BorderStroke(1.dp, CardBorder),
+              modifier = Modifier.fillMaxWidth().testTag("activities_empty_state")
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+              ) {
+                Icon(Icons.Default.Explore, contentDescription = null, tint = TealAccent, modifier = Modifier.size(42.dp))
+                Text("No activities listed yet", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(
+                  "Tell our travel team what you would like to experience. We can help arrange a customised activity for your destination.",
+                  color = TextSecondary, fontSize = 13.sp
+                )
+                Button(
+                  onClick = {
+                    val message = "Hi RoamingIQ! I would like to request customised activities for my destination. Please share options, availability and a confirmed price."
+                    val url = "https://wa.me/917020061857?text=" + Uri.encode(message)
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                      .onFailure { Toast.makeText(context, "Unable to open WhatsApp. Please try again.", Toast.LENGTH_LONG).show() }
+                  },
+                  colors = ButtonDefaults.buttonColors(containerColor = ElectricOrange),
+                  modifier = Modifier.fillMaxWidth().testTag("request_custom_activity_whatsapp")
+                ) {
+                  Icon(Icons.Default.Chat, contentDescription = null)
+                  Spacer(Modifier.width(8.dp))
+                  Text("Request a Custom Activity")
+                }
+                OutlinedButton(
+                  onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ig.me/m/roamingiq.in"))) }
+                      .onFailure { Toast.makeText(context, "Unable to open Instagram.", Toast.LENGTH_LONG).show() }
+                  },
+                  modifier = Modifier.fillMaxWidth()
+                ) {
+                  Icon(Icons.Default.PhotoCamera, contentDescription = null)
+                  Spacer(Modifier.width(8.dp))
+                  Text("Chat on Instagram")
+                }
+              }
+            }
+          }
         }
 
         // Activities List Stream
