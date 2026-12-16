@@ -8097,7 +8097,17 @@ object RoamingRepository {
               "budget_status_message" to savedLocal.budgetBreakdown.budgetStatusMessage,
               "cost_saving_tips" to savedLocal.budgetBreakdown.costSavingTips,
               "line_items" to savedLocal.budgetBreakdown.lineItems.map { item ->
-                mapOf("label" to item.label, "amount_inr" to item.amountInr, "category" to item.category)
+                mapOf(
+                  "id" to item.id,
+                  "title" to item.title,
+                  "category" to item.category,
+                  "description" to item.description,
+                  "quantity" to item.quantity,
+                  "unit_price_inr" to item.unitPriceInr,
+                  "total_price_inr" to item.totalPriceInr,
+                  "source_status" to item.sourceStatus,
+                  "inventory_ref_id" to item.inventoryRefId
+                )
               },
               "feasibility" to savedLocal.budgetBreakdown.feasibility.name,
               "deficit_inr" to savedLocal.budgetBreakdown.deficitInr,
