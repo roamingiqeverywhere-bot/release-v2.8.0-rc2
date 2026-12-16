@@ -1571,7 +1571,7 @@ fun MapScreen(
 
                   Spacer(modifier = Modifier.height(2.dp))
                   Text(
-                    text = "${dest.district.ifBlank { dest.state }} • ₹${dest.sampleBudgetPerDay}/day • OSM Lat %.3f°, Lng %.3f°".format(
+                    text = "${dest.district.ifBlank { dest.state }} • OSM Lat %.3f°, Lng %.3f°".format(
                       destCoords.latitude,
                       destCoords.longitude
                     ),
