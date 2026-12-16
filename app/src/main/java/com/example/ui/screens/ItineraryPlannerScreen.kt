@@ -65,8 +65,8 @@ fun ItineraryPlannerScreen(
   var confirmedBookingRecord by remember { mutableStateOf<BookingRecord?>(null) }
   var confirmedAssistedRequestRef by remember { mutableStateOf<String?>(null) }
 
-  // Default to Concept Board #6 Structured Plan Builder
-  var currentViewMode by remember { mutableIntStateOf(MODE_BUILDER) }
+  // AI Concierge is the primary planning experience; structured builder is retired from navigation.
+  var currentViewMode by remember { mutableIntStateOf(MODE_CHAT) }
   var selectedMood by remember { mutableStateOf("Relax") }
   var isGeneratingPlan by remember { mutableStateOf(false) }
 
@@ -265,21 +265,13 @@ fun ItineraryPlannerScreen(
         .background(RoamingNavy)
     ) {
       if (currentViewMode != MODE_PLAN) {
-        val tabIndex = when (currentViewMode) {
-          MODE_CHAT -> 1
-          MODE_SAVED -> 2
-          else -> 0
-        }
+        val tabIndex = if (currentViewMode == MODE_SAVED) 1 else 0
         Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
           RoamingSegmentedTabs(
-            options = listOf("Plan Builder", "AI Concierge", "Saved"),
+            options = listOf("AI Concierge", "Saved"),
             selectedIndex = tabIndex,
             onSelect = { idx ->
-              currentViewMode = when (idx) {
-                1 -> MODE_CHAT
-                2 -> MODE_SAVED
-                else -> MODE_BUILDER
-              }
+              currentViewMode = if (idx == 1) MODE_SAVED else MODE_CHAT
             }
           )
         }
@@ -509,9 +501,9 @@ fun ItineraryPlannerScreen(
                 RoamingEmptyStateCard(
                   icon = Icons.Default.AutoAwesome,
                   title = "No itinerary generated yet",
-                  message = "Fill in your trip preferences in Plan Builder or chat with our AI Concierge.",
-                  actionLabel = "Open Plan Builder",
-                  onAction = { currentViewMode = MODE_BUILDER }
+                  message = "Start a conversation with AI Concierge to build your itinerary, compare options or request a custom package.",
+                  actionLabel = "Open AI Concierge",
+                  onAction = { currentViewMode = MODE_CHAT }
                 )
               }
             }
