@@ -6055,6 +6055,19 @@ object RoamingRepository {
         )
         synchronized(this@RoamingRepository) {
           submitCustomTripRequest(saved)
+          supportConversations.removeAll { it.bookingId == saved.requestNumber }
+          _supportThreadsFlow.value = supportConversations.toList()
+        }
+        if (resp.support_thread_id.isNotBlank()) {
+          val threadResult = fetchSupportThreadDetailFromBackend(resp.support_thread_id)
+          threadResult.onSuccess { thread ->
+            synchronized(this@RoamingRepository) {
+              val durableThread = thread.copy(bookingId = saved.requestNumber)
+              supportConversations.removeAll { it.conversationId == durableThread.conversationId }
+              supportConversations.add(0, durableThread)
+              _supportThreadsFlow.value = supportConversations.toList()
+            }
+          }
         }
         Result.success(saved)
       } catch (e: Exception) {
