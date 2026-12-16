@@ -28,6 +28,7 @@ from ...core.db import connect
 from ...core.auth import HTTPException, require_app_key, require_admin_key, get_current_user, check_owner_or_admin, log_security_event
 from ...models.schemas import TripPlanRequest, TripRequestCreate
 from ...services.trip_planner_service import build_trip_plan
+from .support import SupportThreadCreateRequest, create_support_thread
 
 router = APIRouter(prefix="/trips", tags=["Trips & Requests"])
 
@@ -116,12 +117,31 @@ async def create_trip_request(
             json.dumps(body.preferences, ensure_ascii=False),
             body.notes,
         ))
+    thread_message = (
+        f"Custom trip request {rid}\n"
+        f"Route: {body.origin} to {body.destination}\n"
+        f"Start date: {body.start_date or 'Flexible'}\n"
+        f"Duration: {body.duration_days} days\n"
+        f"Travellers: {body.travellers}\n"
+        f"Budget per person: ₹{body.budget_inr if body.budget_inr is not None else 'Not specified'}\n"
+        f"Preferences: {', '.join(body.preferences or [])}\n"
+        f"Additional notes: {body.notes or 'None'}"
+    )
+    support_result = await create_support_thread(
+        SupportThreadCreateRequest(
+            subject=f"Custom Trip: {body.destination} ({body.duration_days} days) · {rid[:8]}",
+            message=thread_message,
+            category="CUSTOM_TRIP",
+        ),
+        current_user=current_user,
+    )
     log_security_event("CUSTOM_TRIP_REQUEST_CREATED", caller_id, current_user.get("role", "CUSTOMER"), "SUCCESS", f"Trip request {rid} for {body.destination}", target_resource_id=rid)
     return {
         "id": rid,
         "owner_id": owner_id,
+        "support_thread_id": support_result.get("thread_id", ""),
         "status": "received",
-        "message": "Custom trip request saved. This is not a booking confirmation.",
+        "message": "Custom trip request saved and support conversation opened. This is not a booking confirmation.",
     }
 
 
