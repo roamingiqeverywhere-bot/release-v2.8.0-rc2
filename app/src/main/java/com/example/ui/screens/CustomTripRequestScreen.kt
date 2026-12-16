@@ -207,21 +207,40 @@ fun CustomTripRequestScreen(
               }
 
               Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                  value = "$adultsCount Adults",
-                  onValueChange = { },
-                  label = { Text("Adults") },
-                  readOnly = true,
-                  modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                  value = "$childrenCount Kids",
-                  onValueChange = { },
-                  label = { Text("Children") },
-                  readOnly = true,
-                  modifier = Modifier.weight(1f)
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Adults", color = TextSecondary, fontSize = 12.sp)
+                  Row(
+                    modifier = Modifier.fillMaxWidth().border(1.dp, CardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                  ) {
+                    IconButton(onClick = { if (adultsCount > 1) adultsCount-- }, enabled = adultsCount > 1, modifier = Modifier.testTag("custom_trip_adults_minus")) {
+                      Icon(Icons.Default.Remove, contentDescription = "Remove adult", tint = if (adultsCount > 1) ElectricOrange else TextMuted)
+                    }
+                    Text("$adultsCount", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.testTag("custom_trip_adults_count"))
+                    IconButton(onClick = { if (adultsCount < 30) adultsCount++ }, enabled = adultsCount < 30, modifier = Modifier.testTag("custom_trip_adults_plus")) {
+                      Icon(Icons.Default.Add, contentDescription = "Add adult", tint = ElectricOrange)
+                    }
+                  }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Children", color = TextSecondary, fontSize = 12.sp)
+                  Row(
+                    modifier = Modifier.fillMaxWidth().border(1.dp, CardBorder, RoundedCornerShape(12.dp)).padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                  ) {
+                    IconButton(onClick = { if (childrenCount > 0) childrenCount-- }, enabled = childrenCount > 0, modifier = Modifier.testTag("custom_trip_children_minus")) {
+                      Icon(Icons.Default.Remove, contentDescription = "Remove child", tint = if (childrenCount > 0) ElectricOrange else TextMuted)
+                    }
+                    Text("$childrenCount", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.testTag("custom_trip_children_count"))
+                    IconButton(onClick = { if (childrenCount < 20) childrenCount++ }, enabled = childrenCount < 20, modifier = Modifier.testTag("custom_trip_children_plus")) {
+                      Icon(Icons.Default.Add, contentDescription = "Add child", tint = ElectricOrange)
+                    }
+                  }
+                }
               }
+              Text("Total travellers: ${adultsCount + childrenCount}", color = TextSecondary, fontSize = 12.sp)
 
               OutlinedTextField(
                 value = budgetInr,
