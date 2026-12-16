@@ -37,3 +37,8 @@ Configure the custom domain after confirming existing DNS records. Do not replac
 ## Known integration boundaries
 
 The current backend exposes platform branding, admin policies, package management and operational endpoints. The UI only invokes APIs that exist in the repository. Direct newsletter persistence, CRM integrations, AdSense account approval, file upload/signing, and any app feature without an existing remote branding hook require separate integration/configuration; the UI does not simulate success for these.
+
+
+## Validation
+
+The pull request runs the repository's existing backend, Cloudflare Worker and Android CI workflow. The static website is served directly by Cloudflare Pages with no Node build step.
