@@ -658,3 +658,60 @@ async def get_media_file(folder: str, filename: str):
             return FileResponse(path=str(target), media_type=media_type)
 
     raise HTTPException(status_code=404, detail="Requested media file not found")
+
+
+@router.post("/profile-photo", dependencies=[Depends(get_current_user)])
+async def upload_customer_profile_photo(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user),
+):
+    """Upload and persist the authenticated customer's own profile photo."""
+    role = (current_user.get("role") or "CUSTOMER").strip().upper()
+    user_id = (current_user.get("user_id") or current_user.get("sub") or "").strip()
+    if role not in ("CUSTOMER", "USER") or not user_id:
+        raise HTTPException(status_code=403, detail="Profile photo uploads are available only to signed-in customer accounts.")
+    filename = getattr(file, "filename", "") or "profile.jpg"
+    content_type = (getattr(file, "content_type", "") or "").lower().split(";")[0].strip()
+    if content_type not in ("image/jpeg", "image/png", "image/webp"):
+        raise HTTPException(status_code=415, detail="Choose a JPG, PNG, or WebP image.")
+    contents = await file.read()
+    if not contents:
+        raise HTTPException(status_code=400, detail="The selected image is empty.")
+    if len(contents) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Profile photos must be 5 MB or smaller.")
+    try:
+        ext = storage_service.validate_file(filename, contents)
+        if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+            raise ValueError("Choose a JPG, PNG, or WebP image.")
+        result = await storage_service.save_media(filename, contents, folder="profile_photos")
+    except CloudinaryNotConfiguredError as exc:
+        raise HTTPException(status_code=503, detail=f"Persistent profile photo storage is not configured: {exc}")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Profile photo upload failed. Please try again.")
+
+    photo_url = (result.get("secure_url") or result.get("url") or "").strip()
+    if not photo_url.startswith("https://"):
+        raise HTTPException(status_code=502, detail="Storage provider did not return a secure image URL.")
+    with connect() as c:
+        row = c.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Customer account not found.")
+        c.execute("UPDATE users SET avatar_url = ? WHERE id = ?", (photo_url, user_id))
+    return {"status": "SUCCESS", "avatar_url": photo_url}
+
+
+@router.delete("/profile-photo", dependencies=[Depends(get_current_user)])
+async def remove_customer_profile_photo(current_user: dict = Depends(get_current_user)):
+    """Remove the authenticated customer's profile photo reference."""
+    role = (current_user.get("role") or "CUSTOMER").strip().upper()
+    user_id = (current_user.get("user_id") or current_user.get("sub") or "").strip()
+    if role not in ("CUSTOMER", "USER") or not user_id:
+        raise HTTPException(status_code=403, detail="Profile photo removal is available only to signed-in customer accounts.")
+    with connect() as c:
+        row = c.execute("SELECT id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Customer account not found.")
+        c.execute("UPDATE users SET avatar_url = '' WHERE id = ?", (user_id,))
+    return {"status": "SUCCESS", "avatar_url": ""}
