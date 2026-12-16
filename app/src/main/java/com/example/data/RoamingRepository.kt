@@ -7945,7 +7945,11 @@ object RoamingRepository {
         val travelersCount = ((params["travelers"] as? Number)?.toInt() ?: 2).coerceAtLeast(1)
         val budgetInr = ((params["budget_per_person_inr"] as? Number)?.toInt() ?: 7500).coerceAtLeast(500)
         val originStr = (params["origin"] as? String).orEmpty().ifBlank { "Pune" }
-        val estCost = ((itin["estimated_cost_inr"] as? Number)?.toInt() ?: (budgetInr * travelersCount)).coerceAtLeast(0)
+        val startDate = (params["start_date"] as? String).orEmpty().ifBlank { "2026-11-28" }
+        val budgetSnapshot = itin["budget_breakdown"] as? Map<*, *> ?: emptyMap<Any, Any>()
+        val estCost = ((budgetSnapshot["total_estimated_cost_inr"] as? Number)?.toInt()
+          ?: (itin["estimated_cost_inr"] as? Number)?.toInt()
+          ?: (budgetInr * travelersCount)).coerceAtLeast(0)
         val overview = (itin["overview"] as? String).orEmpty()
         val rawTips = (itin["travel_tips"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
 
@@ -7988,22 +7992,32 @@ object RoamingRepository {
           preferences = TravelPreferences(
             origin = originStr,
             destination = dto.destination,
+            startDate = startDate,
             durationDays = daysCount,
             budgetInr = budgetInr,
-            travellersCount = travelersCount
+            travellersCount = travelersCount,
+            groupType = (params["mood"] as? String).orEmpty().ifBlank { "Friends" },
+            interests = (params["interests"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList(),
+            accommodationType = (params["accommodation_type"] as? String).orEmpty().ifBlank { "Resort" },
+            activityIntensity = (params["activity_intensity"] as? String).orEmpty().ifBlank { "Moderate" },
+            isTotalBudget = params["budget_is_total"] as? Boolean ?: false,
+            mandatoryAttractions = (params["mandatory_attractions"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList(),
+            transportType = (params["transport_type"] as? String).orEmpty().ifBlank { "Bus" },
+            roomsCount = (params["rooms_count"] as? Number)?.toInt()
           ),
           overview = overview,
           dayPlans = rawDays,
           budgetBreakdown = BudgetBreakdown(
-            stayCostInr = (estCost * 0.4).toInt(),
-            transportCostInr = (estCost * 0.25).toInt(),
-            activitiesCostInr = (estCost * 0.15).toInt(),
-            mealsCostInr = (estCost * 0.2).toInt(),
-            emergencyBufferInr = 0,
+            stayCostInr = (budgetSnapshot["stay_cost_inr"] as? Number)?.toInt() ?: (estCost * 0.4).toInt(),
+            transportCostInr = (budgetSnapshot["transport_cost_inr"] as? Number)?.toInt() ?: (estCost * 0.25).toInt(),
+            activitiesCostInr = (budgetSnapshot["activities_cost_inr"] as? Number)?.toInt() ?: (estCost * 0.15).toInt(),
+            mealsCostInr = (budgetSnapshot["meals_cost_inr"] as? Number)?.toInt() ?: (estCost * 0.2).toInt(),
+            emergencyBufferInr = (budgetSnapshot["emergency_buffer_inr"] as? Number)?.toInt() ?: 0,
             totalEstimatedCostInr = estCost,
-            userBudgetInr = budgetInr * travelersCount,
-            isOverBudget = estCost > budgetInr * travelersCount,
-            budgetStatusMessage = "Saved trip plan"
+            userBudgetInr = (budgetSnapshot["user_budget_inr"] as? Number)?.toInt() ?: budgetInr * travelersCount,
+            isOverBudget = budgetSnapshot["is_over_budget"] as? Boolean ?: (estCost > (budgetInr * travelersCount)),
+            budgetStatusMessage = (budgetSnapshot["budget_status_message"] as? String).orEmpty().ifBlank { "Saved estimate — recheck before booking" },
+            costSavingTips = (budgetSnapshot["cost_saving_tips"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
           ),
           safetyAdvice = rawTips,
           isSaved = true
@@ -8053,18 +8067,61 @@ object RoamingRepository {
           destination = savedLocal.destination,
           params = mapOf(
             "origin" to savedLocal.origin,
+            "start_date" to savedLocal.preferences.startDate,
             "days" to savedLocal.durationDays,
             "travelers" to savedLocal.travellersCount,
             "budget_per_person_inr" to savedLocal.preferences.budgetInr,
-            "mood" to savedLocal.preferences.groupType
+            "budget_is_total" to savedLocal.preferences.isTotalBudget,
+            "mood" to savedLocal.preferences.groupType,
+            "interests" to savedLocal.preferences.interests,
+            "accommodation_type" to savedLocal.preferences.accommodationType,
+            "activity_intensity" to savedLocal.preferences.activityIntensity,
+            "mandatory_attractions" to savedLocal.preferences.mandatoryAttractions,
+            "transport_type" to savedLocal.preferences.transportType,
+            "rooms_count" to savedLocal.preferences.roomsCount
           ),
           itinerary = mapOf(
             "title" to savedLocal.title,
             "destination" to savedLocal.destination,
             "overview" to savedLocal.overview,
             "estimated_cost_inr" to savedLocal.budgetBreakdown.totalEstimatedCostInr,
+            "budget_breakdown" to mapOf(
+              "stay_cost_inr" to savedLocal.budgetBreakdown.stayCostInr,
+              "transport_cost_inr" to savedLocal.budgetBreakdown.transportCostInr,
+              "activities_cost_inr" to savedLocal.budgetBreakdown.activitiesCostInr,
+              "meals_cost_inr" to savedLocal.budgetBreakdown.mealsCostInr,
+              "emergency_buffer_inr" to savedLocal.budgetBreakdown.emergencyBufferInr,
+              "total_estimated_cost_inr" to savedLocal.budgetBreakdown.totalEstimatedCostInr,
+              "user_budget_inr" to savedLocal.budgetBreakdown.userBudgetInr,
+              "is_over_budget" to savedLocal.budgetBreakdown.isOverBudget,
+              "budget_status_message" to savedLocal.budgetBreakdown.budgetStatusMessage,
+              "cost_saving_tips" to savedLocal.budgetBreakdown.costSavingTips,
+              "line_items" to savedLocal.budgetBreakdown.lineItems.map { item ->
+                mapOf(
+                  "id" to item.id,
+                  "title" to item.title,
+                  "category" to item.category,
+                  "description" to item.description,
+                  "quantity" to item.quantity,
+                  "unit_price_inr" to item.unitPriceInr,
+                  "total_price_inr" to item.totalPriceInr,
+                  "source_status" to item.sourceStatus,
+                  "inventory_ref_id" to item.inventoryRefId
+                )
+              },
+              "feasibility" to savedLocal.budgetBreakdown.feasibility.name,
+              "deficit_inr" to savedLocal.budgetBreakdown.deficitInr,
+              "surplus_inr" to savedLocal.budgetBreakdown.surplusInr
+            ),
             "days" to daysPayload,
-            "travel_tips" to savedLocal.safetyAdvice
+            "travel_tips" to savedLocal.safetyAdvice,
+            "map_route_summary" to savedLocal.mapRouteSummary,
+            "map_link" to savedLocal.mapLink,
+            "source_attribution" to savedLocal.sourceAttribution,
+            "provider_note" to savedLocal.providerNote,
+            "mandatory_attractions_included" to savedLocal.mandatoryAttractionsIncluded,
+            "saved_state" to "DRAFT",
+            "booking_confirmed" to false
           )
         )
       )
