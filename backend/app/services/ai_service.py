@@ -1,6 +1,8 @@
 import re
 import json
 import logging
+import urllib.request
+import urllib.error
 from typing import Dict, Any, List, Optional
 from ..core.config import settings
 from ..core.cache import cache
@@ -8,6 +10,58 @@ from .itinerary_service import itinerary_service
 from .destination_service import destination_service
 
 logger = logging.getLogger("roamingiq.ai")
+
+AI_DEFAULTS = {
+    "enabled": True, "primary_provider": "openai", "fallback_provider": "gemini",
+    "openai_model": "gpt-4.1-mini", "gemini_model": "gemini-1.5-flash",
+    "temperature": 0.3, "max_output_tokens": 1200,
+    "system_instructions": "You are RoamingIQ's travel assistant. Ground package names, prices, availability, and booking status in current backend data. Never invent inventory or confirm payments. Ask concise clarifying questions when essential details are missing."
+}
+
+def _ai_runtime_config() -> Dict[str, Any]:
+    cfg = dict(AI_DEFAULTS)
+    try:
+        from ..core.db import connect
+        with connect() as conn:
+            row = conn.execute("SELECT value_json FROM platform_settings WHERE key='ai_assistant_config'").fetchone()
+        if row and row["value_json"]:
+            saved = json.loads(row["value_json"])
+            if isinstance(saved, dict):
+                cfg.update({k: v for k, v in saved.items() if k in AI_DEFAULTS})
+    except Exception as exc:
+        logger.warning("Could not load admin AI settings; using safe defaults: %s", type(exc).__name__)
+    return cfg
+
+def _call_openai_grounded(prompt: str, config: Dict[str, Any]) -> Dict[str, Any]:
+    api_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not configured")
+    body = {
+        "model": config.get("openai_model") or getattr(settings, "OPENAI_MODEL", "gpt-4.1-mini"),
+        "messages": [
+            {"role": "system", "content": str(config.get("system_instructions") or AI_DEFAULTS["system_instructions"])},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": float(config.get("temperature", 0.3)),
+        "max_tokens": int(config.get("max_output_tokens", 1200)),
+    }
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        # Never include provider response bodies or secrets in user-facing errors.
+        raise RuntimeError(f"OpenAI request failed (HTTP {exc.code})") from exc
+    choices = data.get("choices") or []
+    answer = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+    if not answer:
+        raise RuntimeError("OpenAI returned no answer")
+    return {"answer": answer, "model": body["model"]}
 
 class TravelAiIntelligenceService:
     """
@@ -216,8 +270,12 @@ class TravelAiIntelligenceService:
         prefs = self.extract_intent(message, current_prefs)
         missing = self.find_missing_information(message, prefs)
 
+        ai_config = _ai_runtime_config()
+        openai_configured = bool((getattr(settings, "OPENAI_API_KEY", "") or "").strip())
         gemini_configured = bool((settings.GEMINI_API_KEY or "").strip())
-        cache_key = f"chat_{prefs['destination'].lower()}_{prefs['duration_days']}d_{prefs['budget_inr']}_{prefs['travellers_count']}_{'g' if gemini_configured else 'l'}"
+        if not ai_config.get("enabled", True):
+            ai_config["primary_provider"] = "local"
+        cache_key = f"chat_{prefs['destination'].lower()}_{prefs['duration_days']}d_{prefs['budget_inr']}_{prefs['travellers_count']}_{ai_config.get('primary_provider')}_{ai_config.get('openai_model')}_{ai_config.get('gemini_model')}"
         cached = cache.get(cache_key)
         if cached:
             out = dict(cached)
@@ -261,26 +319,36 @@ class TravelAiIntelligenceService:
             fallback_reason="GEMINI_UNCONFIGURED" if not gemini_configured else "GEMINI_FALLBACK",
         )
 
-        if gemini_configured:
-            try:
-                from .gemini_research import generate_research_answer
-                grounded_prompt = self._build_grounded_prompt(message, prefs, plan, rag)
-                llm_res = await generate_research_answer(
-                    query=grounded_prompt,
-                    history=[],
-                    language="auto",
-                    use_search=False,
-                )
-                answer_text = (llm_res.get("answer") or "").strip()
-                if answer_text:
-                    res["text"] = answer_text
-                    res["provider"] = "GEMINI_POSTGRES_RAG"
-                    res["ai_mode"] = "gemini_grounded"
-                    res["fallback_reason"] = None
-                    res["model"] = llm_res.get("model", settings.GEMINI_MODEL)
-            except Exception as exc:
-                logger.warning("Gemini chat synthesis failed; falling back to local RAG response: %s", exc)
-                res["fallback_reason"] = f"GEMINI_ERROR:{type(exc).__name__}"
+        if ai_config.get("enabled", True):
+            grounded_prompt = self._build_grounded_prompt(message, prefs, plan, rag)
+            providers = [ai_config.get("primary_provider", "openai"), ai_config.get("fallback_provider", "gemini")]
+            # Never call the same provider twice; local RAG is the final safe fallback.
+            tried = set()
+            for provider in providers:
+                if provider in tried or provider == "local":
+                    continue
+                tried.add(provider)
+                try:
+                    if provider == "openai":
+                        llm_res = _call_openai_grounded(grounded_prompt, ai_config)
+                    elif provider == "gemini":
+                        from .gemini_research import generate_research_answer
+                        llm_res = await generate_research_answer(
+                            query=grounded_prompt, history=[], language="auto", use_search=False
+                        )
+                    else:
+                        continue
+                    answer_text = (llm_res.get("answer") or "").strip()
+                    if answer_text:
+                        res["text"] = answer_text
+                        res["provider"] = f"{provider.upper()}_POSTGRES_RAG"
+                        res["ai_mode"] = f"{provider}_grounded"
+                        res["fallback_reason"] = None if provider == providers[0] else f"PRIMARY_{providers[0].upper()}_UNAVAILABLE"
+                        res["model"] = llm_res.get("model", ai_config.get(f"{provider}_model"))
+                        break
+                except Exception as exc:
+                    logger.warning("%s chat synthesis failed; trying configured fallback: %s", provider, type(exc).__name__)
+                    res["fallback_reason"] = f"{provider.upper()}_ERROR:{type(exc).__name__}"
 
         cache.set(cache_key, res, ttl=settings.CACHE_TTL_SECONDS)
         return res
