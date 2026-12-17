@@ -14,15 +14,15 @@ object AppVersionInfo {
     val versionCode: Int
         get() = BuildConfig.VERSION_CODE
 
-    /** Example: "v2.7.0" */
+    /** Example: "v2.8.1" */
     val shortVersion: String
         get() = "v$versionName"
 
-    /** Example: "RoamingIQ v2.7.0 (Build 270)" */
+    /** Example: "RoamingIQ v2.8.1 (Build 273)" */
     val displayVersion: String
         get() = "RoamingIQ v$versionName (Build $versionCode)"
 
-    /** Example: "v2.7.0 (Build 270)" */
+    /** Example: "v2.8.1 (Build 273)" */
     val compactVersion: String
         get() = "v$versionName (Build $versionCode)"
 }
