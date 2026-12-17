@@ -634,7 +634,9 @@ class AiPlannerService:
         user_id: str,
         llm_caller=None,
     ) -> Dict[str, Any]:
-        cache_key = _normalize_cache_key(req)
+        ai_cfg = _load_admin_ai_config()
+        config_fingerprint = hashlib.sha256(json.dumps(ai_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:10]
+        cache_key = _normalize_cache_key(req) + ":" + config_fingerprint
         cached = cache.get(cache_key)
         if cached:
             out = dict(cached)
@@ -740,6 +742,14 @@ class AiPlannerService:
                 }
             except Exception as exc:
                 logger.warning("AI chat call failed; using offline concierge fallback: %s", exc)
+
+        # Respect the admin master switch: do not invoke any provider or legacy AI path.
+        if not ai_cfg.get("enabled", True):
+            return {
+                "status": "SUCCESS", "source": "ai_disabled",
+                "reply": "The RoamingIQ AI assistant is temporarily unavailable. Please browse published packages or contact support for trip assistance.",
+                "suggested_prompts": ["Browse published packages", "Contact RoamingIQ Support"],
+            }
 
         # Fallback to existing RoamingIQ smart travel assistant
         legacy = await ai_service.generate_chat_response_async(
