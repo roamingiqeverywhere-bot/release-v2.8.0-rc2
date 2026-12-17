@@ -42,6 +42,9 @@ class Settings:
         self.DATABASE_PATH: str = os.getenv("DATABASE_PATH", "./data/roamingiq_production_1.0.0.db")
         self.database_path: str = self.DATABASE_PATH
 
+        self.OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "").strip()
+        self.OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
+
         self.GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
         self.gemini_api_key: str = self.GEMINI_API_KEY
         self.GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
