@@ -15,6 +15,7 @@ from ...core.config import settings
 from ...core.rate_limiter import chat_rate_limiter, gemini_quota_limiter
 from ...models.schemas import ChatRequestSchema, ChatResponseSchema
 from ...services.ai_service import ai_service
+from ...services.ai_planner_service import ai_planner_service
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
@@ -48,6 +49,22 @@ async def chat_endpoint(
 
     verified_user_id = str(current_user.get("user_id") or "").strip()
     caller_role = str(current_user.get("role") or "CUSTOMER").strip().upper()
+
+    # Share the admin-configured daily AI allowance with the dedicated AI endpoints.
+    # The existing per-minute and per-IP controls below remain in place as additional protection.
+    daily_allowed, daily_limit = ai_planner_service.check_daily_rate_limit(verified_user_id)
+    if not daily_allowed:
+        log_security_event(
+            "CHAT_DAILY_AI_LIMITED",
+            verified_user_id,
+            caller_role,
+            "REJECTED",
+            f"Admin-configured daily AI limit ({daily_limit}/day) reached for '{verified_user_id}'",
+        )
+        raise HTTPException(
+            status_code=429,
+            detail=f"Your daily AI usage limit of {daily_limit} requests has been reached. Please try again tomorrow.",
+        )
     client_ip = req.client.host if (req is not None and getattr(req, "client", None)) else "unknown"
 
     requested_uid = str(getattr(request, "user_id", "") or "").strip()
