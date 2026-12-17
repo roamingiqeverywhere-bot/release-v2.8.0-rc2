@@ -198,7 +198,11 @@ export default {
 
     // Enforce Bearer auth for staff/operator routes
     const authHeader = sanitizedHeaders.get("Authorization");
-    if (path.startsWith("/api/v1/admin") || path.startsWith("/api/v1/operator")) {
+    // Public, read-only endpoints under /admin must remain accessible without a session.
+    // All other admin/operator routes continue to require a Bearer token.
+    const isPublicBrandingRead =
+      request.method === "GET" && path === "/api/v1/admin/branding/public";
+    if (!isPublicBrandingRead && (path.startsWith("/api/v1/admin") || path.startsWith("/api/v1/operator"))) {
       if (!authHeader || !authHeader.startsWith("Bearer ")) {
         return jsonResponse({ detail: "Unauthorized: Bearer token required" }, 401);
       }
