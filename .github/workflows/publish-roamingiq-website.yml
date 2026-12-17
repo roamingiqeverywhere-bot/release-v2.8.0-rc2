@@ -68,8 +68,10 @@ jobs:
           set -euo pipefail
           APK="$(find release-artifact -type f -name '*.apk' -print -quit)"
           test -n "$APK" && test -s "$APK"
-          VERSION_NAME="$(grep -E 'versionName\\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*versionName\\s*=\\s*["'"]([^"'"]+)["'"].*/\\1/' || true)"
-          VERSION_CODE="$(grep -E 'versionCode\\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\\1/' || true)"
+          VERSION_NAME="$(grep -E 'versionName[[:space:]]*=' app/build.gradle.kts | head -n1 | sed -E 's/.*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\\1/' || true)"
+          VERSION_CODE="$(grep -E 'versionCode[[:space:]]*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\\1/' || true)"
+          RELEASE_ARTIFACT_NAME="${{ steps.release.outputs.artifact_name }}"
+          test "$RELEASE_ARTIFACT_NAME" = "RoamingIQ-$VERSION_NAME-release-signed" || { echo "Signed artifact version does not match app source version"; exit 1; }
           VERSION_NAME="${VERSION_NAME:-2.8.1}"
           case "$(basename "$APK")" in *debug*|*DEBUG*) echo "Refusing to publish a debug APK"; exit 1;; esac
           mkdir -p website/downloads
