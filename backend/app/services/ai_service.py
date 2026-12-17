@@ -275,7 +275,13 @@ class TravelAiIntelligenceService:
         gemini_configured = bool((settings.GEMINI_API_KEY or "").strip())
         if not ai_config.get("enabled", True):
             ai_config["primary_provider"] = "local"
-        cache_key = f"chat_{prefs['destination'].lower()}_{prefs['duration_days']}d_{prefs['budget_inr']}_{prefs['travellers_count']}_{ai_config.get('primary_provider')}_{ai_config.get('openai_model')}_{ai_config.get('gemini_model')}"
+        config_fingerprint = hashlib.sha256(
+            json.dumps(ai_config, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()[:12]
+        cache_key = (
+            f"chat_{prefs['destination'].lower()}_{prefs['duration_days']}d_"
+            f"{prefs['budget_inr']}_{prefs['travellers_count']}_{config_fingerprint}"
+        )
         cached = cache.get(cache_key)
         if cached:
             out = dict(cached)
