@@ -52,7 +52,7 @@ async def generate_research_answer(
     contents.append({"role": "user", "parts": [{"text": query}]})
 
     body: Dict[str, Any] = {
-        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT + "\nPreferred language: " + language}]},
+        "system_instruction": {"parts": [{"text": (system_instructions or SYSTEM_PROMPT) + "\nPreferred language: " + language}]},
         "contents": contents,
         "generationConfig": {"temperature": max(0.0, min(1.0, temperature)), "maxOutputTokens": max(128, min(8192, max_output_tokens))}
     }
