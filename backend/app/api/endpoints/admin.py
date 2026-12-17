@@ -1240,7 +1240,7 @@ async def admin_monitoring_summary():
         "api_health": "HEALTHY",
         "database_status": db_status,
         "database_latency_ms": latency_ms,
-        "application_version": "2.6.0",
+        "application_version": "2.8.1",
         "metrics": {
             "total_bookings": int(total_bookings),
             "pending_payments": int(pending_payments),
