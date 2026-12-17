@@ -13,7 +13,34 @@ async function loadBranding(){try{const d=await api("/admin/branding/public",{au
 function packageCard(p){const img=p.cover_image_url||"https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=900&q=80";const price=p.discounted_price_inr>0?p.discounted_price_inr:p.price_inr;return '<div class="col-md-6 col-xl-4"><article class="trip-card"><div class="trip-image" style="background-image:url(&quot;'+esc(img)+'&quot;)"><span class="trip-tag">'+esc(p.category||"CURATED TRIP")+'</span><span class="trip-price-tag">'+(p.duration_days||"")+'D / '+(p.duration_nights||"")+'N</span></div><div class="trip-body"><div class="trip-meta"><span><i class="bi bi-geo-alt me-1"></i>'+esc(p.destination)+'</span><span><i class="bi bi-people me-1"></i>Small groups</span></div><h4>'+esc(p.title)+'</h4><p>'+esc((p.description||"A thoughtfully curated RoamingIQ journey.").slice(0,115))+'</p><div class="trip-foot"><div><strong>'+money(price)+'</strong><small class="d-block text-muted">per person</small></div><button data-book="'+esc(p.id)+'">View & book <i class="bi bi-arrow-up-right"></i></button></div></div></article></div>'}
 async function loadPackages(){const q=new URLSearchParams({limit:"60"});const dest=$("#destinationSearch")?.value.trim();const max=$("#budgetSearch")?.value;if(dest)q.set("search",dest);if(max)q.set("max_price",max);const cat=$("#categoryFilter")?.value;if(cat)q.set("category",cat);try{const d=await api("/packages?"+q,{auth:false});state.packages=Array.isArray(d)?d:(d.packages||d.items||[]);renderPackages()}catch(e){$("#tripGrid").innerHTML='<div class="col-12"><div class="alert alert-warning">We could not load live trips right now. Please try again shortly.</div></div>';console.error(e)}}
 function renderPackages(){const grid=$("#tripGrid");grid.innerHTML=state.packages.map(packageCard).join("");$("#tripEmpty").classList.toggle("d-none",state.packages.length>0)}
-async function loadPublicApk(){try{const d=await api("/app/apk-metadata",{auth:false});const url=d.release_ready?d.download_url:null;if(d.release_ready&&url){$("#apkDownload").href=url;$("#apkNote").textContent="Verified signed release · "+(d.version_name||"Latest version")}else{$("#apkDownload").classList.add("disabled");$("#apkDownload").href="#";$("#apkNote").textContent="No signed production release is currently available. Debug builds are not distributed as official releases."}}catch{$("#apkDownload").classList.add("disabled");$("#apkDownload").href="#";$("#apkNote").textContent="Release verification service is currently unavailable."}}
+async function loadPublicApk(){
+  const officialDownloadUrl="https://download.roamingiq.in/downloads/roamingiq-latest.apk";
+  try{
+    const staticResponse=await fetch("/release.json",{cache:"no-store"});
+    if(staticResponse.ok){
+      const release=await staticResponse.json();
+      if(release.versionName&&release.downloadPath){
+        $("#apkDownload").href=release.downloadPath;
+        $("#apkDownload").classList.remove("disabled");
+        $("#apkNote").textContent="Official signed release · v"+release.versionName;
+        return;
+      }
+    }
+  }catch(e){console.warn("Static release metadata unavailable",e.message)}
+  try{
+    const d=await api("/app/apk-metadata",{auth:false});
+    if(d.release_ready&&d.download_url){
+      $("#apkDownload").href=d.download_url;
+      $("#apkDownload").classList.remove("disabled");
+      $("#apkNote").textContent="Verified signed release · "+(d.version_name||"Latest version");
+      return;
+    }
+  }catch(e){console.warn("Backend APK metadata unavailable",e.message)}
+  $("#apkDownload").href=officialDownloadUrl;
+  $("#apkDownload").classList.remove("disabled");
+  $("#apkNote").textContent="Official RoamingIQ APK download";
+}
+
 function modal(id){return bootstrap.Modal.getOrCreateInstance($("#"+id))}
 function authOpen(mode="login"){state.authMode=mode;$$("[data-auth-tab]").forEach(b=>b.classList.toggle("active",b.dataset.authTab===mode));$("#nameField").classList.toggle("d-none",mode!=="register");$("#authSubmit").textContent=mode==="register"?"Create account":"Sign in";$("#authStatus").textContent="";modal("authModal").show()}
 async function authSubmit(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload=Object.fromEntries(f.entries());try{const path=state.authMode==="register"?"/auth/register":"/auth/login";const d=await api(path,{method:"POST",auth:false,body:JSON.stringify(payload)});state.token=d.token;state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};localStorage.setItem("ri_token",state.token);localStorage.setItem("ri_user",JSON.stringify(state.user));modal("authModal").hide();updateAccountButton();toast("Welcome to RoamingIQ, "+(d.full_name||"traveller")+"!");}catch(err){$("#authStatus").textContent=err.message;$("#authStatus").className="small mt-3 text-danger"}}
