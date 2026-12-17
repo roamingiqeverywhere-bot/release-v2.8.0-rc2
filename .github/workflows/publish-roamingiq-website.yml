@@ -5,6 +5,11 @@ on:
     workflows: ["RoamingIQ Production Release APK"]
     types: [completed]
     branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - ".github/workflows/publish-roamingiq-website.yml"
 
 permissions:
   actions: read
@@ -12,21 +17,50 @@ permissions:
 
 jobs:
   deploy-public-download-site:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout exact release source
+      - name: Checkout exact website source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Download signed APK from successful release run
+      - name: Resolve a verified signed release artifact
+        id: release
+        uses: actions/github-script@v7
+        with:
+          script: |
+            let artifactName = "RoamingIQ-2.8.1-release-signed";
+            let runId;
+            if (context.eventName === "workflow_run") {
+              runId = context.payload.workflow_run.id;
+              const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
+                owner: context.repo.owner, repo: context.repo.repo, per_page: 100
+              });
+              const exact = artifacts.find(a => a.name === artifactName && !a.expired && a.workflow_run?.id === runId);
+              if (!exact) throw new Error("Successful release run did not publish its signed APK artifact.");
+            } else {
+              const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
+                owner: context.repo.owner, repo: context.repo.repo, per_page: 100
+              });
+              const candidates = artifacts
+                .filter(a => /^RoamingIQ-[0-9.]+-release-signed$/.test(a.name) && !a.expired && a.workflow_run?.head_branch === "main")
+                .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+              if (!candidates.length) throw new Error("No unexpired signed production APK artifact is available.");
+              artifactName = candidates[0].name;
+              runId = candidates[0].workflow_run.id;
+            }
+            core.setOutput("artifact_name", artifactName);
+            core.setOutput("run_id", String(runId));
+            core.info("Selected signed artifact " + artifactName + " from run " + runId);
+
+      - name: Download signed APK
         uses: actions/download-artifact@v4
         with:
-          name: RoamingIQ-2.8.1-release-signed
+          name: ${{ steps.release.outputs.artifact_name }}
           path: release-artifact
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.release.outputs.run_id }}
 
       - name: Prepare public website release
         shell: bash
@@ -34,13 +68,14 @@ jobs:
           set -euo pipefail
           APK="$(find release-artifact -type f -name '*.apk' -print -quit)"
           test -n "$APK" && test -s "$APK"
+          VERSION_NAME="$(grep -E 'versionName\\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*versionName\\s*=\\s*["'"]([^"'"]+)["'"].*/\\1/' || true)"
+          VERSION_CODE="$(grep -E 'versionCode\\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\\1/' || true)"
+          VERSION_NAME="${VERSION_NAME:-2.8.1}"
+          case "$(basename "$APK")" in *debug*|*DEBUG*) echo "Refusing to publish a debug APK"; exit 1;; esac
           mkdir -p website/downloads
           cp "$APK" website/downloads/roamingiq-latest.apk
           SHA="$(sha256sum website/downloads/roamingiq-latest.apk | awk '{print $1}')"
           SIZE="$(stat -c%s website/downloads/roamingiq-latest.apk)"
-          VERSION_NAME="$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*versionName\s*=\s*["'"']([^"'"']+)["'"'].*/\1/' || true)"
-          VERSION_CODE="$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/' || true)"
-          VERSION_NAME="${VERSION_NAME:-2.8.1}"
           RELEASE_DATE="$(date -u +%Y-%m-%d)"
           python3 - "$VERSION_NAME" "$VERSION_CODE" "$SIZE" "$SHA" "$RELEASE_DATE" <<'PY'
           import json,sys
