@@ -405,7 +405,14 @@ class TravelAiIntelligenceService:
         prefs = self.extract_intent(message, current_prefs)
         missing = self.find_missing_information(message, prefs)
 
-        cache_key = f"chat_sync_{prefs['destination'].lower()}_{prefs['duration_days']}d_{prefs['budget_inr']}_{prefs['travellers_count']}"
+        ai_config = _ai_runtime_config()
+        if not ai_config.get("enabled", True):
+            ai_config["primary_provider"] = "local"
+        cache_key = "sync_" + _chat_cache_key(
+            message, user_id, prefs, ai_config,
+            openai_configured=bool((getattr(settings, "OPENAI_API_KEY", "") or "").strip()),
+            gemini_configured=bool((settings.GEMINI_API_KEY or "").strip()),
+        )
         cached = cache.get(cache_key)
         if cached:
             out = dict(cached)
