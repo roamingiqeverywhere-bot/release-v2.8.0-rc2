@@ -706,8 +706,9 @@ class AiPlannerService:
         user_id: str,
         llm_caller=None,
     ) -> Dict[str, Any]:
-        caller = llm_caller or _call_gemini_raw_sync
-        gemini_available = bool((settings.GEMINI_API_KEY or "").strip()) or (llm_caller is not None)
+        caller = llm_caller or _configured_ai_raw_sync
+        ai_cfg = _load_admin_ai_config()
+        gemini_available = (bool(ai_cfg.get("enabled", True)) and (bool((settings.GEMINI_API_KEY or "").strip()) or bool((getattr(settings, "OPENAI_API_KEY", "") or "").strip()))) or (llm_caller is not None)
         timeout_sec = max(5, int(getattr(settings, "GEMINI_TIMEOUT_SECONDS", 30)))
 
         if gemini_available:
