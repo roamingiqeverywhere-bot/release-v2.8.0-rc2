@@ -59,7 +59,8 @@ async def generate_research_answer(
     if use_search:
         body["tools"] = [{"google_search": {}}]
 
-    active_model = model or settings.GEMINI_MODEL\n    url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent?key={settings.GEMINI_API_KEY}"
+    active_model = model or settings.GEMINI_MODEL
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent?key={settings.GEMINI_API_KEY}"
     
     try:
         req = urllib.request.Request(
