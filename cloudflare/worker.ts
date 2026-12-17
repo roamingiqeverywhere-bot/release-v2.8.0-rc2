@@ -196,9 +196,10 @@ export default {
       );
     }
 
-    // Enforce Bearer auth for staff/operator routes
+    // Enforce Bearer auth for staff/operator routes. Only the exact public branding GET is exempt.
     const authHeader = sanitizedHeaders.get("Authorization");
-    if (path.startsWith("/api/v1/admin") || path.startsWith("/api/v1/operator")) {
+    const isPublicBrandingRead = request.method === "GET" && path === "/api/v1/admin/branding/public";
+    if (!isPublicBrandingRead && (path.startsWith("/api/v1/admin") || path.startsWith("/api/v1/operator"))) {
       if (!authHeader || !authHeader.startsWith("Bearer ")) {
         return jsonResponse({ detail: "Unauthorized: Bearer token required" }, 401);
       }

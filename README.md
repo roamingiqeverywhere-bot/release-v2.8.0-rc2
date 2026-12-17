@@ -1,4 +1,4 @@
-# RoamingIQ — Smart Travel Experiences (`v2.7.0`, Build `270`)
+# RoamingIQ — Smart Travel Experiences (`v2.8.1`, Build `273`)
 
 RoamingIQ is a native **Android (Kotlin + Jetpack Compose)** travel planning, India destination discovery, AI itinerary, booking, and traveler community platform backed by a **FastAPI** server (`backend/`).
 
@@ -8,7 +8,7 @@ RoamingIQ is a native **Android (Kotlin + Jetpack Compose)** travel planning, In
 
 - **Android App (`app/`)**: Kotlin, Jetpack Compose, Material 3, Coil, Retrofit/OkHttp, Credential Manager, Robolectric UI tests.
   - Application ID: `com.roamingiq.app.next`
-  - Version: `2.7.0` (`versionCode = 270`, single source of truth via `AppVersionInfo`)
+  - Version: `2.8.1` (`versionCode = 273`, single source of truth via `AppVersionInfo`)
   - Primary 5-tab navigation: **Home**, **Explore**, **Plan**, **My Trips**, **Profile** (+ **Connect** for Traveler Stories & Messages).
 - **Backend (`backend/`)**: FastAPI, SQLite (local/dev) & PostgreSQL/Neon (production), additive SQL migrations (`001`–`009`), server-side Gemini AI Planner, and destination catalog seeding.
 
@@ -65,7 +65,7 @@ gradle :app:assembleRelease
 ## 3. Hidden Staff & Diagnostic Shortcuts
 
 - **Staff Portals (Admin / Partner Operator)**: Hidden from the public customer Login screen. Tap the **RoamingIQ logo 5 times** (or long-press) on Login to reveal Admin and Partner Operator portal entry buttons.
-- **Release Diagnostics Banner**: Hidden in release builds by default. Tap the version footer (`RoamingIQ v2.7.0 (Build 270)`) on **Profile** 7 times to toggle diagnostic environment indicators.
+- **Release Diagnostics Banner**: Hidden in release builds by default. Tap the version footer (`RoamingIQ v2.8.1 (Build 273)`) on **Profile** 7 times to toggle diagnostic environment indicators.
 
 ---
 
