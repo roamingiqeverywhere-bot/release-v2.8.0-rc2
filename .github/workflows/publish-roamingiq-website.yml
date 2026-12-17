@@ -10,6 +10,7 @@ on:
     paths:
       - "website/**"
       - ".github/workflows/publish-roamingiq-website.yml"
+  workflow_dispatch:
 
 permissions:
   actions: read
@@ -111,10 +112,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          RESPONSE="$(curl --fail-with-body --silent --show-error \
-            --request POST \
-            --url "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/roamingiq-downloads/domains" \
-            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-            --header "Content-Type: application/json" \
-            --data '{"name":"download.roamingiq.in"}')"
-          echo "$RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Custom domain status:", d.get("result",{}).get("status","requested")); sys.exit(0 if d.get("success") else 1)'
+          API="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/roamingiq-downloads/domains"
+          AUTH="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          DOMAINS="$(curl --fail-with-body --silent --show-error --url "$API" --header "$AUTH")"
+          echo "$DOMAINS" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("success") else 1)'
+          if ! echo "$DOMAINS" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if any(x.get("name")=="download.roamingiq.in" for x in d.get("result",[])) else 1)'; then
+            RESPONSE="$(curl --fail-with-body --silent --show-error --request POST --url "$API" --header "$AUTH" --header "Content-Type: application/json" --data '{"name":"download.roamingiq.in"}')"
+            echo "$RESPONSE" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Custom domain attach:", d.get("result",{}).get("status","requested")); sys.exit(0 if d.get("success") else 1)'
+          else
+            echo "Custom domain already attached; skipping duplicate creation."
+          fi
+          VERIFIED="$(curl --fail-with-body --silent --show-error --url "$API" --header "$AUTH")"
+          echo "$VERIFIED" | python3 -c 'import json,sys; d=json.load(sys.stdin); ok=d.get("success") and any(x.get("name")=="download.roamingiq.in" and x.get("status")=="active" for x in d.get("result",[])); print("Verified active download.roamingiq.in:", ok); sys.exit(0 if ok else 1)'
