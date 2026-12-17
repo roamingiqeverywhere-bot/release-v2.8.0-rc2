@@ -1,4 +1,5 @@
 import re
+import hashlib
 import json
 import logging
 import urllib.request
