@@ -334,7 +334,11 @@ class TravelAiIntelligenceService:
                     elif provider == "gemini":
                         from .gemini_research import generate_research_answer
                         llm_res = await generate_research_answer(
-                            query=grounded_prompt, history=[], language="auto", use_search=False
+                            query=grounded_prompt, history=[], language="auto", use_search=False,
+                            model=ai_config.get("gemini_model"),
+                            temperature=float(ai_config.get("temperature", 0.3)),
+                            max_output_tokens=int(ai_config.get("max_output_tokens", 1200)),
+                            system_instructions=str(ai_config.get("system_instructions") or AI_DEFAULTS["system_instructions"]),
                         )
                     else:
                         continue
