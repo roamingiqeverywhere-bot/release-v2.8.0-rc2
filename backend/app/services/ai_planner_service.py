@@ -618,7 +618,8 @@ class AiPlannerService:
     """Coordinates Gemini structured itinerary generation, caching, daily rate limits, chat, and saved trips."""
 
     def check_daily_rate_limit(self, user_id: str) -> Tuple[bool, int]:
-        daily_limit = max(1, int(getattr(settings, "AI_DAILY_LIMIT_PER_USER", DEFAULT_DAILY_AI_LIMIT)))
+        ai_cfg = _load_admin_ai_config()
+        daily_limit = max(1, min(200, int(ai_cfg.get("daily_limit_per_user", getattr(settings, "AI_DAILY_LIMIT_PER_USER", DEFAULT_DAILY_AI_LIMIT)))))
         allowed, _ = ai_daily_rate_limiter.check_and_increment(
             client_id=f"user:{user_id}",
             limit=daily_limit,
@@ -640,8 +641,9 @@ class AiPlannerService:
             out["cached"] = True
             return out
 
-        caller = llm_caller or _call_gemini_raw_sync
-        gemini_available = bool((settings.GEMINI_API_KEY or "").strip()) or (llm_caller is not None)
+        caller = llm_caller or _configured_ai_raw_sync
+        ai_cfg = _load_admin_ai_config()
+        gemini_available = (bool(ai_cfg.get("enabled", True)) and (bool((settings.GEMINI_API_KEY or "").strip()) or bool((getattr(settings, "OPENAI_API_KEY", "") or "").strip()))) or (llm_caller is not None)
         timeout_sec = max(5, int(getattr(settings, "GEMINI_TIMEOUT_SECONDS", 30)))
 
         if gemini_available:
