@@ -3,6 +3,12 @@ main = "worker.ts"
 compatibility_date = "2026-11-14"
 workers_dev = true
 
+[previews.vars]
+ENVIRONMENT = "preview"
+UPSTREAM_API_BASE = "https://roamingiq-backend-824410808428.asia-south1.run.app"
+preview_urls = true
+
+
 [vars]
 ENVIRONMENT = "production"
 FIRESTORE_DATABASE_ID = "ai-studio-android-remixroa-2ba76e78-01d8-4822-a356-c4f6b7614b40"
