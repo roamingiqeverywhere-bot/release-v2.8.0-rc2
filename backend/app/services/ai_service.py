@@ -272,17 +272,23 @@ class TravelAiIntelligenceService:
         missing = self.find_missing_information(message, prefs)
 
         ai_config = _ai_runtime_config()
-        openai_configured = bool((getattr(settings, "OPENAI_API_KEY", "") or "").strip())
         gemini_configured = bool((settings.GEMINI_API_KEY or "").strip())
         if not ai_config.get("enabled", True):
             ai_config["primary_provider"] = "local"
         config_fingerprint = hashlib.sha256(
             json.dumps(ai_config, sort_keys=True, ensure_ascii=False).encode("utf-8")
         ).hexdigest()[:12]
-        cache_key = (
-            f"chat_{prefs['destination'].lower()}_{prefs['duration_days']}d_"
-            f"{prefs['budget_inr']}_{prefs['travellers_count']}_{config_fingerprint}"
-        )
+        # Chat responses can depend on the exact prompt and user-scoped RAG context.
+        # Keep both in the key to prevent stale answers and cross-user cache leakage.
+        request_context = {
+            "message": str(message or "").strip(),
+            "user_id": str(user_id or "anon"),
+            "preferences": prefs,
+        }
+        request_fingerprint = hashlib.sha256(
+            json.dumps(request_context, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        ).hexdigest()[:16]
+        cache_key = f"chat_{request_fingerprint}_{config_fingerprint}"
         cached = cache.get(cache_key)
         if cached:
             out = dict(cached)
