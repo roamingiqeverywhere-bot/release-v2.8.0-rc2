@@ -1097,6 +1097,18 @@ DEFAULT_BRANDING_CONFIG: Dict[str, Any] = {
     "homepage_sections": ["destinations", "packages", "itineraries", "activities", "stays", "transport"],
     "contact_email": "support@roamingiq.in",
     "contact_phone": "",
+    "welcome_message": "Your next adventure starts here.",
+    "login_button_text": "Continue your journey",
+    "branding_version": 1,
+    "website_meta_title": "RoamingIQ — Travel Smarter. Explore More.",
+    "website_meta_description": "Discover extraordinary journeys across India with RoamingIQ.",
+    "google_ads_enabled": False,
+    "google_ads_client_id": "",
+    "google_ads_slot_home": "",
+    "google_ads_slot_packages": "",
+    "google_ads_slot_content": "",
+    "google_ads_slot_footer": "",
+    "google_ads_consent_required": True,
 }
 
 
