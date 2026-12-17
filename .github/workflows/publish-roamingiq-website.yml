@@ -82,7 +82,7 @@ jobs:
           python3 - "$VERSION_NAME" "$VERSION_CODE" "$SIZE" "$SHA" "$RELEASE_DATE" <<'PY'
           import json,sys
           version,code,size,sha,date=sys.argv[1:]
-          data={"versionName":version,"versionCode":int(code or 0),"sizeBytes":int(size),"sha256":sha,"releaseDate":date,"packageName":"com.roamingiq.app.next","downloadPath":"/downloads/roamingiq-latest.apk"}
+          data={"versionName":version,"versionCode":int(code or 0),"sizeBytes":int(size),"sha256":sha,"releaseDate":date,"packageName":"com.roamingiq.app.next","downloadPath":"https://download.roamingiq.in/downloads/roamingiq-latest.apk"}
           with open("website/release.json","w") as f: json.dump(data,f,indent=2)
           PY
           echo "Prepared signed release: $VERSION_NAME ($SIZE bytes)"
