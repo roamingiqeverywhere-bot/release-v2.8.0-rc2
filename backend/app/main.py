@@ -89,7 +89,7 @@ async def lifespan(app_instance: FastAPI):
 
 app = FastAPI(
     title="RoamingIQ Backend API",
-    version="2.7.0",
+    version="2.8.1",
     description="RoamingIQ Travel Packages, Activities, Destinations, Itineraries, Excel CMS & AI Engine",
     lifespan=lifespan,
 )
@@ -204,7 +204,7 @@ def _resolve_verified_release_apk() -> dict:
         return base
     if manifest_pkg != APP_PACKAGE_NAME or manifest_ver != APP_VERSION_NAME or int(manifest_code or 0) != APP_VERSION_CODE:
         base["signing_status"] = "METADATA_MISMATCH"
-        base["reason"] = "Release APK package/version metadata does not match RoamingIQ 2.5.0 (versionCode 4)."
+        base["reason"] = "Release APK package/version metadata does not match the current configured app version."
         return base
 
     size_bytes = os.path.getsize(apk_path)
