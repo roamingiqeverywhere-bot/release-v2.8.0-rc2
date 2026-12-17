@@ -33,6 +33,39 @@ def _ai_runtime_config() -> Dict[str, Any]:
         logger.warning("Could not load admin AI settings; using safe defaults: %s", type(exc).__name__)
     return cfg
 
+def _chat_cache_key(
+    message: str,
+    user_id: str,
+    preferences: Dict[str, Any],
+    ai_config: Dict[str, Any],
+    *,
+    openai_configured: bool,
+    gemini_configured: bool,
+) -> str:
+    """Build a cache key scoped to the exact request, user, config and provider readiness."""
+    config_context = {
+        "settings": ai_config,
+        # A newly provisioned/rotated provider credential must invalidate local fallback answers.
+        # Store only readiness booleans, never credential values.
+        "provider_readiness": {
+            "openai": bool(openai_configured),
+            "gemini": bool(gemini_configured),
+        },
+    }
+    config_fingerprint = hashlib.sha256(
+        json.dumps(config_context, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    ).hexdigest()[:12]
+    request_context = {
+        "message": str(message or "").strip(),
+        "user_id": str(user_id or "anon"),
+        "preferences": preferences,
+    }
+    request_fingerprint = hashlib.sha256(
+        json.dumps(request_context, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+    ).hexdigest()[:16]
+    return f"chat_{request_fingerprint}_{config_fingerprint}"
+
+
 def _call_openai_grounded(prompt: str, config: Dict[str, Any]) -> Dict[str, Any]:
     api_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
     if not api_key:
@@ -272,23 +305,15 @@ class TravelAiIntelligenceService:
         missing = self.find_missing_information(message, prefs)
 
         ai_config = _ai_runtime_config()
+        openai_configured = bool((getattr(settings, "OPENAI_API_KEY", "") or "").strip())
         gemini_configured = bool((settings.GEMINI_API_KEY or "").strip())
         if not ai_config.get("enabled", True):
             ai_config["primary_provider"] = "local"
-        config_fingerprint = hashlib.sha256(
-            json.dumps(ai_config, sort_keys=True, ensure_ascii=False).encode("utf-8")
-        ).hexdigest()[:12]
-        # Chat responses can depend on the exact prompt and user-scoped RAG context.
-        # Keep both in the key to prevent stale answers and cross-user cache leakage.
-        request_context = {
-            "message": str(message or "").strip(),
-            "user_id": str(user_id or "anon"),
-            "preferences": prefs,
-        }
-        request_fingerprint = hashlib.sha256(
-            json.dumps(request_context, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
-        ).hexdigest()[:16]
-        cache_key = f"chat_{request_fingerprint}_{config_fingerprint}"
+        cache_key = _chat_cache_key(
+            message, user_id, prefs, ai_config,
+            openai_configured=openai_configured,
+            gemini_configured=gemini_configured,
+        )
         cached = cache.get(cache_key)
         if cached:
             out = dict(cached)
