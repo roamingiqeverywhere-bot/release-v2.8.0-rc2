@@ -2322,7 +2322,8 @@ data class BackendAiConfig(
     val daily_limit_per_user: Int = 20,
     val system_instructions: String = "",
     val require_admin_approval_for_publish: Boolean = true,
-    val allow_ai_package_drafts: Boolean = true
+    val allow_ai_package_drafts: Boolean = true,
+    val credentials: BackendAiCredentials? = null
 )
 data class BackendAiCredentials(
     val openai_configured: Boolean = false,
@@ -2331,8 +2332,7 @@ data class BackendAiCredentials(
 )
 data class BackendAiConfigResponse(
     val status: String = "",
-    val config: BackendAiConfig = BackendAiConfig(),
-    val credentials: BackendAiCredentials? = null
+    val config: BackendAiConfig = BackendAiConfig()
 )
 
 // RETROFIT API INTERFACE
