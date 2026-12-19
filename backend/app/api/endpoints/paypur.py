@@ -916,15 +916,8 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
         booking_id = tx.get("booking_id")
 
         if not is_sig_valid:
-            if not (tx.get("verification_status") == "VERIFIED" and tx.get("status") == "SUCCESS"):
-                c.execute(
-                    """
-                    UPDATE paypur_transactions
-                    SET status='FAILED', verification_status='INVALID_SIGNATURE', response_json=?, callback_at=?, updated_at=?
-                    WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
-                    """,
-                    (json.dumps(callback_data), now, now, order_id),
-                )
+            log_security_event("PAYPUR_CALLBACK_REJECTED_INVALID_SIGNATURE", None, "PAYPUR_CALLBACK", "REJECTED",
+                               f"Rejected callback signature for order_id={order_id}", target_resource_id=order_id)
             return {
                 "status": "INVALID_SIGNATURE",
                 "reason": "Callback signature verification failed",
@@ -934,15 +927,8 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
         # 1b. Booking Association Validation (if callback carries booking_id)
         cb_booking_id = (callback_data.get("booking_id") or "").strip()
         if cb_booking_id and booking_id and cb_booking_id != booking_id:
-            if not (tx.get("verification_status") == "VERIFIED" and tx.get("status") == "SUCCESS"):
-                c.execute(
-                    """
-                    UPDATE paypur_transactions
-                    SET status='FAILED', verification_status='BOOKING_MISMATCH', response_json=?, callback_at=?, updated_at=?
-                    WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
-                    """,
-                    (json.dumps(callback_data), now, now, order_id),
-                )
+            log_security_event("PAYPUR_CALLBACK_REJECTED_BOOKING_MISMATCH", None, "PAYPUR_CALLBACK", "REJECTED",
+                               f"Rejected callback booking association for order_id={order_id}", target_resource_id=order_id)
             return {
                 "status": "BOOKING_MISMATCH",
                 "reason": f"Callback booking_id '{cb_booking_id}' does not match order booking '{booking_id}'.",
@@ -954,15 +940,8 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             received_amount = float(amount_str)
             expected_amount = float(tx.get("amount_inr") or 0.0)
             if abs(received_amount - expected_amount) > 0.01:
-                if not (tx.get("verification_status") == "VERIFIED" and tx.get("status") == "SUCCESS"):
-                    c.execute(
-                        """
-                        UPDATE paypur_transactions
-                        SET status='FAILED', verification_status='AMOUNT_MISMATCH', response_json=?, callback_at=?, updated_at=?
-                        WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
-                        """,
-                        (json.dumps(callback_data), now, now, order_id),
-                    )
+                log_security_event("PAYPUR_CALLBACK_REJECTED_AMOUNT_MISMATCH", None, "PAYPUR_CALLBACK", "REJECTED",
+                                   f"Rejected callback amount for order_id={order_id}", target_resource_id=order_id)
                 return {
                     "status": "AMOUNT_MISMATCH",
                     "reason": f"Amount mismatch: expected {expected_amount}, got {received_amount}",
@@ -1088,7 +1067,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             except Exception:
                 pass
             raise
-    elif (status_str in ("cancelled", "canceled") or merchant_reported_status in ("cancelled", "canceled")) and not is_merchant_verified:
+    elif merchant_reported_status in ("cancelled", "canceled") and status_res.get("ok") is True:
         with connect_write_tx() as c:
             c.execute(
                 """
@@ -1113,7 +1092,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             "order_id": order_id,
             "booking_id": booking_id,
         }
-    elif (status_str in ("failed", "failure", "expired") or merchant_reported_status in ("failed", "failure", "expired")) and not is_merchant_verified:
+    elif merchant_reported_status in ("failed", "failure", "expired") and status_res.get("ok") is True:
         with connect_write_tx() as c:
             c.execute(
                 """
@@ -1400,7 +1379,7 @@ def reconcile_pending_paypur_transactions_once() -> List[Dict[str, Any]]:
 
     with connect() as c:
         pending_rows = c.execute(
-            "SELECT * FROM paypur_transactions WHERE status IN ('INITIATED', 'PENDING') ORDER BY created_at ASC LIMIT 25"
+            "SELECT * FROM paypur_transactions WHERE status IN ('INITIATED', 'PENDING') ORDER BY updated_at ASC, created_at ASC LIMIT 25"
         ).fetchall()
 
     for row in pending_rows:
@@ -1408,6 +1387,9 @@ def reconcile_pending_paypur_transactions_once() -> List[Dict[str, Any]]:
         target_txn_id = tx.get("txn_id") or tx.get("order_id")
         if not target_txn_id:
             continue
+        with connect_write_tx() as c:
+            c.execute("UPDATE paypur_transactions SET updated_at=? WHERE order_id=? AND status IN ('INITIATED', 'PENDING')",
+                      (time.time(), tx["order_id"]))
         status_res = _verify_paypur_merchant_status(target_txn_id, api_key, base_url)
         is_ok, _ = _merchant_status_matches_tx(status_res, tx)
         if is_ok:
@@ -1656,9 +1638,9 @@ async def admin_get_paypur_metrics(
     with connect() as c:
         total_collections = c.execute("SELECT COALESCE(SUM(amount_inr), 0.0) FROM paypur_transactions WHERE status='SUCCESS'").fetchone()[0]
         successful_count = c.execute("SELECT COUNT(*) FROM paypur_transactions WHERE status='SUCCESS'").fetchone()[0]
-        pending_count = c.execute("SELECT COUNT(*) FROM paypur_transactions WHERE status='INITIATED'").fetchone()[0]
+        pending_count = c.execute("SELECT COUNT(*) FROM paypur_transactions WHERE status IN ('INITIATED', 'PENDING')").fetchone()[0]
         failed_count = c.execute("SELECT COUNT(*) FROM paypur_transactions WHERE status='FAILED'").fetchone()[0]
-        reconciliation_required_count = c.execute("SELECT COUNT(*) FROM paypur_transactions WHERE status='INITIATED' AND created_at < ?", (ten_mins_ago,)).fetchone()[0]
+        reconciliation_required_count = c.execute("SELECT COUNT(*) FROM paypur_transactions WHERE status IN ('INITIATED', 'PENDING') AND created_at < ?", (ten_mins_ago,)).fetchone()[0]
 
     return {
         "total_collections_inr": float(total_collections),
