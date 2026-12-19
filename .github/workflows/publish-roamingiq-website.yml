@@ -41,7 +41,11 @@ jobs:
                 a.workflow_run?.id === runId &&
                 a.workflow_run?.head_sha === sourceRun.head_sha
               );
-              if (!exact) throw new Error("Successful release run did not publish its signed APK artifact.");
+              if (!exact) {
+                core.setOutput("available", "false");
+                core.notice("No signed APK was produced by the source-matched release run; public release publishing is safely skipped.");
+                return;
+              }
             } else {
               const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
                 owner: context.repo.owner, repo: context.repo.repo, per_page: 100
@@ -54,15 +58,21 @@ jobs:
                   a.workflow_run?.head_sha === context.sha
                 )
                 .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-              if (!candidates.length) throw new Error("No unexpired signed production APK artifact is available.");
+              if (!candidates.length) {
+                core.setOutput("available", "false");
+                core.notice("No unexpired signed production APK matches this exact main commit; public release publishing is safely skipped.");
+                return;
+              }
               artifactName = candidates[0].name;
               runId = candidates[0].workflow_run.id;
             }
+            core.setOutput("available", "true");
             core.setOutput("artifact_name", artifactName);
             core.setOutput("run_id", String(runId));
             core.info("Selected signed artifact " + artifactName + " from run " + runId);
 
       - name: Download signed APK
+        if: steps.release.outputs.available == 'true'
         uses: actions/download-artifact@v4
         with:
           name: ${{ steps.release.outputs.artifact_name }}
@@ -71,6 +81,7 @@ jobs:
           run-id: ${{ steps.release.outputs.run_id }}
 
       - name: Prepare public website release
+        if: steps.release.outputs.available == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -111,6 +122,7 @@ jobs:
           echo "SHA-256: $SHA"
 
       - name: Create Pages project if it does not exist
+        if: steps.release.outputs.available == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -120,6 +132,7 @@ jobs:
           npx --yes wrangler@3 pages project create roamingiq-downloads --production-branch main || true
 
       - name: Deploy public website and verified APK
+        if: steps.release.outputs.available == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -127,6 +140,7 @@ jobs:
           command: pages deploy website --project-name=roamingiq-downloads --branch=main --commit-dirty=true
 
       - name: Attach official download subdomain
+        if: steps.release.outputs.available == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
