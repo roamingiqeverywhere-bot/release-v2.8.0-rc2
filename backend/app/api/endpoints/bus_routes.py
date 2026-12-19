@@ -223,7 +223,7 @@ async def upsert_bus_schedule(
         """, (route_id, norm_o[0], norm_d[0], norm_o[1], norm_d[1], req.duration, now, now))
 
         c.execute("""
-            INSERT OR REPLACE INTO private_bus_schedules (
+            INSERT INTO private_bus_schedules (
                 id, route_id, operator_id, operator_name, bus_type, vehicle_type, departure_time, arrival_time,
                 duration, min_fare_inr, max_fare_inr, typical_capacity, data_source,
                 verification_status, approval_status, is_active, is_live_connected, live_available_seats,
