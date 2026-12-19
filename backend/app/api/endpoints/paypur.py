@@ -1676,8 +1676,9 @@ async def admin_reconcile_paypur_transaction(
         return settled
     else:
         return {
-            "status": "FAILED",
-            "message": f"PayPur merchant-status did not confirm payment success: {reason_msg}",
+            "status": "PENDING_RECONCILIATION",
+            "reason_code": "MERCHANT_STATUS_NOT_CONFIRMED",
+            "message": f"PayPur merchant-status did not confirm payment success; transaction remains open for reconciliation: {reason_msg}",
             "details": status_res,
         }
 
