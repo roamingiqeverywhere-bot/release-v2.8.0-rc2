@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 const configSource = readFileSync(new URL("./config.js", import.meta.url), "utf8");
 const appSource = readFileSync(new URL("./app.js", import.meta.url), "utf8");
+const releaseMetadata = JSON.parse(readFileSync(new URL("../../release.json", import.meta.url), "utf8"));
 const productionApi = "https://roamingiq-worker-gateway.roamingiqindia.workers.dev/api/v1";
 
 function loadConfig(hostname, overrides = {}) {
@@ -53,4 +54,11 @@ test("the website API wrapper blocks preview requests before fetch", () => {
 
 test("admin health checks use the guarded API wrapper", () => {
   assert.ok(appSource.includes('api("/health",{auth:false}).catch(()=>({status:"preview_api_disabled"}))'));
+});
+
+test("checked-in release metadata is fail-closed and uses the production package ID", () => {
+  assert.equal(releaseMetadata.release_ready, false);
+  assert.equal(releaseMetadata.packageName, "com.roamingiq.app.v2");
+  assert.equal(releaseMetadata.sha256, "");
+  assert.equal(releaseMetadata.downloadPath, "");
 });
