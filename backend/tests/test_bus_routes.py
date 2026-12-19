@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from fastapi import HTTPException
 from unittest.mock import patch
 from backend.app.core.config import settings
 from backend.app.services.bus_route_service import bus_route_service, normalize_city_identifier
@@ -9,6 +10,7 @@ from backend.app.api.endpoints.bus_routes import (
     BusScheduleUpsertRequest,
     list_all_bus_schedules,
     upsert_bus_schedule,
+    delete_bus_schedule,
 )
 
 _temp_dir = None
@@ -314,6 +316,52 @@ class TestBusInventoryTruth(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("vehicle_type", columns)
             finally:
                 settings.DATABASE_PATH = original_path
+
+    async def test_bus_schedule_writes_require_explicit_operator_identity(self):
+        request = BusScheduleUpsertRequest(
+            operator_name="Unassigned Operator",
+            origin="Pune",
+            destination="Goa",
+            bus_type="AC Sleeper",
+        )
+        with self.assertRaises(HTTPException) as operator_error:
+            await upsert_bus_schedule(
+                request,
+                current_user={
+                    "role": "OPERATOR",
+                    "sub": "operator-from-jwt-subject",
+                    "operator_type": "BUS_PROVIDER",
+                },
+            )
+        self.assertEqual(operator_error.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as admin_error:
+            await upsert_bus_schedule(
+                request,
+                current_user={"role": "ADMIN", "sub": "admin"},
+            )
+        self.assertEqual(admin_error.exception.status_code, 422)
+
+    async def test_bus_schedule_delete_does_not_use_jwt_subject_as_operator_identity(self):
+        with connect() as c:
+            row = c.execute("SELECT id, operator_id FROM private_bus_schedules LIMIT 1").fetchone()
+            schedule_id = row["id"]
+        with self.assertRaises(HTTPException) as error:
+            await delete_bus_schedule(
+                schedule_id,
+                current_user={
+                    "role": "OPERATOR",
+                    "sub": row["operator_id"],
+                    "operator_type": "BUS_PROVIDER",
+                },
+            )
+        self.assertEqual(error.exception.status_code, 403)
+        with connect() as c:
+            still_exists = c.execute(
+                "SELECT id FROM private_bus_schedules WHERE id=?",
+                (schedule_id,),
+            ).fetchone()
+        self.assertIsNotNone(still_exists)
 
 if __name__ == '__main__':
     unittest.main()
