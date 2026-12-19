@@ -200,14 +200,11 @@ jobs:
       - name: Verify Preflight Dependencies
         run: python -c "import fastapi, pydantic, multipart, sqlalchemy; print('FastAPI/Pydantic/Multipart/SQLAlchemy installed')"
 
-      - name: Prepare Test Database Environment & Validate Migrations
+      - name: Validate Database Migrations (read-only)
         env:
           PYTHONPATH: .:backend
         run: |
-          mkdir -p data
-          python3 backend/scripts/init_clean_production_db.py
           python3 backend/database/migrations/migrate.py --validate
-          ls -la data/
 
       - name: Run Backend Unit Tests
         env:
