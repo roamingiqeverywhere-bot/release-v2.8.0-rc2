@@ -29,7 +29,7 @@ def tearDownModule():
     if _temp_dir:
         _temp_dir.cleanup()
 
-class TestPrivateBusRoutes(unittest.TestCase):
+class TestPrivateBusRoutes(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         bus_route_service.seed_private_bus_database()
 
