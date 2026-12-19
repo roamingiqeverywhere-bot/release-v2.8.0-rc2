@@ -79,9 +79,9 @@ jobs:
               if not match:
                   raise SystemExit(f"Could not resolve {label} from app/build.gradle.kts")
               return match.group(1)
-          version = value(r'^\\s*versionName\\s*=\\s*"([^"]+)"', "versionName")
-          code = value(r'^\\s*versionCode\\s*=\\s*(\\d+)', "versionCode")
-          package = value(r'^\\s*applicationId\\s*=\\s*"([^"]+)"', "applicationId")
+          version = value(r'^\s*versionName\s*=\s*"([^"]+)"', "versionName")
+          code = value(r'^\s*versionCode\s*=\s*(\d+)', "versionCode")
+          package = value(r'^\s*applicationId\s*=\s*"([^"]+)"', "applicationId")
           if package != "com.roamingiq.app.v2":
               raise SystemExit(f"Refusing to publish unexpected Android package: {package}")
           print(version, code, package)
@@ -94,9 +94,9 @@ jobs:
           SHA="$(sha256sum website/downloads/roamingiq-latest.apk | awk '{print $1}')"
           SIZE="$(stat -c%s website/downloads/roamingiq-latest.apk)"
           RELEASE_DATE="$(date -u +%Y-%m-%d)"
-          python3 - "$VERSION_NAME" "$VERSION_CODE" "$SIZE" "$SHA" "$RELEASE_DATE" <<'PY'
+          python3 - "$VERSION_NAME" "$VERSION_CODE" "$PACKAGE_NAME" "$SIZE" "$SHA" "$RELEASE_DATE" <<'PY'
           import json,sys
-          version,code,size,sha,date=sys.argv[1:]
+          version,code,package,size,sha,date=sys.argv[1:]
           data={"versionName":version,"versionCode":int(code or 0),"sizeBytes":int(size),"sha256":sha,"releaseDate":date,"packageName":package,"downloadPath":"https://download.roamingiq.in/downloads/roamingiq-latest.apk"}
           with open("website/release.json","w") as f: json.dump(data,f,indent=2)
           PY
