@@ -1,3 +1,5 @@
 /workspace.html / 301
 /admin /admin/ 301
 /admin/* /admin/index.html 200
+/operator /operator/ 301
+/operator/* /operator/index.html 200
