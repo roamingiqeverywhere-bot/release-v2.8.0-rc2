@@ -21,6 +21,7 @@ from backend.app.api.endpoints.paypur import (
     PayPurCancelRequest,
     PayPurInitiateRequest,
     _process_paypur_settlement,
+    _settle_paypur_transaction_atomically,
     admin_get_paypur_config,
     admin_list_paypur_transactions,
     admin_reconcile_paypur_transaction,
@@ -409,7 +410,54 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             r2 = _process_paypur_settlement({"order_id": o2, "txn_id": "pp_shared_txn", "status": "paid", "amount": "6375.00", "signature": sig2})
             self.assertEqual(r2["status"], "REPLAY_REJECTED")
 
-    def test_06_concurrent_settlement_creates_exactly_one_ledger_and_invoice(self):
+    def test_06_expired_package_reservation_cannot_be_settled_and_inventory_is_restored(self):
+        """A verified PayPur payment arriving after the hold deadline cannot confirm the booking."""
+        now = time.time()
+        with connect_write_tx() as c:
+            c.execute(
+                "UPDATE bookings SET reservation_expires_at=? WHERE id='bk_paypur_goa_1'",
+                (now - 5,),
+            )
+            c.execute(
+                """
+                INSERT INTO package_departures (
+                    id, package_id, departure_date, available_slots, total_capacity, status
+                ) VALUES ('dep_expired_paypur', 'pkg_goa_paypur', '2026-12-25', 4, 5, 'AVAILABLE')
+                """
+            )
+            c.execute(
+                """
+                INSERT INTO paypur_transactions (
+                    id, order_id, booking_id, user_id, amount_inr, currency,
+                    product_info, firstname, email, phone, pay_url, cancel_token,
+                    status, verification_status, created_at, updated_at
+                ) VALUES (
+                    'tx_expired', 'pp_ord_expired', 'bk_paypur_goa_1', 'user_paypur_test',
+                    6375.0, 'INR', 'Goa', 'Akash', 't@r.in', '9876543210',
+                    'https://upi.paypur.in/p', 'tok_exp', 'INITIATED',
+                    'PENDING_VERIFICATION', ?, ?
+                )
+                """,
+                (now - 20, now - 20),
+            )
+
+        result = _settle_paypur_transaction_atomically(
+            order_id="pp_ord_expired",
+            txn_id="pp_txn_expired",
+            source="TEST",
+            confirmed_by="TEST",
+        )
+        self.assertEqual(result["status"], "REJECTED")
+        self.assertEqual(result["booking_status"], "CANCELLED")
+        with connect() as c:
+            booking = c.execute("SELECT status FROM bookings WHERE id='bk_paypur_goa_1'").fetchone()
+            departure = c.execute("SELECT available_slots FROM package_departures WHERE id='dep_expired_paypur'").fetchone()
+            tx = c.execute("SELECT verification_status FROM paypur_transactions WHERE order_id='pp_ord_expired'").fetchone()
+        self.assertEqual(booking["status"], "CANCELLED")
+        self.assertEqual(departure["available_slots"], 5)
+        self.assertEqual(tx["verification_status"], "BOOKING_NOT_PAYABLE")
+
+    def test_07_concurrent_settlement_creates_exactly_one_ledger_and_invoice(self):
         """Parallel settlement attempts on the same booking produce exactly one ledger entry and one invoice."""
         with connect_write_tx() as c:
             c.execute(

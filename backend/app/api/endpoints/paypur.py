@@ -52,6 +52,10 @@ from ...core.auth import (
 )
 from ...core.config import settings
 from ...core.db import connect, connect_write_tx, lock_row_clause
+from .bookings import (
+    EXPIRABLE_PACKAGE_BOOKING_STATES,
+    _release_package_departure_inventory,
+)
 from .payments import (
     TERMINAL_NON_PAYABLE_STATES as NON_PAYABLE_BOOKING_STATUSES,
     WEBHOOK_STATUS_FAILED,
@@ -596,7 +600,46 @@ def _settle_paypur_transaction_atomically(
 
             if bk_dict is not None:
                 bk_status = str(bk_dict.get("status") or "").strip().upper()
-                if bk_status in NON_PAYABLE_BOOKING_STATUSES:
+                reservation_expiry = bk_dict.get("reservation_expires_at")
+                if (
+                    str(bk_dict.get("category") or "").upper() == "PACKAGE"
+                    and bk_status in EXPIRABLE_PACKAGE_BOOKING_STATES
+                    and reservation_expiry is not None
+                    and float(reservation_expiry) <= now
+                ):
+                    # Payment confirmation must not win the gap between the reservation
+                    # deadline and the periodic expiry worker. Expire and restore seats
+                    # under this same booking lock and write transaction.
+                    c.execute(
+                        "UPDATE bookings SET status='CANCELLED', updated_at=? WHERE id=? AND status=? AND reservation_expires_at<=?",
+                        (now, booking_id, bk_dict.get("status"), now),
+                    )
+                    _release_package_departure_inventory(c, bk_dict)
+                    reject_msg = f"Booking '{booking_id}' reservation expired before payment settlement."
+                    c.execute(
+                        "UPDATE paypur_transactions SET verification_status='BOOKING_NOT_PAYABLE', updated_at=? WHERE order_id=?",
+                        (now, order_id),
+                    )
+                    if idempotency_event_id:
+                        c.execute(
+                            """
+                            UPDATE idempotency_log
+                            SET status=?, last_error=?, locked_at=NULL, updated_at=?
+                            WHERE event_id=? AND status != ?
+                            """,
+                            (WEBHOOK_STATUS_FAILED, reject_msg, now, idempotency_event_id, WEBHOOK_STATUS_PROCESSED),
+                        )
+                    post_commit_audits.append(
+                        ("PAYPUR_SETTLEMENT_EXPIRED_RESERVATION", tx.get("user_id"), "SYSTEM", "REJECTED", reject_msg, booking_id)
+                    )
+                    result = {
+                        "status": "REJECTED",
+                        "reason": reject_msg,
+                        "order_id": order_id,
+                        "booking_id": booking_id,
+                        "booking_status": "CANCELLED",
+                    }
+                elif bk_status in NON_PAYABLE_BOOKING_STATUSES:
                     reject_msg = f"Booking '{booking_id}' is in non-payable state '{bk_status}' and cannot be settled."
                     c.execute(
                         """
