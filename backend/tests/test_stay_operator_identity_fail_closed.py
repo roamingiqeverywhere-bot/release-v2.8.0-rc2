@@ -3,7 +3,7 @@ import os
 import tempfile
 import unittest
 
-from backend.app.api.endpoints.operators import StayUpsertRequest, create_or_upsert_stay
+from backend.app.api.endpoints.operators import StayUpsertRequest, create_or_upsert_stay, delete_stay
 from backend.app.core.auth import HTTPException
 from backend.app.core.config import settings
 from backend.app.core.db import init_db
@@ -35,6 +35,12 @@ class TestStayOperatorIdentityFailClosed(unittest.TestCase):
         )
         with self.assertRaises(HTTPException) as ctx:
             asyncio.run(create_or_upsert_stay(body, {"role": "OPERATOR"}))
+        self.assertEqual(ctx.exception.status_code, 403)
+        self.assertIn("no assigned operator identity", ctx.exception.detail)
+
+    def test_operator_without_explicit_operator_id_cannot_delete_stay(self):
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(delete_stay("stay_missing_identity", {"role": "OPERATOR", "sub": "user-123"}))
         self.assertEqual(ctx.exception.status_code, 403)
         self.assertIn("no assigned operator identity", ctx.exception.detail)
 

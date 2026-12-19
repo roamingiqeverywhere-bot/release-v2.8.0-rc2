@@ -508,9 +508,12 @@ async def delete_stay(
     stay_id: str,
     current_user: Dict[str, Any] = Depends(require_operator_role),
 ):
-    role = current_user.get("role", "")
+    role = str(current_user.get("role") or "").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
-    caller_op_id = current_user.get("operator_id") or current_user.get("sub")
+    # Match the create/update ownership invariant: a JWT subject is not an operator ID.
+    caller_op_id = str(current_user.get("operator_id") or "").strip()
+    if not is_admin and not caller_op_id:
+        raise HTTPException(status_code=403, detail="Operator session has no assigned operator identity.")
     if not is_admin:
         op_type = current_user.get("operator_type") or "STAYS_PROVIDER"
         if op_type != "STAYS_PROVIDER":
