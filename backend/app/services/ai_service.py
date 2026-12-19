@@ -368,8 +368,16 @@ class TravelAiIntelligenceService:
                 tried.add(provider)
                 try:
                     if provider == "openai":
+                        # Missing credentials are a provider-readiness state, not a transport error.
+                        if not openai_configured:
+                            logger.info("OpenAI provider skipped: credential is not configured")
+                            continue
                         llm_res = _call_openai_grounded(grounded_prompt, ai_config)
                     elif provider == "gemini":
+                        if not gemini_configured:
+                            logger.info("Gemini provider skipped: credential is not configured")
+                            res["fallback_reason"] = "GEMINI_UNCONFIGURED"
+                            continue
                         from .gemini_research import generate_research_answer
                         llm_res = await generate_research_answer(
                             query=grounded_prompt, history=[], language="auto", use_search=False,
