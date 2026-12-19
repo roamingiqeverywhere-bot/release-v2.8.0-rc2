@@ -38,14 +38,25 @@ jobs:
               const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
                 owner: context.repo.owner, repo: context.repo.repo, per_page: 100
               });
-              const exact = artifacts.find(a => a.name === artifactName && !a.expired && a.workflow_run?.id === runId);
+              const sourceRun = context.payload.workflow_run;
+              const exact = artifacts.find(a =>
+                a.name === artifactName &&
+                !a.expired &&
+                a.workflow_run?.id === runId &&
+                a.workflow_run?.head_sha === sourceRun.head_sha
+              );
               if (!exact) throw new Error("Successful release run did not publish its signed APK artifact.");
             } else {
               const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
                 owner: context.repo.owner, repo: context.repo.repo, per_page: 100
               });
               const candidates = artifacts
-                .filter(a => /^RoamingIQ-[0-9.]+-release-signed$/.test(a.name) && !a.expired && a.workflow_run?.head_branch === "main")
+                .filter(a =>
+                  /^RoamingIQ-[0-9.]+-release-signed$/.test(a.name) &&
+                  !a.expired &&
+                  a.workflow_run?.head_branch === "main" &&
+                  a.workflow_run?.head_sha === context.sha
+                )
                 .sort((a,b) => Date.parse(b.created_at) - Date.parse(a.created_at));
               if (!candidates.length) throw new Error("No unexpired signed production APK artifact is available.");
               artifactName = candidates[0].name;
