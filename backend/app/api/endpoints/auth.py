@@ -137,67 +137,16 @@ def seed_default_accounts(force: bool = False):
 
 def ensure_requested_operators():
     """
-    Guarantees the 3 requested operator accounts exist with APPROVED status, correct operator_type,
-    and pre-computed salted PBKDF2-HMAC-SHA256 password hashes. Runs across all environments.
-    """
-    ops_to_ensure = [
-        (
-            "op_roamingiq_package",
-            "RoamingIQ Package Provider",
-            "Package Provider",
-            "PACKAGE_PROVIDER",
-            "Package Operations",
-            "roamingjqpackage@roamingiq.jn",
-            "bcdc80c763c2c01729aa6dc28977377f",
-            "5bfabc73a1af19a90577a4de847c3b2b7eb79d1767c77443ef2f84dcc98f5ecb"
-        ),
-        (
-            "op_roamingiq_bus",
-            "RoamingIQ Bus Fleet",
-            "Bus Operator",
-            "BUS_PROVIDER",
-            "Fleet Manager",
-            "roamingiqbus@roamingiq.in",
-            "bb435da5bad34219fdc91d81e65febb2",
-            "019e558cd7046e1e69449afbd0991c73e8e56284cd53243cf834cd0fbbd2fb9b"
-        ),
-        (
-            "op_roamingiq_stays",
-            "RoamingIQ Stays & Retreats",
-            "Accommodation",
-            "STAYS_PROVIDER",
-            "Hospitality Manager",
-            "roamingiqstays@roamingiq.jn",
-            "5959101e61f3f46a5093744520dadd29",
-            "79a08e3ad4ec176f099fcb205a3c4e416bae710af39bf281b6cd373077e09f1a"
-        ),
-    ]
-    now = time.time()
-    try:
-        with connect() as c:
-            for op_id, bname, cat, o_type, cname, email, salt, p_hash in ops_to_ensure:
-                row = c.execute("SELECT id FROM operators WHERE LOWER(contact_email)=? OR id=?", (email.lower(), op_id)).fetchone()
-                if not row:
-                    c.execute("""
-                        INSERT OR REPLACE INTO operators (
-                            id, business_name, category, operator_type, contact_name,
-                            contact_email, password_hash, salt, status, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', ?)
-                    """, (op_id, bname, cat, o_type, cname, email.lower(), p_hash, salt, now))
-                else:
-                    c.execute("""
-                        UPDATE operators
-                        SET operator_type=?, status='APPROVED', password_hash=?, salt=?
-                        WHERE id=?
-                    """, (o_type, p_hash, salt, row["id"]))
-    except Exception:
-        pass
+    Legacy fixed-credential operator bootstrap intentionally disabled.
 
-# Ensure seeded on module load
-try:
-    ensure_requested_operators()
-except Exception:
-    pass
+    Operator accounts must be created through the authenticated admin onboarding
+    workflow. Never create or reset operator credentials during application import
+    or startup, in any environment.
+    """
+    return
+
+
+# Fixed-credential operator bootstrap is disabled; account lifecycle is admin-managed.
 
 if not settings.is_production_environment() and settings.should_seed_on_startup():
     try:
