@@ -150,6 +150,19 @@ def run_migration(
         print("ERROR: No numbered SQL migration files found.", file=sys.stderr)
         return 1
 
+    # Migration history is keyed by numeric version, so duplicate prefixes are ambiguous.
+    versions: Dict[str, str] = {}
+    for version, file_path in discovered:
+        previous = versions.get(version)
+        if previous:
+            print(
+                f"ERROR: Duplicate migration version {version}: '{previous}' and '{file_path.name}'. "
+                "Assign each migration a unique numeric prefix before applying.",
+                file=sys.stderr,
+            )
+            return 1
+        versions[version] = file_path.name
+
     validated: List[Tuple[str, Path, str, List[str]]] = []
     for version, file_path in discovered:
         try:
