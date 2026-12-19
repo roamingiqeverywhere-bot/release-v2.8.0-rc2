@@ -229,6 +229,27 @@ async def upsert_bus_schedule(
                 verification_status, approval_status, is_active, is_live_connected, live_available_seats,
                 booking_mode, updated_at, last_updated_iso
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPERATOR_PORTAL', ?, ?, ?, ?, ?, 'DIRECT_BOOKING', ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                route_id=excluded.route_id,
+                operator_id=excluded.operator_id,
+                operator_name=excluded.operator_name,
+                bus_type=excluded.bus_type,
+                vehicle_type=excluded.vehicle_type,
+                departure_time=excluded.departure_time,
+                arrival_time=excluded.arrival_time,
+                duration=excluded.duration,
+                min_fare_inr=excluded.min_fare_inr,
+                max_fare_inr=excluded.max_fare_inr,
+                typical_capacity=excluded.typical_capacity,
+                data_source=excluded.data_source,
+                verification_status=excluded.verification_status,
+                approval_status=excluded.approval_status,
+                is_active=excluded.is_active,
+                is_live_connected=excluded.is_live_connected,
+                live_available_seats=excluded.live_available_seats,
+                booking_mode=excluded.booking_mode,
+                updated_at=excluded.updated_at,
+                last_updated_iso=excluded.last_updated_iso
         """, (
             sched_id,
             route_id,
