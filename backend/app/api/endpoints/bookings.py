@@ -214,6 +214,27 @@ def _release_package_departure_inventory(c, booking: Dict[str, Any]) -> int:
     return int(result.rowcount or 0)
 
 
+def _release_non_package_inventory(c, booking: Dict[str, Any]) -> int:
+    """Restore stay rooms or bus seats once when a pending booking is cancelled/rejected."""
+    category = str(booking.get("category") or "").upper()
+    pax = max(1, int(booking.get("passenger_count") or 1))
+    if category == "STAY":
+        result = c.execute(
+            "UPDATE stays SET available_rooms=available_rooms+1, updated_at=? WHERE id=?",
+            (time.time(), booking.get("item_id") or ""),
+        )
+        return int(result.rowcount or 0)
+    if category == "BUS":
+        result = c.execute(
+            """UPDATE private_bus_schedules
+               SET live_available_seats=live_available_seats+?
+               WHERE id=? AND live_available_seats IS NOT NULL AND is_live_connected=1""",
+            (pax, booking.get("item_id") or ""),
+        )
+        return int(result.rowcount or 0)
+    return 0
+
+
 def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[str, int]:
     """Cancel expired unpaid package holds and restore inventory in one transaction."""
     current_time = float(now if now is not None else time.time())
@@ -608,6 +629,7 @@ async def update_booking_status(
             c.execute("UPDATE bookings SET status=?, updated_at=? WHERE id=?", (target_status, time.time(), booking_id))
             if target_status in ("CANCELLED", "REJECTED") and current_status not in ("CANCELLED", "REJECTED"):
                 _release_package_departure_inventory(c, b)
+                _release_non_package_inventory(c, b)
 
     if denied_audit is not None:
         log_security_event(
