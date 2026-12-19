@@ -72,6 +72,21 @@ from .api.endpoints import (
 )
 from .api.endpoints.paypur import run_paypur_background_reconciliation
 import asyncio
+import logging
+
+logger = logging.getLogger(__name__)
+
+async def run_package_reservation_expiry_worker():
+    """Release expired unpaid package holds every minute."""
+    while True:
+        try:
+            bookings.expire_stale_package_reservations_once()
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.error("Package reservation expiry worker error: %s", exc)
+            await asyncio.sleep(10)
 
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
@@ -84,8 +99,11 @@ async def lifespan(app_instance: FastAPI):
         except Exception:
             pass
     reconcile_task = asyncio.create_task(run_paypur_background_reconciliation())
+    reservation_expiry_task = asyncio.create_task(run_package_reservation_expiry_worker())
     yield
     reconcile_task.cancel()
+    reservation_expiry_task.cancel()
+    await asyncio.gather(reconcile_task, reservation_expiry_task, return_exceptions=True)
 
 app = FastAPI(
     title="RoamingIQ Backend API",
