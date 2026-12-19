@@ -309,12 +309,14 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             })
         self.assertEqual(ms_mismatch["status"], "PENDING")
 
-        # 6. Failed payment callback -> FAILED, booking stays unpaid
-        sig_failed = calculate_paypur_callback_signature("pp_txn_fail", order_id, "failed", "6375.00", settings.PAYPUR_SIGNING_SECRET)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "failed", "txn_id": "pp_txn_fail"}):
+        # 6. Failed callback for the same provider transaction -> FAILED, booking stays unpaid.
+        # The preceding pending callback already bound this order to pp_txn_001; a different
+        # provider txn_id must not be accepted as a terminal status for the same order.
+        sig_failed = calculate_paypur_callback_signature("pp_txn_001", order_id, "failed", "6375.00", settings.PAYPUR_SIGNING_SECRET)
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "failed", "txn_id": "pp_txn_001"}):
             fail_res = _process_paypur_settlement({
                 "order_id": order_id,
-                "txn_id": "pp_txn_fail",
+                "txn_id": "pp_txn_001",
                 "status": "failed",
                 "amount": "6375.00",
                 "signature": sig_failed,
