@@ -103,10 +103,10 @@ class TestProductionDataIsolation(unittest.IsolatedAsyncioTestCase):
             # Create one booking for this customer
             create_resp = await create_booking(
                 CreateBookingRequest(
-                    item_id="b1",
-                    item_title="Pune -> Goa Sleeper",
-                    category="BUS",
-                    amount_paid_inr=1250,
+                    item_id="plan_monthly",
+                    item_title="RoamingIQ Monthly Membership",
+                    category="MEMBERSHIP",
+                    amount_paid_inr=499,
                     operator_id="op_vrl",
                     date="2026-12-01",
                     guest_name="New Test Traveler",
