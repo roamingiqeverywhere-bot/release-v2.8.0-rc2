@@ -1958,6 +1958,8 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
             direct_upi_fallback_enabled INTEGER NOT NULL DEFAULT 0,
             merchant_key_configured INTEGER NOT NULL DEFAULT 0,
             merchant_salt_configured INTEGER NOT NULL DEFAULT 0,
+            paypur_enabled INTEGER,
+            paypur_base_url TEXT,
             updated_by TEXT NOT NULL DEFAULT 'SYSTEM',
             updated_at REAL NOT NULL
         );
