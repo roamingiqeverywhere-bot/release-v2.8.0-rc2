@@ -204,10 +204,19 @@ android {
         homeSigningKs.exists() && homeSigningKs.isFile -> homeSigningKs
         localKs.exists() && localKs.isFile -> localKs
         rootKs.exists() && rootKs.isFile -> rootKs
-        else -> rootProject.file("debug.keystore")
+        else -> throw GradleException(
+          "Production signing keystore not found. Refusing to sign a release APK with a debug or fallback key."
+        )
+      }
+      if (resolvedKs.name.equals("debug.keystore", ignoreCase = true)) {
+        throw GradleException("Debug keystore cannot be used for a release APK.")
+      }
+      if (envStorePass.isNullOrBlank() || envKeyPass.isNullOrBlank()) {
+        throw GradleException(
+          "Production signing passwords are missing. Set RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD or app/key.properties."
+        )
       }
       storeFile = resolvedKs
-      val isDebugKs = resolvedKs.name.equals("debug.keystore", ignoreCase = true)
       val envStorePass = (
         System.getenv("RELEASE_STORE_PASSWORD")
           ?: (project.findProperty("RELEASE_STORE_PASSWORD") as? String)
@@ -226,19 +235,9 @@ android {
           ?: "roamingiq-prod-v2"
       ).trim().ifBlank { "roamingiq-prod-v2" }
 
-      if (isDebugKs) {
-        storePassword = "android"
-        keyAlias = "androiddebugkey"
-        keyPassword = "android"
-      } else if (!envStorePass.isNullOrBlank() && !envKeyPass.isNullOrBlank()) {
-        storePassword = envStorePass
-        keyAlias = envAlias
-        keyPassword = envKeyPass
-      } else {
-        storePassword = ""
-        keyAlias = envAlias
-        keyPassword = ""
-      }
+      storePassword = envStorePass
+      keyAlias = envAlias
+      keyPassword = envKeyPass
       enableV1Signing = true
       enableV2Signing = true
     }
