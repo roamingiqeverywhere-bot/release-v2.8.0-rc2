@@ -446,7 +446,9 @@ async def update_booking_status(
                     detail=f"Booking is already {current_status} and cannot be cancelled directly. Please use the refund workflow.",
                 )
 
-            c.execute("UPDATE bookings SET status=? WHERE id=?", (target_status, booking_id))
+            c.execute("UPDATE bookings SET status=?, updated_at=? WHERE id=?", (target_status, time.time(), booking_id))
+            if target_status in ("CANCELLED", "REJECTED") and current_status not in ("CANCELLED", "REJECTED"):
+                _release_package_departure_inventory(c, b)
 
     if denied_audit is not None:
         log_security_event(
