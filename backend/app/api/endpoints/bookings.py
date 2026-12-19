@@ -38,7 +38,7 @@ router = APIRouter(prefix="/bookings", tags=["Bookings & Transactions"])
 class CreateBookingRequest(BaseModel):
     item_id: str
     item_title: str
-    category: str # STAY, BUS, PACKAGE, ACTIVITY
+    category: str # STAY, BUS, PACKAGE, ACTIVITY, MEMBERSHIP
     amount_paid_inr: int
     operator_id: str
     date: str
@@ -343,6 +343,8 @@ async def create_booking(
         raise HTTPException(status_code=400, detail="Simulated Demo items cannot be booked as real orders")
 
     cat_upper = (body.category or "").strip().upper()
+    if cat_upper not in ("STAY", "BUS", "PACKAGE", "ACTIVITY", "MEMBERSHIP"):
+        raise HTTPException(status_code=422, detail="Unsupported booking category.")
     pax = max(1, body.passenger_count or 1)
     server_amount_inr = int(body.amount_paid_inr or 0)
 
@@ -371,7 +373,16 @@ async def create_booking(
     # The write transaction serializes competing reservations; PostgreSQL locks the
     # departure row and SQLite uses BEGIN IMMEDIATE in connect_write_tx().
     with connect_write_tx() as c:
-        if cat_upper == "PACKAGE":
+        if cat_upper == "MEMBERSHIP":
+            plan = c.execute(
+                f"SELECT plan_id, price_inr, is_active FROM membership_plans WHERE plan_id=?{lock_row_clause(c)}",
+                (body.item_id,),
+            ).fetchone()
+            if not plan or not bool(plan["is_active"]):
+                raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
+            server_amount_inr = int(plan["price_inr"] or 0)
+            booking_operator_id = "platform_roamingiq"
+        elif cat_upper == "PACKAGE":
             pkg = c.execute(
                 f"SELECT id, price_inr, discounted_price_inr, operator_id FROM packages WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
@@ -468,7 +479,7 @@ async def create_booking(
             if consumed.rowcount != 1:
                 raise HTTPException(status_code=409, detail="Booking quote has expired or has already been used")
         else:
-            booking_operator_id = body.operator_id or ""
+            raise HTTPException(status_code=422, detail="Unsupported booking category.")
 
         if server_amount_inr <= 0:
             raise HTTPException(status_code=422, detail="Booking amount must be greater than zero")
