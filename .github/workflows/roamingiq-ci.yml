@@ -16,6 +16,8 @@ concurrency:
 
 jobs:
   android-build:
+    # Android APK builds must run outside GitHub-hosted runners (Cloudflare/local free-tier path).
+    if: ${{ false }}
     name: Android Build & APK Delivery
     runs-on: ubuntu-latest
     steps:
