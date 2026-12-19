@@ -395,6 +395,9 @@ async def create_booking(
                 ).fetchone()
                 if not stay or str(stay["status"] or "").upper() != "PUBLISHED" or str(stay["approval_status"] or "APPROVED").upper() != "APPROVED" or int(stay["available_rooms"] or 0) < 1:
                     raise HTTPException(status_code=409, detail="Stay inventory is no longer available")
+                room_update = c.execute("UPDATE stays SET available_rooms=available_rooms-1, updated_at=? WHERE id=? AND available_rooms>=1", (time.time(), body.item_id))
+                if room_update.rowcount != 1:
+                    raise HTTPException(status_code=409, detail="Stay room was just booked by another customer")
             else:
                 bus = c.execute(
                     f"SELECT live_available_seats, is_live_connected, is_active, approval_status FROM private_bus_schedules WHERE id=?{lock_row_clause(c)}",
@@ -402,6 +405,9 @@ async def create_booking(
                 ).fetchone()
                 if not bus or not bool(bus["is_active"]) or not bool(bus["is_live_connected"]) or bus["live_available_seats"] is None or int(bus["live_available_seats"]) < pax or str(bus["approval_status"] or "APPROVED").upper() != "APPROVED":
                     raise HTTPException(status_code=409, detail="Live bus inventory is no longer available")
+                seat_update = c.execute("UPDATE private_bus_schedules SET live_available_seats=live_available_seats-? WHERE id=? AND live_available_seats>=?", (pax, body.item_id, pax))
+                if seat_update.rowcount != 1:
+                    raise HTTPException(status_code=409, detail="Bus seats were just booked by another customer")
             booking_operator_id = quote["operator_id"]
             consumed = c.execute(
                 "UPDATE booking_quotes SET consumed_at=? WHERE id=? AND user_id=? AND consumed_at IS NULL AND expires_at>?",
@@ -431,13 +437,14 @@ async def create_booking(
         res_expires_at = now + 1800
 
         c.execute("""
-        INSERT INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, sub_item_id, payment_mode, passenger_count, passenger_phone, notes, reservation_expires_at, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, sub_item_id, payment_mode, passenger_count, passenger_phone, notes, reservation_expires_at, created_at, checkout_date)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             booking_id, user_id, booking_operator_id, body.item_id, body.item_title,
             cat_upper, server_amount_inr, initial_status, body.date, ref_no,
             body.guest_name, body.sub_item_id, body.payment_mode, pax,
-            body.passenger_phone or "", body.notes or "", res_expires_at, now
+            body.passenger_phone or "", body.notes or "", res_expires_at, now,
+            quote.get("checkout_date", "") if quote else ""
         ))
 
     log_security_event("BOOKING_CREATED", user_id, current_user.get("role", "CUSTOMER"), "SUCCESS", f"Booking {booking_id} created for {body.item_title}", target_resource_id=booking_id)
