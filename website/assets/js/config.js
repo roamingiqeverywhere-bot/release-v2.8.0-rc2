@@ -1,6 +1,9 @@
-/* Runtime configuration. Set apiBase to the existing Worker Gateway API URL for production. */
+/* Isolated Cloudflare feature-review preview.
+   API calls are intentionally kept local to this Pages preview so testing cannot
+   create or change production accounts, bookings, packages, or payment records.
+   Restore the Worker Gateway URL only when a segregated preview backend is ready. */
 window.ROAMINGIQ_CONFIG = Object.assign({
-  apiBase: "https://roamingiq-worker-gateway.roamingiqindia.workers.dev/api/v1",
+  apiBase: "",
   apkUrl: "/download-release-apk",
   brandName: "RoamingIQ"
 }, window.ROAMINGIQ_CONFIG || {});
