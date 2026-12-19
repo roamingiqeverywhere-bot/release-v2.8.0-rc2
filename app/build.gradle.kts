@@ -49,12 +49,12 @@ android {
   compileSdk = 36
 
   defaultConfig {
-    applicationId = "com.roamingiq.app.next"
+    applicationId = "com.roamingiq.app.v2"
     val requestedAppId = (project.findProperty("OVERRIDE_APP_ID") as? String
       ?: System.getenv("OVERRIDE_APP_ID")
       ?: "").trim()
-    require(requestedAppId.isBlank() || requestedAppId == "com.roamingiq.app.next") {
-      "OVERRIDE_APP_ID must be com.roamingiq.app.next for all builds; refusing mismatched package identity."
+    require(requestedAppId.isBlank() || requestedAppId == "com.roamingiq.app.v2") {
+      "OVERRIDE_APP_ID must be com.roamingiq.app.v2 for all builds; refusing mismatched package identity."
     }
     minSdk = 24
     targetSdk = 36
