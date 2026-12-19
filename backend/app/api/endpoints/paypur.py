@@ -126,6 +126,17 @@ def _get_active_gateway_settings() -> Dict[str, Any]:
         }
 
 
+def _effective_paypur_config() -> Dict[str, Any]:
+    """Returns persisted admin overrides, falling back to environment defaults until configured."""
+    cfg = _get_active_gateway_settings()
+    enabled_value = cfg.get("paypur_enabled")
+    base_url_value = cfg.get("paypur_base_url")
+    return {
+        "paypur_enabled": bool(settings.PAYPUR_ENABLED if enabled_value is None else enabled_value),
+        "paypur_base_url": str(base_url_value or settings.PAYPUR_BASE_URL or "https://upi.paypur.in").rstrip("/"),
+    }
+
+
 def _validate_paypur_base_url(raw_url: str) -> str:
     """Validates PayPur base URL to enforce HTTPS and block SSRF targets."""
     cleaned = (raw_url or "").strip().rstrip("/")
@@ -251,7 +262,8 @@ async def initiate_paypur_payment(
     Validates backend credentials, booking ownership, and authoritative pricing,
     generates HMAC-SHA256 signature, and calls PayPur POST /api/merchant/init.
     """
-    if not settings.PAYPUR_ENABLED:
+    effective_gateway = _effective_paypur_config()
+    if not effective_gateway["paypur_enabled"]:
         raise HTTPException(
             status_code=503,
             detail="PayPur payment gateway is currently disabled (PAYPUR_ENABLED=false) pending merchant verification.",
@@ -367,7 +379,7 @@ async def initiate_paypur_payment(
     order_id = f"pp_ord_{uuid.uuid4().hex[:16]}"
     now = time.time()
 
-    base_url = settings.PAYPUR_BASE_URL or "https://upi.paypur.in"
+    base_url = effective_gateway["paypur_base_url"]
 
     host_base = str(request.base_url).rstrip("/")
     surl = settings.PAYPUR_SUCCESS_URL or f"{host_base}/api/v1/payments/paypur/callback"
@@ -1475,16 +1487,17 @@ async def admin_get_paypur_config(
     """Retrieves PayPur configuration without exposing raw API keys or signing secrets."""
     await _require_verified_admin_jwt(authorization, require_db_user=True)
     cfg = _get_active_gateway_settings()
+    effective = _effective_paypur_config()
     raw_key = settings.PAYPUR_API_KEY
     masked_key = f"{raw_key[:4]}****{raw_key[-4:]}" if len(raw_key) > 8 else ("****" if raw_key else "")
     return {
         "primary_gateway": cfg.get("primary_gateway", "PAYPUR"),
-        "paypur_enabled": bool(settings.PAYPUR_ENABLED),
+        "paypur_enabled": effective["paypur_enabled"],
         "payu_enabled": False,
         "fallback_direct_upi_enabled": False,
         "legacy_razorpay_read_only": True,
-        "paypur_base_url": settings.PAYPUR_BASE_URL,
-        "base_url": settings.PAYPUR_BASE_URL,
+        "paypur_base_url": effective["paypur_base_url"],
+        "base_url": effective["paypur_base_url"],
         "api_key_configured": bool(settings.PAYPUR_API_KEY),
         "api_key_masked": masked_key,
         "masked_api_key": masked_key,
@@ -1533,14 +1546,24 @@ async def admin_update_paypur_config(
     with connect_write_tx() as c:
         c.execute(
             """
-            INSERT OR REPLACE INTO payment_gateway_settings (
+            INSERT INTO payment_gateway_settings (
                 id, primary_gateway, payu_enabled, payu_env, direct_upi_fallback_enabled,
-                merchant_key_configured, merchant_salt_configured, updated_by, updated_at
-            ) VALUES ('global_gateway_config', 'PAYPUR', 0, 'TEST', 0, ?, ?, ?, ?)
+                merchant_key_configured, merchant_salt_configured, paypur_enabled,
+                paypur_base_url, updated_by, updated_at
+            ) VALUES ('global_gateway_config', 'PAYPUR', 0, 'TEST', 0, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                merchant_key_configured=excluded.merchant_key_configured,
+                merchant_salt_configured=excluded.merchant_salt_configured,
+                paypur_enabled=excluded.paypur_enabled,
+                paypur_base_url=excluded.paypur_base_url,
+                updated_by=excluded.updated_by,
+                updated_at=excluded.updated_at
             """,
             (
                 1 if bool(settings.PAYPUR_API_KEY) else 0,
                 1 if bool(settings.PAYPUR_SIGNING_SECRET) else 0,
+                1 if body.paypur_enabled else 0,
+                validated_base_url,
                 admin_actor,
                 now,
             ),
