@@ -172,7 +172,7 @@ def _sanitize_paypur_tx_for_api(tx: Dict[str, Any]) -> Dict[str, Any]:
     return sanitized
 
 
-def _merchant_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any]) -> tuple[bool, str]:
+def _merchant_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any], expected_txn_id: Optional[str] = None) -> tuple[bool, str]:
     """
     Validates authenticated PayPur merchant-status payload against local transaction record.
     Checks ok=True, status='paid', matching order_id (if supplied), and matching amount (if supplied).
@@ -186,6 +186,11 @@ def _merchant_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any]) 
     m_order_id = str(status_res.get("order_id") or "").strip()
     if m_order_id and m_order_id != str(tx.get("order_id") or "").strip():
         return False, f"Merchant status order_id mismatch: expected '{tx.get('order_id')}', got '{m_order_id}'."
+
+    m_txn_id = str(status_res.get("txn_id") or "").strip()
+    expected_txn = str(expected_txn_id or tx.get("txn_id") or "").strip()
+    if m_txn_id and expected_txn and m_txn_id != expected_txn:
+        return False, f"Merchant status txn_id mismatch: expected '{expected_txn}', got '{m_txn_id}'."
 
     m_amount = status_res.get("amount")
     if m_amount is not None and str(m_amount).strip() != "":
@@ -1072,7 +1077,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
 
     # 4. Strict Independent Merchant Status Verification (outside DB write lock)
     merchant_status_res = _verify_paypur_merchant_status(txn_id or tx.get("txn_id") or order_id, api_key, base_url)
-    is_merchant_verified, merchant_verify_reason = _merchant_status_matches_tx(merchant_status_res, tx)
+    is_merchant_verified, merchant_verify_reason = _merchant_status_matches_tx(merchant_status_res, tx, txn_id or tx.get("txn_id") or order_id)
     merchant_reported_status = str(merchant_status_res.get("status") or "").strip().lower() if merchant_status_res.get("ok") is True else ""
 
     if status_str in ("success", "paid") and is_merchant_verified:
@@ -1436,7 +1441,7 @@ def reconcile_pending_paypur_transactions_once() -> List[Dict[str, Any]]:
             c.execute("UPDATE paypur_transactions SET updated_at=? WHERE order_id=? AND status IN ('INITIATED', 'PENDING')",
                       (time.time(), tx["order_id"]))
         status_res = _verify_paypur_merchant_status(target_txn_id, api_key, base_url)
-        is_ok, _ = _merchant_status_matches_tx(status_res, tx)
+        is_ok, _ = _merchant_status_matches_tx(status_res, tx, target_txn_id)
         if is_ok:
             resolved_txn = (status_res.get("txn_id") or target_txn_id).strip()
             res = _settle_paypur_transaction_atomically(
