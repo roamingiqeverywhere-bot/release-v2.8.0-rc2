@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import sqlite3
 import time
@@ -132,6 +133,8 @@ def normalize_city_identifier(input_str: str) -> Optional[Tuple[str, str]]:
     return None
 
 class PrivateBusRouteService:
+    logger = logging.getLogger(__name__)
+
     def __init__(self):
         if not is_production_environment() or settings.should_auto_migrate_on_startup():
             try:
@@ -468,6 +471,21 @@ class PrivateBusRouteService:
         dest_id, _ = norm_dest
 
         with connect() as c:
+            # Older production schemas may be missing the approval column added
+            # by migration 003. Never bypass approval filtering in that state:
+            # return no inventory until the schema is migrated, rather than 500.
+            schedule_columns = {
+                row["name"] for row in c.execute(
+                    "PRAGMA table_info(private_bus_schedules)"
+                ).fetchall()
+            }
+            if "approval_status" not in schedule_columns:
+                self.logger.error(
+                    "Private bus search unavailable: private_bus_schedules.approval_status "
+                    "is missing; apply the approved database migration before serving inventory."
+                )
+                return []
+
             rows = c.execute("""
             SELECT
                 s.id,

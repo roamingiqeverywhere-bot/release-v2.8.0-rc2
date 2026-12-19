@@ -30,6 +30,22 @@ class TestPrivateBusRoutes(unittest.TestCase):
     def setUp(self):
         bus_route_service.seed_private_bus_database()
 
+    def test_legacy_schema_without_approval_status_fails_closed(self):
+        original_path = settings.DATABASE_PATH
+        with tempfile.TemporaryDirectory() as legacy_dir:
+            settings.DATABASE_PATH = os.path.join(legacy_dir, "legacy_bus.db")
+            try:
+                with connect() as c:
+                    c.execute("CREATE TABLE private_bus_schedules (id TEXT PRIMARY KEY)")
+                # A legacy schema must not trigger an SQL error or expose
+                # schedules without the approval gate.
+                self.assertEqual(
+                    bus_route_service.search_private_buses("Beed", "Pune"),
+                    [],
+                )
+            finally:
+                settings.DATABASE_PATH = original_path
+
     def test_city_normalization(self):
         # Test alias normalization for Chhatrapati Sambhajinagar / Aurangabad
         norm_aur = normalize_city_identifier("Aurangabad")
