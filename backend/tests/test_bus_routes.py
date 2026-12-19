@@ -3,6 +3,12 @@ import tempfile
 import unittest
 from backend.app.core.config import settings
 from backend.app.services.bus_route_service import bus_route_service, normalize_city_identifier
+from backend.app.core.db import connect
+from backend.app.api.endpoints.bus_routes import (
+    BusScheduleUpsertRequest,
+    list_all_bus_schedules,
+    upsert_bus_schedule,
+)
 
 _temp_dir = None
 _orig_db_path = settings.DATABASE_PATH
@@ -157,6 +163,95 @@ class TestPrivateBusRoutes(unittest.TestCase):
         self.assertEqual(beed_pune["operator_count"], 5)
         pune_mumbai = next(r for r in summary if r["origin_city_id"] == "loc_pune" and r["destination_city_id"] == "loc_mumbai")
         self.assertEqual(pune_mumbai["operator_count"], 5)
+
+
+class TestBusInventoryTruth(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_live_inventory_is_not_estimated(self):
+        with connect() as c:
+            row = c.execute(
+                "SELECT id, live_available_seats, is_live_connected FROM private_bus_schedules LIMIT 1"
+            ).fetchone()
+            schedule_id = row["id"]
+            original_live_seats = row["live_available_seats"]
+            original_live_connected = row["is_live_connected"]
+            c.execute(
+                "UPDATE private_bus_schedules SET live_available_seats=NULL, is_live_connected=0 WHERE id=?",
+                (schedule_id,),
+            )
+
+        try:
+            response = await list_all_bus_schedules()
+            schedule = next(item for item in response["buses"] if item["id"] == schedule_id)
+            self.assertIsNone(schedule["available_seats"])
+            self.assertEqual(schedule["availability_status"], "UNAVAILABLE")
+        finally:
+            # Do not leak the temporary inventory state into later seeded tests.
+            with connect() as c:
+                c.execute(
+                    "UPDATE private_bus_schedules SET live_available_seats=?, is_live_connected=? WHERE id=?",
+                    (original_live_seats, original_live_connected, schedule_id),
+                )
+
+    async def test_schedule_metadata_edit_preserves_live_inventory(self):
+        with connect() as c:
+            row = c.execute(
+                """SELECT s.*, r.origin_name AS test_origin, r.destination_name AS test_destination
+                   FROM private_bus_schedules s
+                   JOIN private_bus_routes r ON r.id=s.route_id
+                   LIMIT 1"""
+            ).fetchone()
+            original = dict(row)
+            schedule_id = row["id"]
+            c.execute(
+                "UPDATE private_bus_schedules SET live_available_seats=7, is_live_connected=1 WHERE id=?",
+                (schedule_id,),
+            )
+
+        request = BusScheduleUpsertRequest(
+            id=schedule_id,
+            operator_id=row["operator_id"],
+            operator_name=row["operator_name"],
+            origin=row["test_origin"],
+            destination=row["test_destination"],
+            bus_type=row["bus_type"],
+            departure_time=row["departure_time"],
+            arrival_time=row["arrival_time"],
+            duration=row["duration"],
+            price_inr=int(row["min_fare_inr"]),
+            total_seats=30,
+            is_active=True,
+        )
+        try:
+            await upsert_bus_schedule(
+                request,
+                current_user={"role": "ADMIN", "operator_id": "admin", "sub": "admin"},
+            )
+
+            with connect() as c:
+                updated = c.execute(
+                    "SELECT live_available_seats, is_live_connected FROM private_bus_schedules WHERE id=?",
+                    (schedule_id,),
+                ).fetchone()
+            self.assertEqual(updated["live_available_seats"], 7)
+            self.assertEqual(updated["is_live_connected"], 1)
+        finally:
+            # This test edits a seeded schedule. Restore the complete fixture so
+            # later route/fare tests cannot observe the test's temporary changes.
+            restore_columns = (
+                "operator_id", "operator_name", "bus_type", "vehicle_type",
+                "departure_time", "arrival_time", "duration", "min_fare_inr",
+                "max_fare_inr", "typical_capacity", "data_source",
+                "verification_status", "approval_status", "is_active",
+                "is_live_connected", "live_available_seats", "booking_mode",
+                "updated_at", "last_updated_iso",
+            )
+            assignments = ", ".join(f"{column}=?" for column in restore_columns)
+            values = [original[column] for column in restore_columns]
+            with connect() as c:
+                c.execute(
+                    f"UPDATE private_bus_schedules SET {assignments} WHERE id=?",
+                    (*values, schedule_id),
+                )
 
 if __name__ == '__main__':
     unittest.main()

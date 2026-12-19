@@ -57,7 +57,7 @@ class BusScheduleUpsertRequest(BaseModel):
     duration: str = "8h 30m"
     price_inr: int = 850
     total_seats: int = 30
-    available_seats: int = 18
+    available_seats: Optional[int] = None
     is_active: bool = True
 
 
@@ -138,7 +138,9 @@ async def list_all_bus_schedules(
         cap_raw = str(d.get("typical_capacity") or "30")
         digits = "".join(ch for ch in cap_raw if ch.isdigit())
         seats = int(digits) if digits else 30
-        avail = d.get("live_available_seats") if d.get("live_available_seats") is not None else max(4, seats // 2)
+        live_seats = d.get("live_available_seats")
+        inventory_confirmed = bool(d.get("is_live_connected")) and live_seats is not None
+        avail = int(live_seats) if inventory_confirmed else None
         items.append({
             "id": d["id"],
             "route_id": d["route_id"],
@@ -156,6 +158,7 @@ async def list_all_bus_schedules(
             "price_inr": d["min_fare_inr"],
             "total_seats": seats,
             "available_seats": avail,
+            "availability_status": "LIVE_CONFIRMED" if inventory_confirmed else "UNAVAILABLE",
             "verification_status": d.get("verification_status", "OPERATOR_VERIFIED"),
             "approval_status": d.get("approval_status", "APPROVED"),
             "is_active": bool(d.get("is_active", 1)),
@@ -187,11 +190,24 @@ async def upsert_bus_schedule(
 
     with connect() as c:
         existing_sched = c.execute(
-            "SELECT operator_id, approval_status FROM private_bus_schedules WHERE id=?",
+            """SELECT operator_id, approval_status, route_id, live_available_seats, is_live_connected
+               FROM private_bus_schedules WHERE id=?""",
             (sched_id,),
         ).fetchone()
         if existing_sched and not is_admin and existing_sched["operator_id"] != caller_op_id:
             raise HTTPException(status_code=403, detail="Access denied: You do not own this bus schedule.")
+
+        # Metadata edits must not reset provider inventory. New schedules only
+        # expose inventory when the operator explicitly supplies a seat count.
+        if existing_sched:
+            # Keep the schedule attached to its existing canonical route. A derived
+            # route ID may differ from the seeded route ID for the same city pair.
+            route_id = existing_sched["route_id"]
+            live_available_seats = existing_sched["live_available_seats"]
+            live_connected = int(bool(existing_sched["is_live_connected"]) and live_available_seats is not None)
+        else:
+            live_available_seats = req.available_seats
+            live_connected = int(req.available_seats is not None)
 
         if is_admin:
             approval_status = "APPROVED"
@@ -210,12 +226,33 @@ async def upsert_bus_schedule(
         """, (route_id, norm_o[0], norm_d[0], norm_o[1], norm_d[1], req.duration, now, now))
 
         c.execute("""
-            INSERT OR REPLACE INTO private_bus_schedules (
+            INSERT INTO private_bus_schedules (
                 id, route_id, operator_id, operator_name, bus_type, vehicle_type, departure_time, arrival_time,
                 duration, min_fare_inr, max_fare_inr, typical_capacity, data_source,
                 verification_status, approval_status, is_active, is_live_connected, live_available_seats,
                 booking_mode, updated_at, last_updated_iso
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPERATOR_PORTAL', ?, ?, ?, 1, ?, 'DIRECT_BOOKING', ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPERATOR_PORTAL', ?, ?, ?, ?, ?, 'DIRECT_BOOKING', ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                route_id=excluded.route_id,
+                operator_id=excluded.operator_id,
+                operator_name=excluded.operator_name,
+                bus_type=excluded.bus_type,
+                vehicle_type=excluded.vehicle_type,
+                departure_time=excluded.departure_time,
+                arrival_time=excluded.arrival_time,
+                duration=excluded.duration,
+                min_fare_inr=excluded.min_fare_inr,
+                max_fare_inr=excluded.max_fare_inr,
+                typical_capacity=excluded.typical_capacity,
+                data_source=excluded.data_source,
+                verification_status=excluded.verification_status,
+                approval_status=excluded.approval_status,
+                is_active=excluded.is_active,
+                is_live_connected=excluded.is_live_connected,
+                live_available_seats=excluded.live_available_seats,
+                booking_mode=excluded.booking_mode,
+                updated_at=excluded.updated_at,
+                last_updated_iso=excluded.last_updated_iso
         """, (
             sched_id,
             route_id,
@@ -232,7 +269,8 @@ async def upsert_bus_schedule(
             verif_status,
             approval_status,
             is_active_int,
-            req.available_seats,
+            live_connected,
+            live_available_seats,
             now,
             iso_now,
         ))
@@ -253,7 +291,8 @@ async def upsert_bus_schedule(
             "duration": req.duration.strip(),
             "price_inr": req.price_inr,
             "total_seats": req.total_seats,
-            "available_seats": req.available_seats,
+            "available_seats": live_available_seats if live_connected else None,
+            "availability_status": "LIVE_CONFIRMED" if live_connected else "UNAVAILABLE",
             "approval_status": approval_status,
             "is_active": bool(is_active_int),
         },
