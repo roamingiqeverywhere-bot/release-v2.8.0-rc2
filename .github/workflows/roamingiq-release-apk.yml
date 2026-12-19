@@ -17,7 +17,9 @@ permissions:
 
 jobs:
   build-signed-release:
-    name: Build & Verify Signed Production Release APK (2.8.1)
+    # Production Android builds/signing must run on an approved external/local runner, never GitHub-hosted.
+    if: ${{ false }}
+    name: Build & Verify Signed Production Release APK (2.8.1) — DISABLED
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
