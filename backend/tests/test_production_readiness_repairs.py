@@ -331,6 +331,9 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(sqlite_tables), 33)
         missing_in_pg = sqlite_tables - pg_tables
         self.assertEqual(missing_in_pg, set(), f"Tables missing in postgres_schema.sql: {missing_in_pg}")
+        self.assertIn("booking_quotes", sqlite_tables)
+        self.assertIn("booking_quotes", pg_tables)
+        self.assertIn("checkout_date", pg_sql)
 
 
 if __name__ == "__main__":
