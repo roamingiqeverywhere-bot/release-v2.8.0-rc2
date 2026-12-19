@@ -305,18 +305,28 @@ async def create_booking(
 
     log_security_event("BOOKING_CREATED", user_id, current_user.get("role", "CUSTOMER"), "SUCCESS", f"Booking {booking_id} created for {body.item_title}", target_resource_id=booking_id)
 
+    # The primary booking transaction has already committed. Firestore is a
+    # secondary sync target and must never turn a successfully-created booking
+    # into an HTTP 500 response (which could cause duplicate customer retries).
     if firestore_sync.enabled:
-        await firestore_sync.sync_booking({
-            "id": booking_id,
-            "user_id": user_id,
-            "item_title": body.item_title,
-            "category": cat_upper,
-            "amount_paid_inr": server_amount_inr,
-            "status": initial_status,
-            "date": body.date,
-            "reference_number": ref_no,
-            "operator_id": body.operator_id
-        })
+        try:
+            await firestore_sync.sync_booking({
+                "id": booking_id,
+                "user_id": user_id,
+                "item_title": body.item_title,
+                "category": cat_upper,
+                "amount_paid_inr": server_amount_inr,
+                "status": initial_status,
+                "date": body.date,
+                "reference_number": ref_no,
+                "operator_id": booking_operator_id
+            })
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception(
+                "Booking %s was committed but secondary Firestore sync failed",
+                booking_id
+            )
 
     return {
         "status": "SUCCESS",
