@@ -190,7 +190,7 @@ async def upsert_bus_schedule(
 
     with connect() as c:
         existing_sched = c.execute(
-            """SELECT operator_id, approval_status, live_available_seats, is_live_connected
+            """SELECT operator_id, approval_status, route_id, live_available_seats, is_live_connected
                FROM private_bus_schedules WHERE id=?""",
             (sched_id,),
         ).fetchone()
@@ -200,6 +200,9 @@ async def upsert_bus_schedule(
         # Metadata edits must not reset provider inventory. New schedules only
         # expose inventory when the operator explicitly supplies a seat count.
         if existing_sched:
+            # Keep the schedule attached to its existing canonical route. A derived
+            # route ID may differ from the seeded route ID for the same city pair.
+            route_id = existing_sched["route_id"]
             live_available_seats = existing_sched["live_available_seats"]
             live_connected = int(bool(existing_sched["is_live_connected"]) and live_available_seats is not None)
         else:
