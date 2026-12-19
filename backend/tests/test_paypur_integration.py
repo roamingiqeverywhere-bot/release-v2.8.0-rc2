@@ -638,6 +638,16 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             authorization=self.superadmin_bearer,
         )
         self.assertEqual(upd["status"], "SUCCESS")
+        # Admin configuration must persist and be reflected by the GET endpoint.
+        cfg_after_update = await admin_get_paypur_config(authorization=self.admin_bearer)
+        self.assertFalse(cfg_after_update["paypur_enabled"])
+        self.assertEqual(cfg_after_update["paypur_base_url"], "https://upi.paypur.in")
+        with connect() as c:
+            persisted_cfg = c.execute(
+                "SELECT paypur_enabled, paypur_base_url FROM payment_gateway_settings WHERE id='global_gateway_config'"
+            ).fetchone()
+        self.assertEqual(persisted_cfg["paypur_enabled"], 0)
+        self.assertEqual(persisted_cfg["paypur_base_url"], "https://upi.paypur.in")
 
         # Historical payment history remains readable and preserves RAZORPAY, PAYU, DIRECT_UPI classifications
         history = await payments_mod.get_payment_history("user_paypur_test", current_user=self.customer)
