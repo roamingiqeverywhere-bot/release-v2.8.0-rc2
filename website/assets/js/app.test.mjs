@@ -27,6 +27,7 @@ test("admin bus editor requires and submits an approved operator assignment", ()
   assert.match(form, /name="operator_id" required/);
   assert.match(source, /async function openBusScheduleEditor\(id\)/);
   assert.match(source, /await loadApprovedOperatorOptions\(select,x\.operator_id\|\|""\)/);
+  assert.match(source, /approved=rows\.filter\(o=>String\(o\.status\|\|""\)\.toUpperCase\(\)==="APPROVED"\)/);
   assert.match(source, /Select an operator before saving this bus schedule/);
   assert.match(source, /b\.operator_id=operatorId/);
 });
