@@ -163,6 +163,9 @@ jobs:
         run: |
           python3 backend/database/migrations/migrate.py --validate
 
+      - name: Run Website JavaScript Regression Tests
+        run: node --test website/assets/js/app.test.mjs
+
       - name: Run Backend Unit Tests
         env:
           PYTHONPATH: .:backend
