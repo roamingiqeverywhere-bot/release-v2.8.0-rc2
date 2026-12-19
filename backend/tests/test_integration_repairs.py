@@ -71,6 +71,17 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
                 """,
                 ("user_repair_2", "repair2@roamingiq.in", p_hash, salt, "Other Traveler", "8888888888", time.time()),
             )
+            c.executemany(
+                """
+                INSERT OR REPLACE INTO package_departures
+                    (id, package_id, departure_date, available_slots, total_capacity, status)
+                VALUES (?, ?, ?, ?, ?, 'AVAILABLE')
+                """,
+                [
+                    ("dep_pkg_goa_repair_20261220", "pkg_goa_group", "2026-12-20", 20, 20),
+                    ("dep_pkg_hampi_repair_20261225", "pkg_hampi_heritage", "2026-12-25", 20, 20),
+                ],
+            )
 
         cls.user1_ctx = {
             "user_id": "user_repair_1",
