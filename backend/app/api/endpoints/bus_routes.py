@@ -189,6 +189,14 @@ async def upsert_bus_schedule(
     iso_now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
 
     with connect() as c:
+        schedule_columns = {
+            row["name"] for row in c.execute("PRAGMA table_info(private_bus_schedules)").fetchall()
+        }
+        if "approval_status" not in schedule_columns:
+            raise HTTPException(
+                status_code=503,
+                detail="Bus schedule inventory is unavailable until the approval schema migration is applied.",
+            )
         existing_sched = c.execute(
             """SELECT operator_id, approval_status, route_id, live_available_seats, is_live_connected
                FROM private_bus_schedules WHERE id=?""",
@@ -225,55 +233,47 @@ async def upsert_bus_schedule(
             ) VALUES (?, ?, ?, ?, ?, 300, ?, 1, ?, ?)
         """, (route_id, norm_o[0], norm_d[0], norm_o[1], norm_d[1], req.duration, now, now))
 
-        c.execute("""
-            INSERT INTO private_bus_schedules (
-                id, route_id, operator_id, operator_name, bus_type, vehicle_type, departure_time, arrival_time,
-                duration, min_fare_inr, max_fare_inr, typical_capacity, data_source,
-                verification_status, approval_status, is_active, is_live_connected, live_available_seats,
-                booking_mode, updated_at, last_updated_iso
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPERATOR_PORTAL', ?, ?, ?, ?, ?, 'DIRECT_BOOKING', ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                route_id=excluded.route_id,
-                operator_id=excluded.operator_id,
-                operator_name=excluded.operator_name,
-                bus_type=excluded.bus_type,
-                vehicle_type=excluded.vehicle_type,
-                departure_time=excluded.departure_time,
-                arrival_time=excluded.arrival_time,
-                duration=excluded.duration,
-                min_fare_inr=excluded.min_fare_inr,
-                max_fare_inr=excluded.max_fare_inr,
-                typical_capacity=excluded.typical_capacity,
-                data_source=excluded.data_source,
-                verification_status=excluded.verification_status,
-                approval_status=excluded.approval_status,
-                is_active=excluded.is_active,
-                is_live_connected=excluded.is_live_connected,
-                live_available_seats=excluded.live_available_seats,
-                booking_mode=excluded.booking_mode,
-                updated_at=excluded.updated_at,
-                last_updated_iso=excluded.last_updated_iso
-        """, (
-            sched_id,
-            route_id,
-            target_op_id,
-            req.operator_name.strip(),
-            req.bus_type.strip(),
-            req.bus_type.strip(),
-            req.departure_time.strip(),
-            req.arrival_time.strip(),
-            req.duration.strip(),
-            req.price_inr,
-            int(req.price_inr * 1.15),
-            f"{req.total_seats} seats",
-            verif_status,
-            approval_status,
-            is_active_int,
-            live_connected,
-            live_available_seats,
-            now,
-            iso_now,
-        ))
+        # Older production schemas may not yet contain vehicle_type. The
+        # public response can safely fall back to bus_type, so omit that
+        # optional column until the schema is upgraded rather than failing
+        # the entire admin/operator save.
+        schedule_values = {
+            "id": sched_id,
+            "route_id": route_id,
+            "operator_id": target_op_id,
+            "operator_name": req.operator_name.strip(),
+            "bus_type": req.bus_type.strip(),
+            "departure_time": req.departure_time.strip(),
+            "arrival_time": req.arrival_time.strip(),
+            "duration": req.duration.strip(),
+            "min_fare_inr": req.price_inr,
+            "max_fare_inr": int(req.price_inr * 1.15),
+            "typical_capacity": f"{req.total_seats} seats",
+            "data_source": "OPERATOR_PORTAL",
+            "verification_status": verif_status,
+            "approval_status": approval_status,
+            "is_active": is_active_int,
+            "is_live_connected": live_connected,
+            "live_available_seats": live_available_seats,
+            "booking_mode": "DIRECT_BOOKING",
+            "updated_at": now,
+            "last_updated_iso": iso_now,
+        }
+        if "vehicle_type" in schedule_columns:
+            schedule_values["vehicle_type"] = req.bus_type.strip()
+
+        insert_columns = ", ".join(schedule_values)
+        placeholders = ", ".join("?" for _ in schedule_values)
+        update_assignments = ", ".join(
+            f"{column}=excluded.{column}"
+            for column in schedule_values
+            if column != "id"
+        )
+        c.execute(
+            f"INSERT INTO private_bus_schedules ({insert_columns}) "
+            f"VALUES ({placeholders}) ON CONFLICT(id) DO UPDATE SET {update_assignments}",
+            tuple(schedule_values.values()),
+        )
     log_security_event("BUS_SCHEDULE_UPSERTED", caller_op_id, role, "SUCCESS", f"Bus schedule {sched_id} saved ({approval_status})", target_resource_id=sched_id)
     return {
         "status": "success",
