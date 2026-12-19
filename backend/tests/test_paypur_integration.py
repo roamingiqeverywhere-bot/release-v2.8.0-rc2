@@ -519,7 +519,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         self.assertEqual(ldg_cnt, 1)
         self.assertEqual(inv_cnt, 1)
 
-    async def test_07_app_closure_delayed_reconciliation_and_admin_reconciliation_shared_atomic_service(self):
+    async def test_09_app_closure_delayed_reconciliation_and_admin_reconciliation_shared_atomic_service(self):
         """App closure / missed callback is recovered by background worker & admin reconcile stays idempotent with zero duplicate ledger rows."""
         with connect_write_tx() as c:
             c.execute(
@@ -547,7 +547,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         self.assertEqual(bk["status"], "CONFIRMED")
         self.assertEqual(ldg_cnt, 1)
 
-    async def test_08_admin_and_superadmin_governance_secret_redaction_and_historical_preservation(self):
+    async def test_10_admin_and_superadmin_governance_secret_redaction_and_historical_preservation(self):
         """
         - Customers and operators are blocked from PayPur admin endpoints (403).
         - Normal admins can inspect masked config and transactions, but CANNOT modify sensitive PayPur gateway config (403).
@@ -623,7 +623,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         html_content = html_resp.body.decode("utf-8")
         self.assertNotIn('"><script>alert(1)</script>', html_content)
 
-    def test_09_migrations_001_to_012_fresh_and_upgrade_safety(self):
+    def test_11_migrations_001_to_012_fresh_and_upgrade_safety(self):
         """Validates migrations 001-012 are strictly additive and apply cleanly to a fresh SQLite DB while preserving historical rows."""
         self.assertEqual(migration_runner.run_migration(validate_only=True), 0)
         with tempfile.TemporaryDirectory() as mig_dir:
