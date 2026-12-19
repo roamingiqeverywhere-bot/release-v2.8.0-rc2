@@ -7,13 +7,9 @@ on:
       - main
     paths:
       - "app/build.gradle.kts"
+      - "app/**"
       - "verify_production_signing.py"
       - ".github/workflows/roamingiq-release-apk.yml"
-      - "app/src/**"
-      - "backend/app/**"
-      - "backend/tests/**"
-      - "website/**"
-      - ".github/workflows/publish-roamingiq-website.yml"
 
 permissions:
   actions: write
