@@ -410,7 +410,34 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             r2 = _process_paypur_settlement({"order_id": o2, "txn_id": "pp_shared_txn", "status": "paid", "amount": "6375.00", "signature": sig2})
             self.assertEqual(r2["status"], "REPLAY_REJECTED")
 
-    def test_06_expired_package_reservation_cannot_be_settled_and_inventory_is_restored(self):
+    async def test_06_expired_package_reservation_cannot_start_paypur_checkout(self):
+        """Expired package holds are cancelled and rejected before contacting PayPur."""
+        with connect_write_tx() as c:
+            c.execute(
+                "UPDATE bookings SET reservation_expires_at=? WHERE id='bk_paypur_goa_1'",
+                (time.time() - 5,),
+            )
+            c.execute(
+                """
+                INSERT INTO package_departures (
+                    id, package_id, departure_date, available_slots, total_capacity, status
+                ) VALUES ('dep_expired_initiate', 'pkg_goa_paypur', '2026-12-25', 4, 5, 'AVAILABLE')
+                """
+            )
+        with self.assertRaises(HTTPException) as expired_ctx:
+            await initiate_paypur_payment(
+                DummyRequest({}),
+                PayPurInitiateRequest(booking_id="bk_paypur_goa_1", category="PACKAGE"),
+                current_user=self.customer,
+            )
+        self.assertEqual(expired_ctx.exception.status_code, 409)
+        with connect() as c:
+            booking = c.execute("SELECT status FROM bookings WHERE id='bk_paypur_goa_1'").fetchone()
+            departure = c.execute("SELECT available_slots FROM package_departures WHERE id='dep_expired_initiate'").fetchone()
+        self.assertEqual(booking["status"], "CANCELLED")
+        self.assertEqual(departure["available_slots"], 5)
+
+    def test_07_expired_package_reservation_cannot_be_settled_and_inventory_is_restored(self):
         """A verified PayPur payment arriving after the hold deadline cannot confirm the booking."""
         now = time.time()
         with connect_write_tx() as c:
@@ -457,7 +484,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         self.assertEqual(departure["available_slots"], 5)
         self.assertEqual(tx["verification_status"], "BOOKING_NOT_PAYABLE")
 
-    def test_07_concurrent_settlement_creates_exactly_one_ledger_and_invoice(self):
+    def test_08_concurrent_settlement_creates_exactly_one_ledger_and_invoice(self):
         """Parallel settlement attempts on the same booking produce exactly one ledger entry and one invoice."""
         with connect_write_tx() as c:
             c.execute(
