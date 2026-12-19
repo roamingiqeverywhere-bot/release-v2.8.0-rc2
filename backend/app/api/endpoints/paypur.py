@@ -187,6 +187,28 @@ def _merchant_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any]) 
     return True, "VERIFIED"
 
 
+def _merchant_terminal_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any]) -> bool:
+    """Validates identity and amount for authenticated non-paid terminal statuses."""
+    if status_res.get("ok") is not True:
+        return False
+    expected_order = str(tx.get("order_id") or "").strip()
+    returned_order = str(status_res.get("order_id") or "").strip()
+    if returned_order and returned_order != expected_order:
+        return False
+    returned_txn = str(status_res.get("txn_id") or "").strip()
+    existing_txn = str(tx.get("txn_id") or "").strip()
+    if returned_txn and existing_txn and returned_txn != existing_txn:
+        return False
+    returned_amount = status_res.get("amount")
+    if returned_amount not in (None, ""):
+        try:
+            if abs(float(returned_amount) - float(tx.get("amount_inr") or 0.0)) > 0.01:
+                return False
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
 def _verify_paypur_merchant_status(txn_id: str, api_key: str, base_url: str) -> Dict[str, Any]:
     """
     Calls PayPur authenticated merchant status endpoint:
@@ -894,7 +916,9 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
     status_str = (callback_data.get("status") or "").strip().lower()
     amount_str = (callback_data.get("amount") or "0").strip()
     received_signature = (callback_data.get("signature") or "").strip()
-    event_id = (callback_data.get("event_id") or "").strip() or f"paypur_cb:{order_id}:{txn_id or 'none'}:{status_str}"
+    supplied_event_id = str(callback_data.get("event_id") or "").strip()
+    canonical_event = "|".join((order_id, txn_id, status_str, amount_str, received_signature))
+    event_id = supplied_event_id or ("paypur_cb:" + hashlib.sha256(canonical_event.encode("utf-8")).hexdigest())
     now = time.time()
 
     base_url = settings.PAYPUR_BASE_URL or "https://upi.paypur.in"
@@ -1067,7 +1091,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             except Exception:
                 pass
             raise
-    elif merchant_reported_status in ("cancelled", "canceled") and status_res.get("ok") is True:
+    elif merchant_reported_status in ("cancelled", "canceled") and _merchant_terminal_status_matches_tx(status_res, tx):
         with connect_write_tx() as c:
             c.execute(
                 """
@@ -1092,7 +1116,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             "order_id": order_id,
             "booking_id": booking_id,
         }
-    elif merchant_reported_status in ("failed", "failure", "expired") and status_res.get("ok") is True:
+    elif merchant_reported_status in ("failed", "failure", "expired") and _merchant_terminal_status_matches_tx(status_res, tx):
         with connect_write_tx() as c:
             c.execute(
                 """
