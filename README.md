@@ -7,7 +7,7 @@ RoamingIQ is a native **Android (Kotlin + Jetpack Compose)** travel planning, In
 ## Architecture Overview
 
 - **Android App (`app/`)**: Kotlin, Jetpack Compose, Material 3, Coil, Retrofit/OkHttp, Credential Manager, Robolectric UI tests.
-  - Application ID: `com.roamingiq.app.next`
+  - Application ID: `com.roamingiq.app.v2`
   - Version: `2.8.1` (`versionCode = 273`, single source of truth via `AppVersionInfo`)
   - Primary 5-tab navigation: **Home**, **Explore**, **Plan**, **My Trips**, **Profile** (+ **Connect** for Traveler Stories & Messages).
 - **Backend (`backend/`)**: FastAPI, SQLite (local/dev) & PostgreSQL/Neon (production), additive SQL migrations (`001`–`009`), server-side Gemini AI Planner, and destination catalog seeding.
