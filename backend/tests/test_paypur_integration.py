@@ -652,8 +652,8 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         html_content = html_resp.body.decode("utf-8")
         self.assertNotIn('"><script>alert(1)</script>', html_content)
 
-    def test_11_migrations_001_to_012_fresh_and_upgrade_safety(self):
-        """Validates migrations 001-012 are strictly additive and apply cleanly to a fresh SQLite DB while preserving historical rows."""
+    def test_11_migrations_001_to_013_fresh_and_upgrade_safety(self):
+        """Validates migrations 001-013 are strictly additive and apply cleanly to a fresh SQLite DB while preserving historical rows."""
         self.assertEqual(migration_runner.run_migration(validate_only=True), 0)
         with tempfile.TemporaryDirectory() as mig_dir:
             fresh_db = os.path.join(mig_dir, "fresh_migrations.db")
@@ -667,7 +667,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
                 self.assertEqual(rc_again, 0)
                 with connect() as c:
                     applied = c.execute("SELECT COUNT(*) AS n FROM schema_migrations").fetchone()["n"]
-                self.assertEqual(applied, 12)
+                self.assertEqual(applied, 13)
             finally:
                 settings.DATABASE_PATH = orig
 
