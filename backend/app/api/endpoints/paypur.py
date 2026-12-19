@@ -1097,10 +1097,10 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                 """
                 UPDATE paypur_transactions
                 SET txn_id=COALESCE(NULLIF(?, ''), txn_id), status='CANCELLED', verification_status='CANCELLED',
-                    response_json=?, callback_at=?, updated_at=?
+                    callback_at=?, updated_at=?
                 WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
                 """,
-                (txn_id, json.dumps(callback_data), now, now, order_id),
+                (txn_id, now, now, order_id),
             )
             c.execute(
                 """
@@ -1122,10 +1122,10 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                 """
                 UPDATE paypur_transactions
                 SET txn_id=COALESCE(NULLIF(?, ''), txn_id), status='FAILED', verification_status='FAILED',
-                    response_json=?, callback_at=?, updated_at=?
+                    callback_at=?, updated_at=?
                 WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
                 """,
-                (txn_id, json.dumps(callback_data), now, now, order_id),
+                (txn_id, now, now, order_id),
             )
             c.execute(
                 """
@@ -1147,10 +1147,10 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                 """
                 UPDATE paypur_transactions
                 SET txn_id=COALESCE(NULLIF(?, ''), txn_id), status='PENDING', verification_status='PENDING_MERCHANT_VERIFICATION',
-                    response_json=?, callback_at=?, updated_at=?
+                    callback_at=?, updated_at=?
                 WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
                 """,
-                (txn_id, json.dumps(callback_data), now, now, order_id),
+                (txn_id, now, now, order_id),
             )
             c.execute(
                 """
