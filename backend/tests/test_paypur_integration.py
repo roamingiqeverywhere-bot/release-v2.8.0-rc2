@@ -321,6 +321,25 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             })
         self.assertEqual(fail_res["status"], "FAILED")
 
+        # 6b. A failed callback with unavailable merchant verification must remain reconcilable.
+        sig_unverified_fail = calculate_paypur_callback_signature(
+            "pp_txn_unverified_fail", order_id, "failed", "6375.00", settings.PAYPUR_SIGNING_SECRET
+        )
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": False, "error": "provider timeout"}):
+            unverified_fail = _process_paypur_settlement({
+                "order_id": order_id,
+                "txn_id": "pp_txn_unverified_fail",
+                "status": "failed",
+                "amount": "6375.00",
+                "signature": sig_unverified_fail,
+            })
+        self.assertEqual(unverified_fail["status"], "PENDING")
+        with connect() as c:
+            pending_after_unverified_fail = c.execute(
+                "SELECT status FROM paypur_transactions WHERE order_id=?", (order_id,)
+            ).fetchone()["status"]
+        self.assertEqual(pending_after_unverified_fail, "PENDING")
+
         # 7. Valid callback + authenticated merchant-status paid -> SUCCESS
         with patch.object(
             paypur_mod,
@@ -392,6 +411,16 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             captured_cancel["url"] = req.full_url
             captured_cancel["body"] = json.loads(req.data.decode("utf-8"))
             return _FakeHttpResponse({"ok": True, "status": "cancelled"})
+
+        with patch("urllib.request.urlopen", return_value=_FakeHttpResponse({"ok": False, "status": "rejected"})):
+            with self.assertRaises(HTTPException) as rejected_cancel:
+                await cancel_paypur_payment(PayPurCancelRequest(txn_id=o2, token="client_forged_tok"), current_user=self.customer)
+        self.assertEqual(rejected_cancel.exception.status_code, 502)
+        with connect() as c:
+            status_after_rejection = c.execute(
+                "SELECT status FROM paypur_transactions WHERE order_id=?", (o2,)
+            ).fetchone()["status"]
+        self.assertEqual(status_after_rejection, "INITIATED")
 
         with patch("urllib.request.urlopen", side_effect=_fake_cancel):
             cancel_res = await cancel_paypur_payment(PayPurCancelRequest(txn_id=o2, token="client_forged_tok"), current_user=self.customer)
