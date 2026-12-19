@@ -158,18 +158,48 @@ async def create_booking(
     pax = max(1, body.passenger_count or 1)
     server_amount_inr = int(body.amount_paid_inr or 0)
 
-    # Duplicate Booking Prevention & Server-side Price Verification
-    with connect() as c:
-        if cat_upper == "PACKAGE" and body.item_id:
-            pkg = c.execute("SELECT price_inr, discounted_price_inr FROM packages WHERE id=?", (body.item_id,)).fetchone()
-            if pkg:
-                unit_price = pkg["discounted_price_inr"] if (pkg["discounted_price_inr"] or 0) > 0 else pkg["price_inr"]
-                server_amount_inr = int(unit_price) * pax
+    # Authoritative price, duplicate check, and package departure inventory reservation.
+    # The write transaction serializes competing reservations; PostgreSQL locks the
+    # departure row and SQLite uses BEGIN IMMEDIATE in connect_write_tx().
+    with connect_write_tx() as c:
+        if cat_upper == "PACKAGE":
+            pkg = c.execute(
+                f"SELECT id, price_inr, discounted_price_inr, operator_id FROM packages WHERE id=?{lock_row_clause(c)}",
+                (body.item_id,),
+            ).fetchone()
+            if not pkg:
+                raise HTTPException(status_code=404, detail="Package not found or no longer available.")
+            unit_price = pkg["discounted_price_inr"] if (pkg["discounted_price_inr"] or 0) > 0 else pkg["price_inr"]
+            server_amount_inr = int(unit_price or 0) * pax
+            if server_amount_inr <= 0:
+                raise HTTPException(status_code=422, detail="Package price must be greater than zero.")
+            departure = c.execute(
+                f"SELECT id, available_slots, status FROM package_departures WHERE package_id=? AND departure_date=?{lock_row_clause(c)}",
+                (body.item_id, body.date),
+            ).fetchone()
+            if not departure or str(departure["status"] or "").upper() != "AVAILABLE":
+                raise HTTPException(status_code=409, detail="Selected package departure is unavailable.")
+            reserved = c.execute(
+                "UPDATE package_departures SET available_slots = available_slots - ? "
+                "WHERE id = ? AND status = 'AVAILABLE' AND available_slots >= ?",
+                (pax, departure["id"], pax),
+            )
+            if reserved.rowcount != 1:
+                raise HTTPException(status_code=409, detail="Not enough seats remain for this departure. Please choose another date or reduce the traveller count.")
+            # Use the package's persisted operator assignment, never a client-supplied operator id.
+            booking_operator_id = pkg["operator_id"] or ""
         elif cat_upper == "ACTIVITY" and body.item_id:
-            act = c.execute("SELECT price_inr, discounted_price_inr FROM activities WHERE id=?", (body.item_id,)).fetchone()
-            if act:
-                unit_price = act["discounted_price_inr"] if (act["discounted_price_inr"] or 0) > 0 else act["price_inr"]
-                server_amount_inr = int(unit_price) * pax
+            act = c.execute(
+                f"SELECT price_inr, discounted_price_inr FROM activities WHERE id=?{lock_row_clause(c)}",
+                (body.item_id,),
+            ).fetchone()
+            if not act:
+                raise HTTPException(status_code=404, detail="Activity not found or no longer available.")
+            unit_price = act["discounted_price_inr"] if (act["discounted_price_inr"] or 0) > 0 else act["price_inr"]
+            server_amount_inr = int(unit_price or 0) * pax
+            booking_operator_id = body.operator_id or ""
+        else:
+            booking_operator_id = body.operator_id or ""
 
         if server_amount_inr <= 0:
             raise HTTPException(status_code=422, detail="Booking amount must be greater than zero")
@@ -193,24 +223,10 @@ async def create_booking(
         INSERT INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, sub_item_id, payment_mode, passenger_count, passenger_phone, notes, reservation_expires_at, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            booking_id,
-            user_id,
-            body.operator_id,
-            body.item_id,
-            body.item_title,
-            cat_upper,
-            server_amount_inr,
-            initial_status,
-            body.date,
-            ref_no,
-            body.guest_name,
-            body.sub_item_id,
-            body.payment_mode,
-            pax,
-            body.passenger_phone or "",
-            body.notes or "",
-            res_expires_at,
-            now
+            booking_id, user_id, booking_operator_id, body.item_id, body.item_title,
+            cat_upper, server_amount_inr, initial_status, body.date, ref_no,
+            body.guest_name, body.sub_item_id, body.payment_mode, pax,
+            body.passenger_phone or "", body.notes or "", res_expires_at, now
         ))
 
     log_security_event("BOOKING_CREATED", user_id, current_user.get("role", "CUSTOMER"), "SUCCESS", f"Booking {booking_id} created for {body.item_title}", target_resource_id=booking_id)
