@@ -1,0 +1,169 @@
+"""Regression tests for server-authoritative activity and membership booking ownership."""
+
+import time
+
+import pytest
+
+import backend.app.api.endpoints.bookings as bookings_module
+from backend.app.api.endpoints.bookings import CreateBookingRequest, create_booking
+from backend.app.core.auth import HTTPException
+from backend.app.core.config import settings
+from backend.app.core.db import connect, init_db, set_postgres_connection_factory_for_testing
+
+
+@pytest.fixture
+def isolated_db(tmp_path, monkeypatch):
+    db_path = tmp_path / "booking-ownership.db"
+    monkeypatch.setattr(settings, "DATABASE_URL", "")
+    monkeypatch.setattr(settings, "DATABASE_PATH", str(db_path))
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    set_postgres_connection_factory_for_testing(None)
+    init_db()
+
+    previous_firestore_enabled = bookings_module.firestore_sync.enabled
+    bookings_module.firestore_sync.enabled = False
+    now = time.time()
+    with connect() as conn:
+        conn.execute("DELETE FROM bookings")
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO users (
+                id, email, password_hash, salt, full_name, phone, role, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("customer_ownership_test", "ownership@example.test", "hash", "salt",
+             "Test Customer", "", "CUSTOMER", "ACTIVE", now),
+        )
+        conn.execute(
+            """
+            INSERT INTO activities (
+                id, title, category, location, destination, duration,
+                price_inr, discounted_price_inr, image_url, description,
+                created_at, status, operator_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("activity_owned", "Test Kayak", "Adventure", "Goa", "Goa", "2 hours",
+             1500, 1200, "https://example.test/activity.jpg", "Test activity",
+             now, "PUBLISHED", "operator_activity"),
+        )
+        conn.execute(
+            """
+            INSERT INTO activities (
+                id, title, category, location, destination, duration,
+                price_inr, discounted_price_inr, image_url, description,
+                created_at, status, operator_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("activity_unassigned", "Unassigned Activity", "Adventure", "Goa", "Goa", "2 hours",
+             1500, 0, "https://example.test/activity2.jpg", "Unassigned activity",
+             now, "PUBLISHED", ""),
+        )
+        conn.execute(
+            """
+            INSERT INTO activities (
+                id, title, category, location, destination, duration,
+                price_inr, discounted_price_inr, image_url, description,
+                created_at, status, operator_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("activity_draft", "Draft Activity", "Adventure", "Goa", "Goa", "2 hours",
+             1500, 0, "https://example.test/activity3.jpg", "Draft activity",
+             now, "DRAFT", "operator_activity"),
+        )
+
+    yield db_path
+    bookings_module.firestore_sync.enabled = previous_firestore_enabled
+    set_postgres_connection_factory_for_testing(None)
+
+
+def booking_payload(category="ACTIVITY", item_id="activity_owned", operator_id="", amount=1):
+    return CreateBookingRequest(
+        item_id=item_id,
+        item_title="Client supplied title",
+        category=category,
+        amount_paid_inr=amount,
+        operator_id=operator_id,
+        date="2026-12-25",
+        guest_name="Test Customer",
+    )
+
+
+def create_as_customer(payload):
+    import asyncio
+    return asyncio.run(create_booking(
+        payload,
+        current_user={"user_id": "customer_ownership_test", "role": "CUSTOMER"},
+    ))
+
+
+def test_activity_booking_uses_inventory_owner_and_server_price(isolated_db):
+    result = create_as_customer(booking_payload(operator_id=""))
+
+    assert result["status"] == "SUCCESS"
+    assert result["amount_paid_inr"] == 1200
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT operator_id, amount_paid_inr, category FROM bookings WHERE id=?",
+            (result["booking_id"],),
+        ).fetchone()
+    assert row["operator_id"] == "operator_activity"
+    assert row["amount_paid_inr"] == 1200
+    assert row["category"] == "ACTIVITY"
+
+
+def test_activity_booking_rejects_client_operator_mismatch(isolated_db):
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(booking_payload(operator_id="operator_attacker"))
+    assert exc.value.status_code == 409
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
+
+
+def test_activity_booking_rejects_unassigned_inventory(isolated_db):
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(booking_payload(item_id="activity_unassigned"))
+    assert exc.value.status_code == 409
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
+
+
+def test_activity_booking_rejects_unpublished_inventory(isolated_db):
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(booking_payload(item_id="activity_draft"))
+    assert exc.value.status_code == 404
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
+
+
+def test_membership_booking_uses_platform_owner_and_server_price(isolated_db):
+    result = create_as_customer(
+        booking_payload(
+            category="MEMBERSHIP",
+            item_id="plan_lifetime",
+            operator_id="operator_attacker",
+            amount=1,
+        )
+    )
+
+    assert result["status"] == "SUCCESS"
+    assert result["amount_paid_inr"] == 4999
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT operator_id, amount_paid_inr, category FROM bookings WHERE id=?",
+            (result["booking_id"],),
+        ).fetchone()
+    assert row["operator_id"] == "platform_roamingiq"
+    assert row["amount_paid_inr"] == 4999
+    assert row["category"] == "MEMBERSHIP"
+
+
+def test_unknown_booking_category_is_rejected(isolated_db):
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(booking_payload(
+            category="UNKNOWN",
+            operator_id="operator_attacker",
+            amount=1,
+        ))
+    assert exc.value.status_code == 422
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0

@@ -38,7 +38,7 @@ router = APIRouter(prefix="/bookings", tags=["Bookings & Transactions"])
 class CreateBookingRequest(BaseModel):
     item_id: str
     item_title: str
-    category: str # STAY, BUS, PACKAGE, ACTIVITY
+    category: str # STAY, BUS, PACKAGE, ACTIVITY, MEMBERSHIP
     amount_paid_inr: int
     operator_id: str
     date: str
@@ -343,6 +343,8 @@ async def create_booking(
         raise HTTPException(status_code=400, detail="Simulated Demo items cannot be booked as real orders")
 
     cat_upper = (body.category or "").strip().upper()
+    if cat_upper not in ("STAY", "BUS", "PACKAGE", "ACTIVITY", "MEMBERSHIP"):
+        raise HTTPException(status_code=422, detail="Unsupported booking category.")
     pax = max(1, body.passenger_count or 1)
     server_amount_inr = int(body.amount_paid_inr or 0)
 
@@ -371,7 +373,16 @@ async def create_booking(
     # The write transaction serializes competing reservations; PostgreSQL locks the
     # departure row and SQLite uses BEGIN IMMEDIATE in connect_write_tx().
     with connect_write_tx() as c:
-        if cat_upper == "PACKAGE":
+        if cat_upper == "MEMBERSHIP":
+            plan = c.execute(
+                f"SELECT plan_id, price_inr, is_active FROM membership_plans WHERE plan_id=?{lock_row_clause(c)}",
+                (body.item_id,),
+            ).fetchone()
+            if not plan or not bool(plan["is_active"]):
+                raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
+            server_amount_inr = int(plan["price_inr"] or 0)
+            booking_operator_id = "platform_roamingiq"
+        elif cat_upper == "PACKAGE":
             pkg = c.execute(
                 f"SELECT id, price_inr, discounted_price_inr, operator_id FROM packages WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
@@ -399,14 +410,45 @@ async def create_booking(
             booking_operator_id = pkg["operator_id"] or ""
         elif cat_upper == "ACTIVITY" and body.item_id:
             act = c.execute(
-                f"SELECT price_inr, discounted_price_inr FROM activities WHERE id=?{lock_row_clause(c)}",
+                f"SELECT price_inr, discounted_price_inr, operator_id, status FROM activities WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
-            if not act:
-                raise HTTPException(status_code=404, detail="Activity not found or no longer available.")
+            if not act or str(act["status"] or "").upper() != "PUBLISHED":
+                raise HTTPException(status_code=404, detail="Activity not found or no longer bookable.")
             unit_price = act["discounted_price_inr"] if (act["discounted_price_inr"] or 0) > 0 else act["price_inr"]
             server_amount_inr = int(unit_price or 0) * pax
-            booking_operator_id = body.operator_id or ""
+
+            # Activity ownership is authoritative inventory data; never accept
+            # a client-supplied operator assignment as the booking owner.
+            booking_operator_id = str(act["operator_id"] or "").strip()
+            if not booking_operator_id:
+                log_security_event(
+                    "BOOKING_UNASSIGNED_INVENTORY_REJECTED",
+                    user_id,
+                    current_user.get("role", "CUSTOMER"),
+                    "REJECTED",
+                    f"Activity {body.item_id} has no assigned operator",
+                    target_resource_id=body.item_id,
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail="This activity is not assigned to an operator and cannot be booked.",
+                )
+
+            requested_operator_id = str(body.operator_id or "").strip()
+            if requested_operator_id and requested_operator_id != booking_operator_id:
+                log_security_event(
+                    "BOOKING_OPERATOR_MISMATCH",
+                    user_id,
+                    current_user.get("role", "CUSTOMER"),
+                    "REJECTED",
+                    f"Client operator_id did not match activity owner for item {body.item_id}",
+                    target_resource_id=body.item_id,
+                )
+                raise HTTPException(
+                    status_code=409,
+                    detail="Booking operator does not match the selected activity.",
+                )
         elif cat_upper in ("STAY", "BUS"):
             # Recheck inventory under the same transaction that consumes the quote.
             if cat_upper == "STAY":
@@ -437,7 +479,7 @@ async def create_booking(
             if consumed.rowcount != 1:
                 raise HTTPException(status_code=409, detail="Booking quote has expired or has already been used")
         else:
-            booking_operator_id = body.operator_id or ""
+            raise HTTPException(status_code=422, detail="Unsupported booking category.")
 
         if server_amount_inr <= 0:
             raise HTTPException(status_code=422, detail="Booking amount must be greater than zero")

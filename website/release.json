@@ -1,9 +1,11 @@
 {
+  "release_ready": false,
+  "status": "RELEASE_NOT_VERIFIED",
   "versionName": "2.8.1",
   "versionCode": 273,
-  "packageName": "com.roamingiq.app.next",
-  "sizeBytes": 20505478,
-  "sha256": "2b8f4b7167c3795a22751dd74e23afbd822596eb9b6f847cca4e3343dee06bef",
+  "packageName": "com.roamingiq.app.v2",
+  "sha256": "",
   "releaseDate": "2026-12-16",
-  "downloadPath": "https://download.roamingiq.in/downloads/roamingiq-latest.apk"
+  "downloadPath": "",
+  "detail": "Repository metadata is fail-closed. The release publisher must generate this file from a verified signed APK artifact."
 }
