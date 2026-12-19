@@ -48,6 +48,99 @@ class CreateBookingRequest(BaseModel):
     passenger_count: Optional[int] = 1
     passenger_phone: Optional[str] = ""
     notes: Optional[str] = ""
+    quote_id: Optional[str] = ""
+
+class CreateBookingQuoteRequest(BaseModel):
+    item_id: str
+    category: str
+    date: str
+    checkout_date: Optional[str] = ""
+    sub_item_id: Optional[str] = ""
+    passenger_count: Optional[int] = 1
+    fare_inr: Optional[int] = 0
+
+
+@router.post("/quote")
+async def create_booking_quote(
+    body: CreateBookingQuoteRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
+    """Create a short-lived, user-bound server-priced quote for stays and buses."""
+    user_id = current_user.get("user_id")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    category = (body.category or "").strip().upper()
+    pax = int(body.passenger_count or 1)
+    if category not in ("STAY", "BUS") or pax < 1 or pax > 20:
+        raise HTTPException(status_code=422, detail="A valid stay or bus quote and traveller count (1-20) are required")
+    try:
+        from datetime import date as date_type
+        checkin = date_type.fromisoformat(body.date)
+        if category == "STAY":
+            checkout = date_type.fromisoformat(body.checkout_date or "")
+            nights = (checkout - checkin).days
+            if nights < 1 or nights > 60:
+                raise ValueError("invalid stay duration")
+        else:
+            nights = 1
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Invalid travel date or checkout date")
+
+    with connect_write_tx() as c:
+        if category == "STAY":
+            row = c.execute(
+                f"SELECT id, operator_id, price_per_night_inr, available_rooms, status, approval_status FROM stays WHERE id=?{lock_row_clause(c)}",
+                (body.item_id,),
+            ).fetchone()
+            if not row or str(row["status"] or "").upper() != "PUBLISHED" or str(row["approval_status"] or "APPROVED").upper() != "APPROVED":
+                raise HTTPException(status_code=404, detail="Stay not found or not bookable")
+            if int(row["available_rooms"] or 0) < 1:
+                raise HTTPException(status_code=409, detail="No rooms are currently available")
+            amount = int(row["price_per_night_inr"] or 0) * nights
+            operator_id = row["operator_id"] or ""
+            if body.sub_item_id:
+                raise HTTPException(status_code=422, detail="Room selection is not supported by the current stay inventory schema")
+        else:
+            row = c.execute(
+                f"""SELECT s.id, s.operator_id, s.min_fare_inr, s.max_fare_inr,
+                           s.live_available_seats, s.is_live_connected, s.is_active,
+                           s.approval_status
+                    FROM private_bus_schedules s
+                    WHERE s.id=?{lock_row_clause(c)}""",
+                (body.item_id,),
+            ).fetchone()
+            if not row or not bool(row["is_active"]) or str(row["approval_status"] or "APPROVED").upper() != "APPROVED":
+                raise HTTPException(status_code=404, detail="Bus schedule not found or not bookable")
+            if not bool(row["is_live_connected"]) or row["live_available_seats"] is None:
+                raise HTTPException(status_code=409, detail="Live bus inventory is unavailable; an estimated seat count cannot be quoted")
+            if int(row["live_available_seats"]) < pax:
+                raise HTTPException(status_code=409, detail="Not enough live seats remain")
+            fare = int(body.fare_inr or 0)
+            if fare <= 0 or fare < int(row["min_fare_inr"] or 0) or fare > int(row["max_fare_inr"] or 0):
+                raise HTTPException(status_code=422, detail="Select a fare within the operator's published fare range")
+            amount = fare * pax
+            operator_id = row["operator_id"] or ""
+
+        if amount <= 0:
+            raise HTTPException(status_code=422, detail="The authoritative item price is invalid")
+        quote_id = f"QTE_{uuid.uuid4().hex}"
+        now = time.time()
+        expires_at = now + 600
+        c.execute(
+            """INSERT INTO booking_quotes
+               (id, user_id, category, item_id, sub_item_id, travel_date, checkout_date,
+                passenger_count, amount_inr, operator_id, expires_at, consumed_at, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)""",
+            (quote_id, user_id, category, body.item_id, body.sub_item_id or "",
+             body.date, body.checkout_date or "", pax, amount, operator_id, expires_at, now),
+        )
+    return {
+        "status": "SUCCESS", "quote_id": quote_id, "category": category,
+        "item_id": body.item_id, "amount_inr": amount, "passenger_count": pax,
+        "expires_at": expires_at, "valid_for_seconds": 600,
+        "message": "Price and inventory checked by the server. Booking must be created before this quote expires.",
+    }
+
 
 class UpdateStatusRequest(BaseModel):
     status: str # REQUESTED, PENDING_OPERATOR_CONFIRMATION, ACCEPTED, PAYMENT_PENDING, PAID, CONFIRMED, REJECTED, CANCELLED, REFUND_PENDING, REFUNDED
@@ -232,6 +325,27 @@ async def create_booking(
     pax = max(1, body.passenger_count or 1)
     server_amount_inr = int(body.amount_paid_inr or 0)
 
+    quote = None
+    if cat_upper in ("STAY", "BUS"):
+        if not body.quote_id:
+            raise HTTPException(status_code=422, detail="A valid server-generated booking quote is required for stays and buses")
+        with connect() as c:
+            quote_row = c.execute(
+                "SELECT * FROM booking_quotes WHERE id=? AND user_id=?",
+                (body.quote_id, user_id),
+            ).fetchone()
+        if not quote_row:
+            raise HTTPException(status_code=404, detail="Booking quote not found for this account")
+        quote = dict(quote_row)
+        if quote.get("consumed_at") is not None or float(quote.get("expires_at") or 0) <= time.time():
+            raise HTTPException(status_code=409, detail="Booking quote has expired or has already been used")
+        if (quote.get("category") != cat_upper or quote.get("item_id") != body.item_id
+            or quote.get("travel_date") != body.date
+            or int(quote.get("passenger_count") or 0) != pax
+            or (quote.get("sub_item_id") or "") != (body.sub_item_id or "")):
+            raise HTTPException(status_code=409, detail="Booking details do not match the server-generated quote")
+        server_amount_inr = int(quote["amount_inr"])
+
     # Authoritative price, duplicate check, and package departure inventory reservation.
     # The write transaction serializes competing reservations; PostgreSQL locks the
     # departure row and SQLite uses BEGIN IMMEDIATE in connect_write_tx().
@@ -272,6 +386,29 @@ async def create_booking(
             unit_price = act["discounted_price_inr"] if (act["discounted_price_inr"] or 0) > 0 else act["price_inr"]
             server_amount_inr = int(unit_price or 0) * pax
             booking_operator_id = body.operator_id or ""
+        elif cat_upper in ("STAY", "BUS"):
+            # Recheck inventory under the same transaction that consumes the quote.
+            if cat_upper == "STAY":
+                stay = c.execute(
+                    f"SELECT available_rooms, status, approval_status FROM stays WHERE id=?{lock_row_clause(c)}",
+                    (body.item_id,),
+                ).fetchone()
+                if not stay or str(stay["status"] or "").upper() != "PUBLISHED" or str(stay["approval_status"] or "APPROVED").upper() != "APPROVED" or int(stay["available_rooms"] or 0) < 1:
+                    raise HTTPException(status_code=409, detail="Stay inventory is no longer available")
+            else:
+                bus = c.execute(
+                    f"SELECT live_available_seats, is_live_connected, is_active, approval_status FROM private_bus_schedules WHERE id=?{lock_row_clause(c)}",
+                    (body.item_id,),
+                ).fetchone()
+                if not bus or not bool(bus["is_active"]) or not bool(bus["is_live_connected"]) or bus["live_available_seats"] is None or int(bus["live_available_seats"]) < pax or str(bus["approval_status"] or "APPROVED").upper() != "APPROVED":
+                    raise HTTPException(status_code=409, detail="Live bus inventory is no longer available")
+            booking_operator_id = quote["operator_id"]
+            consumed = c.execute(
+                "UPDATE booking_quotes SET consumed_at=? WHERE id=? AND user_id=? AND consumed_at IS NULL AND expires_at>?",
+                (time.time(), body.quote_id, user_id, time.time()),
+            )
+            if consumed.rowcount != 1:
+                raise HTTPException(status_code=409, detail="Booking quote has expired or has already been used")
         else:
             booking_operator_id = body.operator_id or ""
 
