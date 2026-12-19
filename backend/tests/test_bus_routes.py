@@ -168,17 +168,29 @@ class TestPrivateBusRoutes(unittest.TestCase):
 class TestBusInventoryTruth(unittest.IsolatedAsyncioTestCase):
     async def test_missing_live_inventory_is_not_estimated(self):
         with connect() as c:
-            row = c.execute("SELECT id FROM private_bus_schedules LIMIT 1").fetchone()
+            row = c.execute(
+                "SELECT id, live_available_seats, is_live_connected FROM private_bus_schedules LIMIT 1"
+            ).fetchone()
             schedule_id = row["id"]
+            original_live_seats = row["live_available_seats"]
+            original_live_connected = row["is_live_connected"]
             c.execute(
                 "UPDATE private_bus_schedules SET live_available_seats=NULL, is_live_connected=0 WHERE id=?",
                 (schedule_id,),
             )
 
-        response = await list_all_bus_schedules()
-        schedule = next(item for item in response["buses"] if item["id"] == schedule_id)
-        self.assertIsNone(schedule["available_seats"])
-        self.assertEqual(schedule["availability_status"], "UNAVAILABLE")
+        try:
+            response = await list_all_bus_schedules()
+            schedule = next(item for item in response["buses"] if item["id"] == schedule_id)
+            self.assertIsNone(schedule["available_seats"])
+            self.assertEqual(schedule["availability_status"], "UNAVAILABLE")
+        finally:
+            # Do not leak the temporary inventory state into later seeded tests.
+            with connect() as c:
+                c.execute(
+                    "UPDATE private_bus_schedules SET live_available_seats=?, is_live_connected=? WHERE id=?",
+                    (original_live_seats, original_live_connected, schedule_id),
+                )
 
     async def test_schedule_metadata_edit_preserves_live_inventory(self):
         with connect() as c:
