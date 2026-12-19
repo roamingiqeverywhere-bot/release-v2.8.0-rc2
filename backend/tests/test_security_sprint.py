@@ -195,7 +195,7 @@ class TestSecurityAndRoleSeparation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(resp["status"], "SUCCESS")
         self.assertIn("If the supplied details match an account", resp["message"])
 
-    # 10. Duplicate booking prevention
+    # 10. Bus bookings require a server-generated quote
     async def test_10_duplicate_booking_prevention(self):
         unique_seat = f"L9_{time.time()}"
         req = CreateBookingRequest(
@@ -209,14 +209,11 @@ class TestSecurityAndRoleSeparation(unittest.IsolatedAsyncioTestCase):
             sub_item_id=unique_seat,
             payment_mode="UPI"
         )
-        res1 = await create_booking(req, self.customer_a_ctx)
-        self.assertEqual(res1["status"], "SUCCESS")
-
-        # Second attempt for same seat and date must fail with 409 Conflict
+        # Client-supplied bus prices/seats are rejected without a customer-bound quote.
         with self.assertRaises(HTTPException) as cm:
             await create_booking(req, self.customer_a_ctx)
-        self.assertEqual(cm.exception.status_code, 409)
-        self.assertIn("already exists", cm.exception.detail.lower())
+        self.assertEqual(cm.exception.status_code, 422)
+        self.assertIn("server-generated booking quote", cm.exception.detail.lower())
 
     # 11. Cryptographic password hashing and verification
     def test_11_cryptographic_password_hashing(self):

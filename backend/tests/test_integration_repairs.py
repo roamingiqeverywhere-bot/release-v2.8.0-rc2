@@ -482,10 +482,10 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
         # Create a booking assigned to op_vrl
         created = await create_booking(
             CreateBookingRequest(
-                item_id="bus_vrl_1",
-                item_title="Pune -> Goa Sleeper",
-                category="BUS",
-                amount_paid_inr=1450,
+                item_id="plan_monthly",
+                item_title="RoamingIQ Monthly Membership",
+                category="MEMBERSHIP",
+                amount_paid_inr=499,
                 operator_id="op_vrl",
                 date="2026-12-29",
                 guest_name="Repair Traveler",

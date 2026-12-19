@@ -266,11 +266,11 @@ class TestProductionLoginRepairHttp(unittest.TestCase):
 
         # Create booking for user 1, verify user 2 cannot cancel (403), then user 1 cancels cleanly
         c_bk, b_bk = self._http("POST", "/api/v1/bookings", {
-            "item_id": "stay_goa_01",
-            "item_title": "Goa Sunset Villa",
-            "category": "STAY",
-            "amount_paid_inr": 4500,
-            "operator_id": "op_goa_01",
+            "item_id": "plan_monthly",
+            "item_title": "RoamingIQ Monthly Membership",
+            "category": "MEMBERSHIP",
+            "amount_paid_inr": 499,
+            "operator_id": "op_packages",
             "date": "2026-12-20",
             "guest_name": "Owner One",
         }, token=tok1)

@@ -961,8 +961,27 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
             guest_name TEXT NOT NULL,
             sub_item_id TEXT DEFAULT '',
             payment_mode TEXT DEFAULT 'UNPAID',
+            created_at REAL NOT NULL,
+            checkout_date TEXT NOT NULL DEFAULT ''
+        );
+
+        CREATE TABLE IF NOT EXISTS booking_quotes (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            category TEXT NOT NULL CHECK (category IN ('STAY','BUS')),
+            item_id TEXT NOT NULL,
+            sub_item_id TEXT NOT NULL DEFAULT '',
+            travel_date TEXT NOT NULL,
+            checkout_date TEXT NOT NULL DEFAULT '',
+            passenger_count INTEGER NOT NULL CHECK (passenger_count BETWEEN 1 AND 20),
+            amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
+            operator_id TEXT NOT NULL DEFAULT '',
+            expires_at REAL NOT NULL,
+            consumed_at REAL,
             created_at REAL NOT NULL
         );
+        CREATE INDEX IF NOT EXISTS idx_booking_quotes_owner_expiry
+            ON booking_quotes(user_id, expires_at, consumed_at);
 
         CREATE TABLE IF NOT EXISTS security_audit_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1729,6 +1748,32 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
             c.execute("ALTER TABLE bookings ADD COLUMN updated_at REAL")
         if "reservation_expires_at" not in booking_cols:
             c.execute("ALTER TABLE bookings ADD COLUMN reservation_expires_at REAL")
+        if "checkout_date" not in booking_cols:
+            c.execute("ALTER TABLE bookings ADD COLUMN checkout_date TEXT NOT NULL DEFAULT ''")
+
+        # Quote persistence is created here for isolated SQLite databases.
+        # Production receives the same additive schema through the ordered migration runner.
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS booking_quotes (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                category TEXT NOT NULL CHECK (category IN ('STAY','BUS')),
+                item_id TEXT NOT NULL,
+                sub_item_id TEXT NOT NULL DEFAULT '',
+                travel_date TEXT NOT NULL,
+                checkout_date TEXT NOT NULL DEFAULT '',
+                passenger_count INTEGER NOT NULL CHECK (passenger_count BETWEEN 1 AND 20),
+                amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
+                operator_id TEXT NOT NULL DEFAULT '',
+                expires_at REAL NOT NULL,
+                consumed_at REAL,
+                created_at REAL NOT NULL
+            )
+        """)
+        c.execute("""
+            CREATE INDEX IF NOT EXISTS idx_booking_quotes_owner_expiry
+            ON booking_quotes(user_id, expires_at, consumed_at)
+        """)
 
         # Non-destructive schema evolution for activities, stays, private_bus_schedules
         act_cols = {r["name"] for r in c.execute("PRAGMA table_info(activities)").fetchall()}

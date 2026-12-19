@@ -66,6 +66,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
                 """,
                 (time.time(), time.time()),
             )
+            c.execute("UPDATE packages SET operator_id=? WHERE id=?", ("op_vrl", "pkg_pr_catalog"))
             c.executemany(
                 """
                 INSERT OR REPLACE INTO package_departures
@@ -183,12 +184,12 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
     async def test_03_operator_accept_blocked_while_awaiting_upi_verification(self):
         created = await create_booking(
             CreateBookingRequest(
-                item_id="bus_vrl_pr",
-                item_title="Mumbai -> Goa AC Sleeper",
-                category="BUS",
-                amount_paid_inr=1600,
+                item_id="pkg_pr_catalog",
+                item_title="Coorg Mist Expedition",
+                category="PACKAGE",
+                amount_paid_inr=8999,
                 operator_id="op_vrl",
-                date="2026-12-31",
+                date="2027-01-10",
                 guest_name="Prod Ready Traveler",
             ),
             current_user=self.customer_ctx,
@@ -330,6 +331,9 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(len(sqlite_tables), 33)
         missing_in_pg = sqlite_tables - pg_tables
         self.assertEqual(missing_in_pg, set(), f"Tables missing in postgres_schema.sql: {missing_in_pg}")
+        self.assertIn("booking_quotes", sqlite_tables)
+        self.assertIn("booking_quotes", pg_tables)
+        self.assertIn("checkout_date", pg_sql)
 
 
 if __name__ == "__main__":

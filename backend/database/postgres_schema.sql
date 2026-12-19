@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS bookings (
     passenger_count INTEGER NOT NULL DEFAULT 1,
     passenger_phone VARCHAR(32) DEFAULT '',
     notes TEXT DEFAULT '',
+    reservation_expires_at DOUBLE PRECISION,
+    checkout_date VARCHAR(32) NOT NULL DEFAULT '',
     created_at DOUBLE PRECISION NOT NULL
 );
 
@@ -132,6 +134,27 @@ CREATE TABLE IF NOT EXISTS bookings (
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS passenger_count INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS passenger_phone VARCHAR(32) DEFAULT '';
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT '';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS reservation_expires_at DOUBLE PRECISION;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkout_date VARCHAR(32) NOT NULL DEFAULT '';
+
+-- Customer-bound, short-lived server booking quotes for stays and buses.
+CREATE TABLE IF NOT EXISTS booking_quotes (
+    id VARCHAR(128) PRIMARY KEY,
+    user_id VARCHAR(64) NOT NULL,
+    category VARCHAR(16) NOT NULL CHECK (category IN ('STAY', 'BUS')),
+    item_id VARCHAR(64) NOT NULL,
+    sub_item_id VARCHAR(64) NOT NULL DEFAULT '',
+    travel_date VARCHAR(32) NOT NULL,
+    checkout_date VARCHAR(32) NOT NULL DEFAULT '',
+    passenger_count INTEGER NOT NULL CHECK (passenger_count BETWEEN 1 AND 20),
+    amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
+    operator_id VARCHAR(64) NOT NULL DEFAULT '',
+    expires_at DOUBLE PRECISION NOT NULL,
+    consumed_at DOUBLE PRECISION,
+    created_at DOUBLE PRECISION NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_booking_quotes_owner_expiry
+    ON booking_quotes(user_id, expires_at, consumed_at);
 
 -- 8. Custom Trip Requests
 CREATE TABLE IF NOT EXISTS trip_requests (
