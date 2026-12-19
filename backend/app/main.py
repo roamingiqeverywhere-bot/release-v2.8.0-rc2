@@ -133,7 +133,7 @@ _BLOCKED_DEBUG_SIGNER_HEX = {
     KNOWN_DEBUG_SIGNER_SHA256.replace(":", "").upper(),
     ACTUAL_WORKSPACE_DEBUG_SIGNER_SHA256.replace(":", "").upper(),
 }
-APP_PACKAGE_NAME = "com.roamingiq.app.next"
+APP_PACKAGE_NAME = "com.roamingiq.app.v2"
 APP_VERSION_NAME = "2.8.1"
 APP_VERSION_CODE = 273
 
