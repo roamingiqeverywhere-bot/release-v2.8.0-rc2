@@ -171,10 +171,23 @@ async def upsert_bus_schedule(
     req: BusScheduleUpsertRequest,
     current_user: Dict[str, Any] = Depends(require_operator_role),
 ):
-    role = current_user.get("role", "")
+    role = str(current_user.get("role") or "").strip().upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
-    caller_op_id = current_user.get("operator_id") or current_user.get("sub") or "op_vrl"
-    target_op_id = (req.operator_id if (is_admin and req.operator_id) else caller_op_id)
+    caller_op_id = current_user.get("operator_id")
+    if not is_admin and not caller_op_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied: An explicit operator identity is required to manage bus schedules.",
+        )
+    if is_admin:
+        target_op_id = str(req.operator_id or "").strip()
+        if not target_op_id:
+            raise HTTPException(
+                status_code=422,
+                detail="Select an operator before saving this bus schedule.",
+            )
+    else:
+        target_op_id = caller_op_id
 
     if not is_admin:
         op_type = current_user.get("operator_type") or ""
@@ -303,9 +316,14 @@ async def delete_bus_schedule(
     schedule_id: str,
     current_user: Dict[str, Any] = Depends(require_operator_role),
 ):
-    role = (current_user.get("role") or "").upper()
+    role = str(current_user.get("role") or "").strip().upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
-    caller_op_id = current_user.get("operator_id") or current_user.get("sub")
+    caller_op_id = current_user.get("operator_id")
+    if not is_admin and not caller_op_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied: An explicit operator identity is required to delete bus schedules.",
+        )
     with connect() as c:
         sched = c.execute("SELECT * FROM private_bus_schedules WHERE id=?", (schedule_id,)).fetchone()
         if not sched:
