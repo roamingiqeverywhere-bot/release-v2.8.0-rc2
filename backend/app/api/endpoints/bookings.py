@@ -89,6 +89,80 @@ try:
 except Exception:
     pass
 
+
+# States which represent an unpaid, time-limited package seat hold.
+EXPIRABLE_PACKAGE_BOOKING_STATES = (
+    "REQUESTED",
+    "PENDING_OPERATOR_CONFIRMATION",
+    "ACCEPTED",
+    "PAYMENT_PENDING",
+    "PENDING_PAYMENT",
+    "PAYMENT_FAILED",
+    "PAYMENT_REJECTED",
+    "AWAITING_UPI_VERIFICATION",
+)
+
+def _release_package_departure_inventory(c, booking: Dict[str, Any]) -> int:
+    """Restore seats once, capped at departure capacity; caller must hold booking lock."""
+    if str(booking.get("category") or "").upper() != "PACKAGE":
+        return 0
+    pax = max(1, int(booking.get("passenger_count") or 1))
+    result = c.execute(
+        """
+        UPDATE package_departures
+        SET available_slots = CASE
+            WHEN available_slots + ? > total_capacity THEN total_capacity
+            ELSE available_slots + ?
+        END
+        WHERE package_id=? AND departure_date=?
+        """,
+        (pax, pax, booking.get("item_id") or "", booking.get("date") or ""),
+    )
+    return int(result.rowcount or 0)
+
+
+def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[str, int]:
+    """Cancel expired unpaid package holds and restore inventory in one transaction."""
+    current_time = float(now if now is not None else time.time())
+    placeholders = ",".join("?" for _ in EXPIRABLE_PACKAGE_BOOKING_STATES)
+    expired_count = 0
+    released_count = 0
+    with connect_write_tx() as c:
+        rows = c.execute(
+            f"""
+            SELECT * FROM bookings
+            WHERE UPPER(COALESCE(category, ''))='PACKAGE'
+              AND reservation_expires_at IS NOT NULL
+              AND reservation_expires_at <= ?
+              AND UPPER(COALESCE(status, '')) IN ({placeholders})
+            """,
+            (current_time, *EXPIRABLE_PACKAGE_BOOKING_STATES),
+        ).fetchall()
+        for row in rows:
+            booking = dict(row)
+            locked = c.execute(
+                f"SELECT * FROM bookings WHERE id=?{lock_row_clause(c)}",
+                (booking["id"],),
+            ).fetchone()
+            if not locked:
+                continue
+            current = dict(locked)
+            if str(current.get("status") or "").upper() not in EXPIRABLE_PACKAGE_BOOKING_STATES:
+                continue
+            if current.get("reservation_expires_at") is None or float(current["reservation_expires_at"]) > current_time:
+                continue
+            changed = c.execute(
+                """
+                UPDATE bookings SET status='CANCELLED', updated_at=?
+                WHERE id=? AND status=? AND reservation_expires_at<=?
+                """,
+                (current_time, current["id"], current["status"], current_time),
+            )
+            if changed.rowcount == 1:
+                released_count += _release_package_departure_inventory(c, current)
+                expired_count += 1
+    return {"expired_bookings": expired_count, "inventory_rows_restored": released_count}
+
 @router.get("")
 async def list_bookings(
     category: Optional[str] = None,
