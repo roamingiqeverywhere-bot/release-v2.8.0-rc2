@@ -93,6 +93,7 @@ async def list_packages(
     max_price: Optional[int] = None,
     min_days: Optional[int] = None,
     max_days: Optional[int] = None,
+    departure_from: Optional[str] = None,
     search: Optional[str] = None,
     featured_only: Optional[bool] = False,
     include_all_status: Optional[bool] = False,
@@ -129,6 +130,15 @@ async def list_packages(
         if max_days:
             query += " AND duration_days <= ?"
             params.append(max_days)
+
+        if departure_from:
+            query += """ AND EXISTS (
+                SELECT 1 FROM package_departures pd
+                WHERE pd.package_id = packages.id
+                  AND pd.departure_date >= ?
+                  AND pd.available_slots > 0
+            )"""
+            params.append(departure_from)
 
         if featured_only:
             query += " AND is_featured = 1"

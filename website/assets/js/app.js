@@ -24,8 +24,8 @@ async function searchDestinations(query){
  }catch(e){console.warn("Destination catalogue search unavailable",e.message);box.classList.add("d-none")}
 }
 async function loadPackages(){
- const q=new URLSearchParams({limit:"60"}),dest=$("#destinationSearch")?.value.trim(),max=$("#budgetSearch")?.value,cat=$("#categoryFilter")?.value;
- if(dest)q.set("search",dest);if(max)q.set("max_price",max);if(cat)q.set("category",cat);
+ const q=new URLSearchParams({limit:"60"}),dest=$("#destinationSearch")?.value.trim(),max=$("#budgetSearch")?.value,cat=$("#categoryFilter")?.value,date=$("#dateSearch")?.value;
+ if(dest)q.set("search",dest);if(max)q.set("max_price",max);if(cat)q.set("category",cat);if(date)q.set("departure_from",date);
  try{const d=await api("/packages?"+q,{auth:false});state.packages=Array.isArray(d)?d:(d.packages||d.items||[]);renderPackages()}
  catch(e){$("#tripGrid").innerHTML='<div class="col-12"><div class="alert alert-warning">We could not load live trips right now. Please try again shortly.</div></div>';console.error(e)}
 }
