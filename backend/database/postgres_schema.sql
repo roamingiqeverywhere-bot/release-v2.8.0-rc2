@@ -125,6 +125,8 @@ CREATE TABLE IF NOT EXISTS bookings (
     passenger_count INTEGER NOT NULL DEFAULT 1,
     passenger_phone VARCHAR(32) DEFAULT '',
     notes TEXT DEFAULT '',
+    reservation_expires_at DOUBLE PRECISION,
+    checkout_date VARCHAR(32) NOT NULL DEFAULT '',
     created_at DOUBLE PRECISION NOT NULL
 );
 
@@ -132,6 +134,8 @@ CREATE TABLE IF NOT EXISTS bookings (
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS passenger_count INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS passenger_phone VARCHAR(32) DEFAULT '';
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT '';
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS reservation_expires_at DOUBLE PRECISION;
+ALTER TABLE bookings ADD COLUMN IF NOT EXISTS checkout_date VARCHAR(32) NOT NULL DEFAULT '';
 
 -- Customer-bound, short-lived server booking quotes for stays and buses.
 CREATE TABLE IF NOT EXISTS booking_quotes (
