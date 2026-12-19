@@ -26,7 +26,7 @@ except ImportError:
             return self.__dict__
 
 from ...core.db import connect
-from ...core.auth import get_current_user, check_owner_or_admin, HTTPException
+from ...core.auth import get_current_user, check_owner_or_admin, require_admin_key, HTTPException
 from ...core.cache import cache
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
@@ -99,9 +99,12 @@ async def list_packages(
     include_all_status: Optional[bool] = False,
     limit: int = 100,
     offset: int = 0,
-    authorization: Optional[str] = Header(None)
+    authorization: Optional[str] = Header(None),
+    x_admin_key: Optional[str] = Header(None)
 ):
-    """Browse and filter published packages."""
+    """Browse published packages; draft visibility is restricted to administrators."""
+    if include_all_status:
+        await require_admin_key(authorization=authorization, x_admin_key=x_admin_key)
     limit = max(1, min(int(limit or 100), 500))
     offset = max(0, int(offset or 0))
     with connect() as c:

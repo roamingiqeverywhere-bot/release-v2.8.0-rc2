@@ -759,7 +759,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         with patch("backend.app.services.gemini_research.generate_research_answer", mock_llm):
             res_g = await chat_endpoint(ChatRequestSchema(message="Plan Goa trip"), _DummyRequest(), current_user=alice)
             self.assertEqual(res_g["ai_mode"], "gemini_grounded")
-            self.assertIsNone(res_g["fallback_reason"])
+            self.assertEqual(res_g["fallback_reason"], "PRIMARY_OPENAI_UNAVAILABLE")
 
             with self.assertRaises(HTTPException) as cm_quota:
                 await chat_endpoint(ChatRequestSchema(message="Plan another Goa trip"), _DummyRequest(), current_user=alice)

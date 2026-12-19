@@ -8880,6 +8880,30 @@ object RoamingRepository {
     }
   }
 
+  suspend fun fetchAdminAiConfigFromBackend(): Result<BackendAiConfig> =
+    kotlinx.coroutines.withContext(Dispatchers.IO) {
+      val bearer = authBearerOrNull()
+        ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+      return@withContext try {
+        Result.success(BackendClient.getApi(aiEngineSettings.backendUrl).getAdminAiConfig(bearer).config)
+      } catch (e: Exception) {
+        handleAuthHttpFailure(e, expireOnForbidden = false)
+        Result.failure(Exception(BackendClient.parseApiError(e), e))
+      }
+    }
+
+  suspend fun saveAdminAiConfigToBackend(config: BackendAiConfig): Result<BackendAiConfig> =
+    kotlinx.coroutines.withContext(Dispatchers.IO) {
+      val bearer = authBearerOrNull()
+        ?: return@withContext Result.failure(IllegalStateException("Admin authentication required."))
+      return@withContext try {
+        Result.success(BackendClient.getApi(aiEngineSettings.backendUrl).updateAdminAiConfig(bearer, config).config)
+      } catch (e: Exception) {
+        handleAuthHttpFailure(e, expireOnForbidden = false)
+        Result.failure(Exception(BackendClient.parseApiError(e), e))
+      }
+    }
+
   suspend fun fetchCommunityAnnouncementsFromBackend(): Result<List<CommunityAnnouncement>> =
     kotlinx.coroutines.withContext(Dispatchers.IO) {
       return@withContext try {

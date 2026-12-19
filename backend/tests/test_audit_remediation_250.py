@@ -302,7 +302,7 @@ class TestAuditRemediation250(unittest.IsolatedAsyncioTestCase):
         mock_llm.assert_awaited_once()
         self.assertEqual(res_gemini["provider"], "GEMINI_POSTGRES_RAG")
         self.assertEqual(res_gemini["ai_mode"], "gemini_grounded")
-        self.assertIsNone(res_gemini["fallback_reason"])
+        self.assertEqual(res_gemini["fallback_reason"], "PRIMARY_OPENAI_UNAVAILABLE")
         self.assertIn("Konkan Coast", res_gemini["text"])
 
     async def test_06_duplicate_direct_upi_prevention_and_full_refunds_lifecycle(self):

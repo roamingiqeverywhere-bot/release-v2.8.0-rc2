@@ -282,6 +282,7 @@ fun AdminPortalScreen(
     ),
     "AI & Platform" to listOf(
       109 to "AI Knowledge Base",
+      111 to "AI Configuration",
       7 to "AI Engine",
       9 to "Reports & Export"
     )
@@ -469,6 +470,7 @@ fun AdminPortalScreen(
           )
         }
         110 -> { item { AdminPackageOperationsSection(packages = adminPackages, onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }) } }
+        111 -> { item { AdminAiConfigurationSection(onMessage = { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }) } }
         109 -> { // AI KNOWLEDGE BASE & POSTGRESQL RAG MANAGER (Phase 7)
           adminKnowledgeManagerSection(
             documents = kbDocuments,

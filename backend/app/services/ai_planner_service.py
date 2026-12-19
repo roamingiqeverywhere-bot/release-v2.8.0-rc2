@@ -164,6 +164,84 @@ from .itinerary_service import itinerary_service
 
 logger = logging.getLogger("roamingiq.ai_planner")
 
+def _load_admin_ai_config() -> Dict[str, Any]:
+    defaults = {
+        "enabled": True, "primary_provider": "openai", "fallback_provider": "gemini",
+        "openai_model": "gpt-4.1-mini", "gemini_model": "gemini-1.5-flash",
+        "temperature": 0.3, "max_output_tokens": 1200,
+        "system_instructions": "You are RoamingIQ, an India-first travel assistant. Ground prices and inventory in supplied data. Never claim a booking or payment is confirmed without backend verification."
+    }
+    try:
+        with connect() as conn:
+            row = conn.execute("SELECT value_json FROM platform_settings WHERE key='ai_assistant_config'").fetchone()
+        if row and row["value_json"]:
+            saved = json.loads(row["value_json"])
+            if isinstance(saved, dict):
+                defaults.update({k: v for k, v in saved.items() if k in defaults})
+    except Exception as exc:
+        logger.warning("Admin AI configuration unavailable: %s", type(exc).__name__)
+    return defaults
+
+def _call_openai_raw_sync(*, prompt: str, system_instruction: str, history=None, json_mode=False, timeout_seconds=30, config=None) -> str:
+    api_key = (getattr(settings, "OPENAI_API_KEY", "") or "").strip()
+    if not api_key:
+        raise RuntimeError("OPENAI_UNCONFIGURED")
+    cfg = config or _load_admin_ai_config()
+    messages = [{"role": "system", "content": (cfg.get("system_instructions") or system_instruction) + "\\n" + system_instruction}]
+    for msg in (history or [])[-settings.MAX_HISTORY_MESSAGES:]:
+        role = "assistant" if str(msg.get("role", "user")).lower() in ("assistant", "model") else "user"
+        messages.append({"role": role, "content": str(msg.get("content", ""))})
+    messages.append({"role": "user", "content": prompt})
+    body = {
+        "model": cfg.get("openai_model") or getattr(settings, "OPENAI_MODEL", "gpt-4.1-mini"),
+        "messages": messages,
+        "temperature": max(0.0, min(1.0, float(cfg.get("temperature", 0.3)))),
+        "max_tokens": max(128, min(8192, int(cfg.get("max_output_tokens", 1200)))),
+    }
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+    request = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=max(5, int(timeout_seconds))) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"OpenAI HTTP {exc.code}") from exc
+    choices = data.get("choices") or []
+    answer = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+    if not answer:
+        raise RuntimeError("OpenAI returned empty content")
+    return answer
+
+def _configured_ai_raw_sync(*, prompt: str, system_instruction: str, history=None, json_mode=False, timeout_seconds=30) -> str:
+    cfg = _load_admin_ai_config()
+    if not cfg.get("enabled", True):
+        raise RuntimeError("AI_DISABLED")
+    providers = [cfg.get("primary_provider", "openai"), cfg.get("fallback_provider", "gemini")]
+    failures = []
+    for provider in dict.fromkeys(providers):
+        try:
+            if provider == "openai":
+                return _call_openai_raw_sync(prompt=prompt, system_instruction=system_instruction, history=history, json_mode=json_mode, timeout_seconds=timeout_seconds, config=cfg)
+            if provider == "gemini":
+                if not (settings.GEMINI_API_KEY or "").strip():
+                    raise RuntimeError("GEMINI_UNCONFIGURED")
+                return _call_gemini_raw_sync(
+                    prompt=prompt, system_instruction=(cfg.get("system_instructions") or system_instruction) + "\\n" + system_instruction,
+                    history=history, json_mode=json_mode, timeout_seconds=timeout_seconds,
+                    model=cfg.get("gemini_model"), temperature=cfg.get("temperature"),
+                    max_output_tokens=cfg.get("max_output_tokens"),
+                )
+        except Exception as exc:
+            failures.append(f"{provider}:{type(exc).__name__}")
+            logger.warning("Configured %s provider failed; trying fallback (%s)", provider, type(exc).__name__)
+    raise RuntimeError("No configured AI provider succeeded: " + ",".join(failures))
+
+
 ITINERARY_CACHE_TTL_SECONDS = 86400  # 24 hours
 DEFAULT_DAILY_AI_LIMIT = 20
 
@@ -359,6 +437,9 @@ def _call_gemini_raw_sync(
     history: Optional[List[Dict[str, str]]] = None,
     json_mode: bool = False,
     timeout_seconds: int = 30,
+    model: Optional[str] = None,
+    temperature: Optional[float] = None,
+    max_output_tokens: Optional[int] = None,
 ) -> str:
     api_key = (settings.GEMINI_API_KEY or "").strip()
     if not api_key:
@@ -371,8 +452,8 @@ def _call_gemini_raw_sync(
     contents.append({"role": "user", "parts": [{"text": prompt}]})
 
     gen_config: Dict[str, Any] = {
-        "temperature": 0.35 if json_mode else 0.5,
-        "maxOutputTokens": 2400 if json_mode else 1200,
+        "temperature": max(0.0, min(1.0, float(temperature if temperature is not None else (0.35 if json_mode else 0.5)))),
+        "maxOutputTokens": max(128, min(8192, int(max_output_tokens if max_output_tokens is not None else (2400 if json_mode else 1200)))),
     }
     if json_mode:
         gen_config["responseMimeType"] = "application/json"
@@ -385,7 +466,7 @@ def _call_gemini_raw_sync(
 
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{settings.GEMINI_MODEL}:generateContent?key={api_key}"
+        f"{model or settings.GEMINI_MODEL}:generateContent?key={api_key}"
     )
     req = urllib.request.Request(
         url,
@@ -537,7 +618,8 @@ class AiPlannerService:
     """Coordinates Gemini structured itinerary generation, caching, daily rate limits, chat, and saved trips."""
 
     def check_daily_rate_limit(self, user_id: str) -> Tuple[bool, int]:
-        daily_limit = max(1, int(getattr(settings, "AI_DAILY_LIMIT_PER_USER", DEFAULT_DAILY_AI_LIMIT)))
+        ai_cfg = _load_admin_ai_config()
+        daily_limit = max(1, min(200, int(ai_cfg.get("daily_limit_per_user", getattr(settings, "AI_DAILY_LIMIT_PER_USER", DEFAULT_DAILY_AI_LIMIT)))))
         allowed, _ = ai_daily_rate_limiter.check_and_increment(
             client_id=f"user:{user_id}",
             limit=daily_limit,
@@ -552,15 +634,18 @@ class AiPlannerService:
         user_id: str,
         llm_caller=None,
     ) -> Dict[str, Any]:
-        cache_key = _normalize_cache_key(req)
+        ai_cfg = _load_admin_ai_config()
+        config_fingerprint = hashlib.sha256(json.dumps(ai_cfg, sort_keys=True).encode("utf-8")).hexdigest()[:10]
+        cache_key = _normalize_cache_key(req) + ":" + config_fingerprint
         cached = cache.get(cache_key)
         if cached:
             out = dict(cached)
             out["cached"] = True
             return out
 
-        caller = llm_caller or _call_gemini_raw_sync
-        gemini_available = bool((settings.GEMINI_API_KEY or "").strip()) or (llm_caller is not None)
+        caller = llm_caller or _configured_ai_raw_sync
+        ai_cfg = _load_admin_ai_config()
+        gemini_available = (bool(ai_cfg.get("enabled", True)) and (bool((settings.GEMINI_API_KEY or "").strip()) or bool((getattr(settings, "OPENAI_API_KEY", "") or "").strip()))) or (llm_caller is not None)
         timeout_sec = max(5, int(getattr(settings, "GEMINI_TIMEOUT_SECONDS", 30)))
 
         if gemini_available:
@@ -621,8 +706,9 @@ class AiPlannerService:
         user_id: str,
         llm_caller=None,
     ) -> Dict[str, Any]:
-        caller = llm_caller or _call_gemini_raw_sync
-        gemini_available = bool((settings.GEMINI_API_KEY or "").strip()) or (llm_caller is not None)
+        caller = llm_caller or _configured_ai_raw_sync
+        ai_cfg = _load_admin_ai_config()
+        gemini_available = (bool(ai_cfg.get("enabled", True)) and (bool((settings.GEMINI_API_KEY or "").strip()) or bool((getattr(settings, "OPENAI_API_KEY", "") or "").strip()))) or (llm_caller is not None)
         timeout_sec = max(5, int(getattr(settings, "GEMINI_TIMEOUT_SECONDS", 30)))
 
         if gemini_available:
@@ -657,6 +743,14 @@ class AiPlannerService:
                 }
             except Exception as exc:
                 logger.warning("AI chat call failed; using offline concierge fallback: %s", exc)
+
+        # Respect the admin master switch: do not invoke any provider or legacy AI path.
+        if not ai_cfg.get("enabled", True):
+            return {
+                "status": "SUCCESS", "source": "ai_disabled",
+                "reply": "The RoamingIQ AI assistant is temporarily unavailable. Please browse published packages or contact support for trip assistance.",
+                "suggested_prompts": ["Browse published packages", "Contact RoamingIQ Support"],
+            }
 
         # Fallback to existing RoamingIQ smart travel assistant
         legacy = await ai_service.generate_chat_response_async(

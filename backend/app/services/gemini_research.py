@@ -36,7 +36,11 @@ async def generate_research_answer(
     query: str,
     history: List[Dict[str, str]],
     language: str = "auto",
-    use_search: bool = True
+    use_search: bool = True,
+    model: Optional[str] = None,
+    temperature: float = 0.25,
+    max_output_tokens: int = 1800,
+    system_instructions: Optional[str] = None,
 ) -> Dict[str, Any]:
     if not settings.GEMINI_API_KEY:
         raise GeminiError("GEMINI_API_KEY is not configured")
@@ -48,14 +52,15 @@ async def generate_research_answer(
     contents.append({"role": "user", "parts": [{"text": query}]})
 
     body: Dict[str, Any] = {
-        "system_instruction": {"parts": [{"text": SYSTEM_PROMPT + "\nPreferred language: " + language}]},
+        "system_instruction": {"parts": [{"text": (system_instructions or SYSTEM_PROMPT) + "\nPreferred language: " + language}]},
         "contents": contents,
-        "generationConfig": {"temperature": 0.25, "maxOutputTokens": 1800}
+        "generationConfig": {"temperature": max(0.0, min(1.0, temperature)), "maxOutputTokens": max(128, min(8192, max_output_tokens))}
     }
     if use_search:
         body["tools"] = [{"google_search": {}}]
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
+    active_model = model or settings.GEMINI_MODEL
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent?key={settings.GEMINI_API_KEY}"
     
     try:
         req = urllib.request.Request(
@@ -86,5 +91,5 @@ async def generate_research_answer(
         "citations": citations,
         "search_queries": metadata.get("webSearchQueries") or metadata.get("web_search_queries") or [],
         "grounded": bool(citations),
-        "model": settings.GEMINI_MODEL
+        "model": active_model
     }

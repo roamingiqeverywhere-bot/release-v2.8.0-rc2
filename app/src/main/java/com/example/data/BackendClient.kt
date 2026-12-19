@@ -2311,10 +2311,43 @@ data class BackendPackageBookingConfigDto(val package_id:String="",val booking_m
 data class BackendPackageBookingConfigResponse(val config:BackendPackageBookingConfigDto=BackendPackageBookingConfigDto())
 data class BackendPackageReadinessResponse(val package_id:String="",val departures:Map<String,Map<String,Any?>> = emptyMap(),val customer_booking_enabled:Boolean=false,val payment_enabled:Boolean=false)
 
+data class BackendAiConfig(
+    val enabled: Boolean = true,
+    val primary_provider: String = "openai",
+    val fallback_provider: String = "gemini",
+    val openai_model: String = "gpt-4.1-mini",
+    val gemini_model: String = "gemini-1.5-flash",
+    val temperature: Double = 0.3,
+    val max_output_tokens: Int = 1200,
+    val daily_limit_per_user: Int = 20,
+    val system_instructions: String = "",
+    val require_admin_approval_for_publish: Boolean = true,
+    val allow_ai_package_drafts: Boolean = true,
+    val credentials: BackendAiCredentials? = null
+)
+data class BackendAiCredentials(
+    val openai_configured: Boolean = false,
+    val gemini_configured: Boolean = false,
+    val secrets_managed_outside_admin_api: Boolean = true
+)
+data class BackendAiConfigResponse(
+    val status: String = "",
+    val config: BackendAiConfig = BackendAiConfig()
+)
+
 // RETROFIT API INTERFACE
 // ==========================================
 
 interface RoamingAuthoritativeApi {
+    @GET("api/v1/admin/ai/config")
+    suspend fun getAdminAiConfig(@Header("Authorization") token: String): BackendAiConfigResponse
+
+    @PUT("api/v1/admin/ai/config")
+    suspend fun updateAdminAiConfig(
+        @Header("Authorization") token: String,
+        @Body request: BackendAiConfig
+    ): BackendAiConfigResponse
+
     // Authentication
     @POST("api/v1/auth/firebase/exchange")
     suspend fun exchangeFirebaseToken(@Body request: BackendFirebaseExchangeRequest): BackendAuthResponse
