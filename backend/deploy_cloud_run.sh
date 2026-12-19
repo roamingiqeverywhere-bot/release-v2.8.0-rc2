@@ -7,6 +7,10 @@
 # ==============================================================================
 set -e
 
+# Always build from this script's directory so --source . uses backend/Dockerfile.
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
 PROJECT_ID="gen-lang-client-0216358619"
 REGION="asia-south1"
 SERVICE_NAME="roamingiq-backend"
