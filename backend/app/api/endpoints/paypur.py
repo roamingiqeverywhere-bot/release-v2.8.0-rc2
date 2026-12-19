@@ -933,7 +933,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
     event_id = supplied_event_id or ("paypur_cb:" + hashlib.sha256(canonical_event.encode("utf-8")).hexdigest())
     now = time.time()
 
-    base_url = settings.PAYPUR_BASE_URL or "https://upi.paypur.in"
+    base_url = _effective_paypur_config()["paypur_base_url"]
 
     # 1. Verify Callback Signature using constant-time comparison
     expected_signature = calculate_paypur_callback_signature(txn_id, order_id, status_str, amount_str, signing_secret)
@@ -1354,7 +1354,7 @@ async def cancel_paypur_payment(
             detail="Cancellation token is unavailable for this transaction on the backend.",
         )
 
-    base_url = settings.PAYPUR_BASE_URL or "https://upi.paypur.in"
+    base_url = _effective_paypur_config()["paypur_base_url"]
     url = f"{base_url.rstrip('/')}/api/cancel"
     upstream_txn_id = (tx.get("txn_id") or tx.get("order_id") or lookup_id).strip()
     payload = {"txn_id": upstream_txn_id, "token": backend_cancel_token}
@@ -1419,7 +1419,7 @@ def reconcile_pending_paypur_transactions_once() -> List[Dict[str, Any]]:
     api_key = settings.PAYPUR_API_KEY
     if not api_key:
         return []
-    base_url = settings.PAYPUR_BASE_URL or "https://upi.paypur.in"
+    base_url = _effective_paypur_config()["paypur_base_url"]
     settled_results: List[Dict[str, Any]] = []
 
     with connect() as c:
@@ -1632,7 +1632,7 @@ async def admin_reconcile_paypur_transaction(
     if not api_key:
         raise HTTPException(status_code=503, detail="PayPur API key is not configured on backend.")
 
-    base_url = settings.PAYPUR_BASE_URL or "https://upi.paypur.in"
+    base_url = _effective_paypur_config()["paypur_base_url"]
 
     with connect() as c:
         tx_row = c.execute("SELECT * FROM paypur_transactions WHERE txn_id=? OR order_id=?", (txn_id, txn_id)).fetchone()
