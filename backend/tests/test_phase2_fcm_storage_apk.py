@@ -502,7 +502,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                 Path(missing_manifest).write_text(
                     json.dumps(
                         {
-                            "package_name": "com.roamingiq.app.next",
+                            "package_name": "com.roamingiq.app.v2,
                             "version_name": "2.8.1",
                             "version_code": 273,
                             "build_type": "RELEASE",
@@ -521,7 +521,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                 Path(missing_manifest).write_text(
                     json.dumps(
                         {
-                            "package_name": "com.roamingiq.app.next",
+                            "package_name": "com.roamingiq.app.v2,
                             "version_name": "2.8.1",
                             "version_code": 273,
                             "build_type": "RELEASE",
@@ -540,7 +540,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                 Path(missing_manifest).write_text(
                     json.dumps(
                         {
-                            "package_name": "com.roamingiq.app.next",
+                            "package_name": "com.roamingiq.app.v2,
                             "version_name": "2.8.1",
                             "version_code": 273,
                             "build_type": "RELEASE",
@@ -560,7 +560,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                 Path(missing_manifest).write_text(
                     json.dumps(
                         {
-                            "package_name": "com.roamingiq.app.next",
+                            "package_name": "com.roamingiq.app.v2,
                             "version_name": "2.8.1",
                             "version_code": 273,
                             "build_type": "RELEASE",
@@ -579,7 +579,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                 Path(missing_manifest).write_text(
                     json.dumps(
                         {
-                            "package_name": "com.roamingiq.app.next",
+                            "package_name": "com.roamingiq.app.v2,
                             "version_name": "2.8.1",
                             "version_code": 273,
                             "build_type": "RELEASE",
