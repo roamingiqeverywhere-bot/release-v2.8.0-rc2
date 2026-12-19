@@ -1332,6 +1332,15 @@ async def cancel_paypur_payment(
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
+        if (
+            not isinstance(data, dict)
+            or data.get("ok") is not True
+            or str(data.get("status") or "").strip().lower() not in ("cancelled", "canceled")
+        ):
+            raise HTTPException(status_code=502, detail="PayPur did not confirm cancellation; transaction status unchanged.")
+        response_txn_id = str(data.get("txn_id") or upstream_txn_id).strip()
+        if response_txn_id != upstream_txn_id:
+            raise HTTPException(status_code=502, detail="PayPur cancellation response transaction mismatch; transaction status unchanged.")
         with connect_write_tx() as c:
             c.execute(
                 """
