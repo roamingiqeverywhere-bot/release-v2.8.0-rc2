@@ -111,6 +111,17 @@ class TestPhase15ProductionIntegration(unittest.IsolatedAsyncioTestCase):
                     time.time(),
                 ),
             )
+            c.executemany(
+                """
+                INSERT OR REPLACE INTO package_departures
+                    (id, package_id, departure_date, available_slots, total_capacity, status)
+                VALUES (?, ?, ?, ?, ?, 'AVAILABLE')
+                """,
+                [
+                    ("dep_manali_p15_20261215", "pkg_manali_p15", "2026-12-15", 20, 20),
+                    ("dep_manali_p15_20261222", "pkg_manali_p15", "2026-12-22", 20, 20),
+                ],
+            )
 
     @classmethod
     def tearDownClass(cls):
