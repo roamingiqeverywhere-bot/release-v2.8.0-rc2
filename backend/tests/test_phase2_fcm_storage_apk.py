@@ -481,7 +481,7 @@ class TestPhase2FcmStorageAndApk(unittest.IsolatedAsyncioTestCase):
                 },
             ):
                 meta = await get_apk_distribution_metadata()
-                self.assertEqual(meta["package_name"], "com.roamingiq.app.next")
+                self.assertEqual(meta["package_name"], "com.roamingiq.app.v2")
                 self.assertEqual(meta["version_name"], "2.8.1")
                 self.assertEqual(meta["version_code"], 273)
                 self.assertFalse(meta["release_ready"])
