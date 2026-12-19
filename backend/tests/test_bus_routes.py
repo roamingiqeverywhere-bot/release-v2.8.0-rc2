@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from backend.app.core.config import settings
 from backend.app.services.bus_route_service import bus_route_service, normalize_city_identifier
 from backend.app.core.db import connect
@@ -268,6 +269,51 @@ class TestBusInventoryTruth(unittest.IsolatedAsyncioTestCase):
                     f"UPDATE private_bus_schedules SET {assignments} WHERE id=?",
                     (*values, schedule_id),
                 )
+
+    async def test_schedule_upsert_supports_legacy_schema_without_vehicle_type(self):
+        original_path = settings.DATABASE_PATH
+        with tempfile.TemporaryDirectory() as legacy_dir:
+            settings.DATABASE_PATH = os.path.join(legacy_dir, "legacy_bus.db")
+            try:
+                bus_route_service.ensure_tables()
+                with connect() as c:
+                    c.execute("ALTER TABLE private_bus_schedules DROP COLUMN vehicle_type")
+
+                request = BusScheduleUpsertRequest(
+                    operator_id="operator_legacy",
+                    operator_name="Legacy Bus Operator",
+                    origin="Pune",
+                    destination="Goa",
+                    bus_type="AC Sleeper",
+                    departure_time="09:00 PM",
+                    arrival_time="07:00 AM",
+                    duration="10h",
+                    price_inr=900,
+                    total_seats=36,
+                    is_active=True,
+                )
+                with patch("backend.app.api.endpoints.bus_routes.log_security_event"):
+                    result = await upsert_bus_schedule(
+                        request,
+                        current_user={"role": "ADMIN", "operator_id": "admin", "sub": "admin"},
+                    )
+
+                self.assertEqual(result["status"], "success")
+                with connect() as c:
+                    saved = c.execute(
+                        "SELECT bus_type, approval_status FROM private_bus_schedules WHERE id=?",
+                        (result["schedule"]["id"],),
+                    ).fetchone()
+                    columns = {
+                        row["name"] for row in c.execute(
+                            "PRAGMA table_info(private_bus_schedules)"
+                        ).fetchall()
+                    }
+                self.assertEqual(saved["bus_type"], "AC Sleeper")
+                self.assertEqual(saved["approval_status"], "APPROVED")
+                self.assertNotIn("vehicle_type", columns)
+            finally:
+                settings.DATABASE_PATH = original_path
 
 if __name__ == '__main__':
     unittest.main()
