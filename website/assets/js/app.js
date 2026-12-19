@@ -86,7 +86,27 @@ async function loadPublicApk(){
   disableDownload();
 }
 
-function modal(id){return bootstrap.Modal.getOrCreateInstance($("#"+id))}
+function modal(id){
+ const el=$("#"+id);
+ if(globalThis.bootstrap?.Modal)return bootstrap.Modal.getOrCreateInstance(el);
+ // Keep the admin/operator portals usable if the Bootstrap bundle CDN is blocked.
+ return {
+  show(){
+   el.classList.add("show");
+   el.style.cssText="position:fixed;inset:0;z-index:1055;display:block;overflow:auto;background:rgba(15,23,42,.58)";
+   el.removeAttribute("aria-hidden");
+   el.setAttribute("aria-modal","true");
+   document.body.classList.add("modal-open");
+  },
+  hide(){
+   el.classList.remove("show");
+   el.style.display="none";
+   el.removeAttribute("aria-modal");
+   el.setAttribute("aria-hidden","true");
+   document.body.classList.remove("modal-open");
+  }
+ };
+}
 function authOpen(mode="login"){state.authMode=mode;$$("[data-auth-tab]").forEach(b=>b.classList.toggle("active",b.dataset.authTab===mode));$("#nameField").classList.toggle("d-none",mode!=="register");$("#authSubmit").textContent=mode==="register"?"Create account":"Sign in";$("#authStatus").textContent="";modal("authModal").show()}
 async function authSubmit(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload=Object.fromEntries(f.entries());try{const path=state.authMode==="register"?"/auth/register":"/auth/login";const d=await api(path,{method:"POST",auth:false,body:JSON.stringify(payload)});state.token=d.token;state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};localStorage.setItem("ri_token",state.token);localStorage.setItem("ri_user",JSON.stringify(state.user));modal("authModal").hide();updateAccountButton();toast("Welcome to RoamingIQ, "+(d.full_name||"traveller")+"!");}catch(err){$("#authStatus").textContent=err.message;$("#authStatus").className="small mt-3 text-danger"}}
 function restoreSession(){state.token=localStorage.getItem("ri_token")||"";try{state.user=JSON.parse(localStorage.getItem("ri_user")||"null")}catch{}updateAccountButton();if(state.token)api("/auth/me").then(d=>{state.user=d.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton()}).catch(()=>logout())}
