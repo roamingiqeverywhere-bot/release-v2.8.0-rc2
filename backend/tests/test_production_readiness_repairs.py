@@ -66,6 +66,19 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
                 """,
                 (time.time(), time.time()),
             )
+            c.executemany(
+                """
+                INSERT OR REPLACE INTO package_departures
+                    (id, package_id, departure_date, available_slots, total_capacity, status)
+                VALUES (?, ?, ?, ?, ?, 'AVAILABLE')
+                """,
+                [
+                    ("dep_pkg_pr_20270110", "pkg_pr_catalog", "2027-01-10", 20, 20),
+                    ("dep_pkg_pr_20270112", "pkg_pr_catalog", "2027-01-12", 20, 20),
+                    ("dep_pkg_pr_20270113", "pkg_pr_catalog", "2027-01-13", 20, 20),
+                    ("dep_pkg_pr_20270114", "pkg_pr_catalog", "2027-01-14", 20, 20),
+                ],
+            )
 
         cls.customer_ctx = {
             "user_id": "user_pr_1",

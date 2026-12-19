@@ -112,8 +112,10 @@ async def list_packages(
             query += " AND status = 'PUBLISHED'"
 
         if category and category != "All":
-            query += " AND category = ?"
-            params.append(category)
+            # Package categories are stored as comma-separated labels (for example,
+            # "Beach, Adventure"). Match a selected label case-insensitively.
+            query += " AND LOWER(',' || REPLACE(category, ', ', ',') || ',') LIKE ?"
+            params.append("%," + category.strip().lower() + ",%")
 
         if destination and destination != "All":
             query += " AND LOWER(destination) LIKE ?"

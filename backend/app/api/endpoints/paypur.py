@@ -55,6 +55,7 @@ from ...core.db import connect, connect_write_tx, lock_row_clause
 from .bookings import (
     EXPIRABLE_PACKAGE_BOOKING_STATES,
     _release_package_departure_inventory,
+    expire_stale_package_reservations_once,
 )
 from .payments import (
     TERMINAL_NON_PAYABLE_STATES as NON_PAYABLE_BOOKING_STATUSES,
@@ -1108,7 +1109,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             except Exception:
                 pass
             raise
-    elif merchant_reported_status in ("cancelled", "canceled") and _merchant_terminal_status_matches_tx(status_res, tx):
+    elif merchant_reported_status in ("cancelled", "canceled") and _merchant_terminal_status_matches_tx(merchant_status_res, tx):
         with connect_write_tx() as c:
             c.execute(
                 """
@@ -1133,7 +1134,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             "order_id": order_id,
             "booking_id": booking_id,
         }
-    elif merchant_reported_status in ("failed", "failure", "expired") and _merchant_terminal_status_matches_tx(status_res, tx):
+    elif merchant_reported_status in ("failed", "failure", "expired") and _merchant_terminal_status_matches_tx(merchant_status_res, tx):
         with connect_write_tx() as c:
             c.execute(
                 """
@@ -1441,7 +1442,10 @@ def reconcile_pending_paypur_transactions_once() -> List[Dict[str, Any]]:
             c.execute("UPDATE paypur_transactions SET updated_at=? WHERE order_id=? AND status IN ('INITIATED', 'PENDING')",
                       (time.time(), tx["order_id"]))
         status_res = _verify_paypur_merchant_status(target_txn_id, api_key, base_url)
-        is_ok, _ = _merchant_status_matches_tx(status_res, tx, target_txn_id)
+        # An order_id fallback is a lookup key, not an expected provider transaction ID.
+        # Only compare txn_id when RoamingIQ already has a provider txn_id stored.
+        expected_txn_id = tx.get("txn_id") or None
+        is_ok, _ = _merchant_status_matches_tx(status_res, tx, expected_txn_id)
         if is_ok:
             resolved_txn = (status_res.get("txn_id") or target_txn_id).strip()
             res = _settle_paypur_transaction_atomically(

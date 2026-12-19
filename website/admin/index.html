@@ -12,7 +12,7 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
   <link href="assets/css/roamingiq.css?v=20261219-19" rel="stylesheet">
   <script src="assets/js/config.js"></script>
-  <script defer src="assets/js/app.js?v=20261219-19"></script>
+  <script defer src="assets/js/app.js?v=20261219-30"></script>
 <style>
 body.ri-admin-portal-page{min-height:100vh;background:#f4f5f7}
 .ri-admin-portal-page>.announcement-bar,.ri-admin-portal-page>nav,.ri-admin-portal-page>main,.ri-admin-portal-page>footer,.ri-admin-portal-page>#cookieConsent,.ri-admin-portal-page>#authModal,.ri-admin-portal-page>#bookingModal,.ri-admin-portal-page>#accountModal{display:none!important}
@@ -20,6 +20,11 @@ body.ri-admin-portal-page{min-height:100vh;background:#f4f5f7}
 .ri-admin-portal-page #adminLoginModal .modal-content{border:0;border-radius:22px;box-shadow:0 20px 70px rgba(20,30,40,.12)}
 .ri-admin-portal-page #adminModal .modal-dialog{margin:0;max-width:none}
 .ri-admin-portal-page #adminModal .modal-content{min-height:100vh;border:0;border-radius:0}
+.ri-admin-portal-page #adminLoginModal.show,.ri-admin-portal-page #adminModal.show{display:block!important;opacity:1!important;visibility:visible!important;position:fixed!important;inset:0!important;z-index:2055!important;overflow-y:auto!important;background:rgba(15,23,42,.58)!important;pointer-events:auto!important}
+.ri-admin-portal-page #adminLoginModal.show .modal-dialog{position:relative;z-index:1;margin:10vh auto;pointer-events:auto}
+.ri-admin-portal-page #adminLoginModal.show .modal-content{background:#fff;opacity:1;visibility:visible}
+.ri-admin-portal-page #adminModal.show .modal-dialog{position:relative;z-index:1;margin:0;max-width:none;pointer-events:auto}
+.ri-admin-portal-page #adminModal.show .modal-content{background:#f5f6f8;opacity:1;visibility:visible}
 </style>
 </head>
 <body class="ri-admin-portal-page">
