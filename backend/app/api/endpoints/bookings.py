@@ -445,6 +445,11 @@ async def update_booking_status(
                     status_code=409,
                     detail=f"Booking is already {current_status} and cannot be cancelled directly. Please use the refund workflow.",
                 )
+            if target_status == "REJECTED" and current_status in ("PAID", "CONFIRMED", "REFUND_PENDING", "REFUNDED"):
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Booking is already {current_status} and cannot be rejected. Use the refund workflow if a refund is required.",
+                )
 
             c.execute("UPDATE bookings SET status=?, updated_at=? WHERE id=?", (target_status, time.time(), booking_id))
             if target_status in ("CANCELLED", "REJECTED") and current_status not in ("CANCELLED", "REJECTED"):
