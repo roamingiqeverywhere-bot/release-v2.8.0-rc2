@@ -340,6 +340,24 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             ).fetchone()["status"]
         self.assertEqual(pending_after_unverified_fail, "PENDING")
 
+        # 6c. Authenticated paid status must refer to the same transaction ID.
+        mismatched_sig = calculate_paypur_callback_signature(
+            "pp_txn_001", order_id, "paid", "6375.00", settings.PAYPUR_SIGNING_SECRET
+        )
+        with patch.object(
+            paypur_mod,
+            "_verify_paypur_merchant_status",
+            return_value={"ok": True, "status": "paid", "txn_id": "different_provider_txn", "order_id": order_id, "amount": "6375.00"},
+        ):
+            mismatch_res = _process_paypur_settlement({
+                "order_id": order_id,
+                "txn_id": "pp_txn_001",
+                "status": "paid",
+                "amount": "6375.00",
+                "signature": mismatched_sig,
+            })
+        self.assertEqual(mismatch_res["status"], "PENDING")
+
         # 7. Valid callback + authenticated merchant-status paid -> SUCCESS
         with patch.object(
             paypur_mod,
