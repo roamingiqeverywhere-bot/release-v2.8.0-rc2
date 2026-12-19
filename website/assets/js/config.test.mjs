@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
 const configSource = readFileSync(new URL("./config.js", import.meta.url), "utf8");
+const appSource = readFileSync(new URL("./app.js", import.meta.url), "utf8");
 const productionApi = "https://roamingiq-worker-gateway.roamingiqindia.workers.dev/api/v1";
 
 function loadConfig(hostname, overrides = {}) {
@@ -40,4 +41,16 @@ test("custom production domains retain an explicit API override", () => {
   const config = loadConfig("www.roamingiq.in", { apiBase: customApi });
   assert.equal(config.previewMode, false);
   assert.equal(config.apiBase, customApi);
+});
+
+test("the website API wrapper blocks preview requests before fetch", () => {
+  const guard = appSource.indexOf("if(CFG.previewMode)throw new Error");
+  const networkFetch = appSource.indexOf("fetch(API+path");
+  assert.notEqual(guard, -1);
+  assert.notEqual(networkFetch, -1);
+  assert.ok(guard < networkFetch, "preview guard must execute before network fetch");
+});
+
+test("admin health checks use the guarded API wrapper", () => {
+  assert.ok(appSource.includes('api("/health",{auth:false}).catch(()=>({status:"preview_api_disabled"}))'));
 });
