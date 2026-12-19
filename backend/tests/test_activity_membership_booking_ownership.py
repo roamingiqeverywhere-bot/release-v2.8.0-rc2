@@ -1,3 +1,5 @@
+"""Regression tests for server-authoritative activity and membership booking ownership."""
+
 import time
 
 import pytest
@@ -23,7 +25,6 @@ def isolated_db(tmp_path, monkeypatch):
     now = time.time()
     with connect() as conn:
         conn.execute("DELETE FROM bookings")
-        conn.execute("DELETE FROM activities")
         conn.execute(
             """
             INSERT OR IGNORE INTO users (
