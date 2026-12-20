@@ -155,7 +155,12 @@ async def create_booking(
         raise HTTPException(status_code=400, detail="Simulated Demo items cannot be booked as real orders")
 
     cat_upper = (body.category or "").strip().upper()
-    service_key = {"PACKAGE": "packages", "ACTIVITY": "activities", "BUS": "bus", "HOTEL": "stays", "STAY": "stays", "TRAIN": "trains", "FLIGHT": "flights"}.get(cat_upper)
+    service_key = {"ACTIVITY": "activities", "BUS": "bus", "HOTEL": "stays", "STAY": "stays", "TRAIN": "trains", "FLIGHT": "flights"}.get(cat_upper)
+    if cat_upper == "PACKAGE":
+        with connect() as service_db:
+            package_row = service_db.execute("SELECT category FROM packages WHERE id=?", (body.item_id,)).fetchone()
+        is_group_package = bool(package_row and str(package_row["category"] or "").upper() in ("GROUP", "GROUP_TRIP"))
+        service_key = "group" if is_group_package else "packages"
     if service_key and not is_service_enabled(service_key):
         raise HTTPException(status_code=403, detail=f"{service_key.title()} bookings are currently disabled by RoamingIQ.")
     pax = max(1, body.passenger_count or 1)
