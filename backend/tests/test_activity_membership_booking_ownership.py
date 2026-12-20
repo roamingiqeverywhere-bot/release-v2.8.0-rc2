@@ -203,3 +203,55 @@ def test_unknown_booking_category_is_rejected(isolated_db):
     assert exc.value.status_code == 422
     with connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
+
+
+def test_unassigned_bus_cannot_create_booking_quote(isolated_db):
+    import asyncio
+    from backend.app.api.endpoints.bookings import CreateBookingQuoteRequest, create_booking_quote
+
+    now = time.time()
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO private_bus_routes (
+                id, origin_city_id, destination_city_id, origin_name,
+                destination_name, distance_km, est_duration, is_active,
+                created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("route_unassigned_quote", "loc_test_origin", "loc_test_destination",
+             "Test Origin", "Test Destination", 100, "2h", 1, now, now),
+        )
+        conn.execute(
+            """
+            INSERT INTO private_bus_schedules (
+                id, route_id, operator_id, operator_name, bus_type,
+                departure_time, arrival_time, duration, min_fare_inr,
+                max_fare_inr, typical_capacity, is_active, is_live_connected,
+                live_available_seats, approval_status, updated_at, last_updated_iso
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("bus_unassigned_quote", "route_unassigned_quote", "",
+             "Unassigned Test Operator", "AC Sleeper", "08:00", "10:00", "2h",
+             500, 700, "10 seats", 1, 1, 10, "APPROVED", now,
+             "2026-12-20T00:00:00Z"),
+        )
+
+    payload = CreateBookingQuoteRequest(
+        item_id="bus_unassigned_quote",
+        category="BUS",
+        date="2026-12-25",
+        passenger_count=1,
+        fare_inr=500,
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(create_booking_quote(
+            payload,
+            current_user={"user_id": "customer_ownership_test", "role": "CUSTOMER"},
+        ))
+    assert exc.value.status_code == 409
+    with connect() as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM booking_quotes WHERE item_id=?",
+            ("bus_unassigned_quote",),
+        ).fetchone()[0] == 0
