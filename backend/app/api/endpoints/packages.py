@@ -300,6 +300,19 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
     if is_admin and requested_status not in ("DRAFT", "PUBLISHED"):
         raise HTTPException(status_code=422, detail="Package status must be DRAFT or PUBLISHED.")
     package_status = requested_status if is_admin else "DRAFT"
+    if package_status == "PUBLISHED":
+        if int(req.price_inr or 0) <= 0 or not str(req.description or "").strip():
+            raise HTTPException(status_code=422, detail="A published package needs a description and a positive per-person price.")
+        if not req.departure_dates:
+            raise HTTPException(status_code=422, detail="Add at least one real departure date before publishing this package.")
+        if not req.itinerary:
+            raise HTTPException(status_code=422, detail="Add the day-wise itinerary before publishing this package.")
+        from datetime import date as date_type
+        for value in req.departure_dates:
+            try:
+                date_type.fromisoformat(str(value))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"Invalid departure date: {value}")
 
     pkg_id = f"pkg_{uuid.uuid4().hex[:8]}"
     now = time.time()
@@ -355,6 +368,22 @@ async def duplicate_package(package_id: str, current_user: dict = Depends(get_cu
         if not row:
             raise HTTPException(status_code=404, detail="Source package not found")
         orig = dict(row)
+
+        if is_admin and req.status is not None and req.status.upper() == "PUBLISHED":
+            final_price = int(req.discounted_price_inr if req.discounted_price_inr is not None and req.discounted_price_inr > 0 else (req.price_inr if req.price_inr is not None else orig.get("price_inr") or 0))
+            final_description = req.description if req.description is not None else orig.get("description") or ""
+            final_itinerary = req.itinerary if req.itinerary is not None else json.loads(orig.get("itinerary_json") or "[]")
+            current_departures = c.execute(
+                "SELECT departure_date, available_slots, status FROM package_departures WHERE package_id=?",
+                (package_id,),
+            ).fetchall()
+            added_departures = req.departure_dates or []
+            has_bookable_departure = any(
+                str(d["status"] or "").upper() == "AVAILABLE" and int(d["available_slots"] or 0) > 0
+                for d in current_departures
+            ) or bool(added_departures)
+            if final_price <= 0 or not str(final_description).strip() or not final_itinerary or not has_bookable_departure:
+                raise HTTPException(status_code=422, detail="Before publishing, add a description, positive package price, day-wise itinerary and at least one available departure.")
 
         if not is_admin:
             if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
