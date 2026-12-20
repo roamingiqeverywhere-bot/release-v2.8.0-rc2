@@ -1,0 +1,183 @@
+/* Preview-only live integrations panel */
+.ri-integration-hub{border-top:1px solid var(--ri-border);margin-top:30px;padding-top:28px}.ri-hub-heading,.ri-provider-heading{display:flex;justify-content:space-between;align-items:end;gap:18px;margin-bottom:17px}.ri-hub-heading h3,.ri-provider-heading h3,.ri-operator-preview h3{font:800 1.35rem Manrope,sans-serif;letter-spacing:-.035em;margin:5px 0}.ri-hub-heading p,.ri-provider-heading p,.ri-operator-preview p{color:var(--ri-muted);font-size:.8rem;margin:0}.ri-preview-chip{background:#edf6f1;color:#28694b;border-radius:30px;padding:8px 12px;font-size:.62rem;font-weight:800;white-space:nowrap}.ri-map-layout{display:grid;grid-template-columns:1.55fr 1fr;gap:16px;margin-bottom:30px}.ri-map-box{height:330px;border:1px solid var(--ri-border);border-radius:16px;overflow:hidden;position:relative;background:#eef0eb}.ri-map-box #riTravelMap{height:100%;width:100%}.ri-map-attribution{position:absolute;bottom:4px;right:5px;z-index:500;background:#ffffffd9;padding:2px 5px;border-radius:4px;font-size:9px}.ri-map-attribution a{color:#355c79}.ri-map-fallback{padding:25px;color:#68757c}.ri-route-panel{border:1px solid var(--ri-border);border-radius:16px;padding:18px;background:#fff}.ri-route-panel h4{font:800 1rem Manrope;margin:0 0 15px}.ri-route-panel h4 i{color:var(--ri-orange);margin-right:7px}.ri-route-panel label{font-size:.68rem;font-weight:800;color:#68757c;display:block;margin:10px 0 5px}.ri-route-panel input{height:42px;border:1px solid #e8e5df;border-radius:9px;padding:0 11px;width:100%;font-size:.82rem}.ri-route-panel button{margin-top:14px}.ri-route-result{margin-top:13px;border-radius:10px;background:#f8f6f1;padding:12px;display:grid;gap:4px;font-size:.76rem;color:#59656c}.ri-route-result strong{font:800 1.3rem Manrope;color:var(--ri-ink)}.ri-route-result small{font-size:.65rem}.ri-live-label{color:#26754e;font-weight:800;font-size:.67rem;margin-top:4px}.ri-small-note{font-size:.64rem;color:#889197;margin:9px 0 0}.ri-provider-heading{margin-top:25px}.ri-provider-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.ri-provider-card{border:1px solid var(--ri-border);border-radius:14px;padding:14px;background:#fff;min-width:0}.ri-provider-top{display:flex;align-items:center;justify-content:space-between;gap:6px}.ri-provider-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:#fff2e5;color:#bb681c;font-size:1rem}.ri-provider-status{font-size:.56rem;font-weight:800;border-radius:30px;padding:5px 7px;white-space:nowrap}.ri-provider-status.success{background:#eaf6ef;color:#28764c}.ri-provider-status.demo{background:#f1f0ed;color:#6f6b62}.ri-provider-status.pending{background:#fff3e3;color:#996017}.ri-provider-card h4{font:800 .88rem Manrope;margin:12px 0 4px}.ri-provider-kind{font-size:.62rem;color:var(--ri-orange);font-weight:800}.ri-provider-card p{font-size:.69rem;color:var(--ri-muted);line-height:1.5;margin:8px 0 0}.ri-operator-preview{margin-top:22px;border:1px solid var(--ri-border);border-radius:15px;padding:17px;background:#fff}.ri-operator-preview .table{font-size:.74rem;margin-top:12px}.ri-operator-preview th{font-size:.6rem;color:#899197;text-transform:uppercase;letter-spacing:.06em}.ri-demo-state{background:#f2f0eb;color:#746b5c;border-radius:20px;padding:5px 8px;font-size:.6rem;font-weight:800}.ri-connection-foot{display:flex;gap:11px;align-items:flex-start;background:#f3f7f5;border:1px solid #dcebe3;color:#52685c;border-radius:12px;padding:13px;margin-top:16px;font-size:.7rem;line-height:1.5}.ri-connection-foot>i{font-size:1.05rem;color:#317b55}.ri-connection-foot strong{color:#27563d}
+@media(max-width:991px){.ri-provider-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ri-map-layout{grid-template-columns:1fr}.ri-map-box{height:290px}}
+@media(max-width:575px){.ri-hub-heading,.ri-provider-heading{display:block}.ri-preview-chip{display:inline-block;margin-top:12px}.ri-provider-heading button{margin-top:12px}.ri-provider-grid{grid-template-columns:1fr}.ri-provider-card{padding:13px}.ri-map-box{height:250px}.ri-operator-preview{padding:12px}.ri-operator-preview .table{min-width:480px}}
+
+/* Booking, supplier request and payment walkthrough — preview only */
+.ri-booking-open{overflow:hidden}.ri-booking-overlay{position:fixed;inset:0;z-index:3000;background:rgba(13,25,31,.72);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto}.ri-booking-overlay.d-none{display:none!important}.ri-booking-dialog{background:#fff;width:min(760px,100%);max-height:94vh;overflow:auto;border-radius:20px;padding:24px;box-shadow:0 24px 80px #07151d55}.ri-book-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.ri-book-head h3{font:800 1.45rem Manrope;margin:5px 0 0;color:var(--ri-ink)}.ri-book-close{border:0;background:#f2f1ee;border-radius:50%;width:36px;height:36px;font-size:25px;line-height:1;color:#42515a}.ri-stepper{display:flex;gap:5px;overflow-x:auto;padding:18px 0 14px;margin-bottom:15px;border-bottom:1px solid var(--ri-border)}.ri-stepper span{font-size:.62rem;font-weight:800;color:#92999c;background:#f4f3f0;border-radius:30px;padding:8px 10px;white-space:nowrap}.ri-stepper span.active{background:#fff0e1;color:#a85c13}.ri-book-summary{display:grid;gap:4px;background:#f8f6f1;border:1px solid #eee9df;border-radius:12px;padding:13px;margin-bottom:18px}.ri-book-summary span{font-size:.6rem;color:#a45e1b;font-weight:800}.ri-book-summary strong{font:800 1rem Manrope;color:var(--ri-ink)}.ri-book-summary b{font-size:.85rem;color:#52635a}.ri-booking-dialog h4{font:800 1.02rem Manrope;margin:12px 0}.ri-book-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.ri-book-grid label,.ri-booking-dialog>label{display:block;font-size:.7rem;font-weight:800;color:#59676e;margin-bottom:12px}.ri-booking-dialog input:not([type=radio]):not([type=checkbox]),.ri-booking-dialog textarea{display:block;width:100%;border:1px solid #e5e4df;border-radius:9px;padding:10px 11px;margin-top:6px;font-size:.82rem;font-weight:500;color:#27343a;background:#fff}.ri-book-info{font-size:.7rem;color:#65737a;background:#f4f7f5;border-left:3px solid #8aa996;padding:10px 12px;border-radius:5px;margin:12px 0}.ri-supplier-box{border:1px solid var(--ri-border);border-radius:13px;padding:15px;margin:12px 0}.ri-supplier-box h5{font:800 .95rem Manrope;margin:12px 0 5px}.ri-supplier-box p{font-size:.75rem;color:#647179}.ri-request-flow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.64rem;font-weight:800;color:#63766a}.ri-book-check{display:flex!important;align-items:center;gap:9px}.ri-book-check input{width:17px;height:17px}.ri-payment-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ri-payment-options label{display:flex;align-items:center;gap:10px;border:1px solid var(--ri-border);border-radius:12px;padding:13px;cursor:pointer}.ri-payment-options label:has(input:checked){border-color:var(--ri-orange);background:#fff8f0}.ri-payment-options input{accent-color:var(--ri-orange)}.ri-payment-options>label>i{font-size:1.25rem;color:#b56b27}.ri-payment-options span{display:grid;gap:2px}.ri-payment-options b{font-size:.76rem}.ri-payment-options small{font-size:.62rem;color:#77838a}.ri-confirmation{text-align:center;padding:8px 0}.ri-confirm-icon{width:55px;height:55px;border-radius:50%;background:#e8f5ed;color:#287b4f;display:grid;place-items:center;font-size:1.7rem;margin:12px auto}.ri-confirmation>p{font-size:.78rem;color:#68747b}.ri-confirm-lines{display:grid;gap:8px;text-align:left;background:#f7f6f2;border-radius:12px;padding:14px;margin:14px 0}.ri-confirm-lines span{display:flex;justify-content:space-between;gap:10px;font-size:.7rem;color:#627078}.ri-confirm-lines b{font-size:.65rem;color:#a35c16;text-align:right}.ri-book-actions{display:flex;justify-content:space-between;gap:10px;margin-top:18px;padding-top:14px;border-top:1px solid var(--ri-border)}.ri-demo-legal{font-size:.62rem;color:#77838a;text-align:center;margin:14px 0 0}@media(max-width:575px){.ri-booking-dialog{padding:17px;border-radius:16px;max-height:96vh}.ri-book-grid,.ri-payment-options{grid-template-columns:1fr}.ri-stepper span{font-size:.56rem;padding:7px 8px}.ri-confirm-lines span{display:grid}.ri-confirm-lines b{text-align:left}}
+
+/* Mode-specific selection controls in the booking preview */
+.ri-bus-seat-layout{display:flex;align-items:center;gap:16px;background:#f7f8f6;border:1px solid var(--ri-border);border-radius:14px;padding:14px;margin:10px 0}.ri-driver{writing-mode:vertical-rl;transform:rotate(180deg);font-size:.58rem;font-weight:900;letter-spacing:.08em;color:#7b8588;border-right:1px dashed #cbd1cc;padding:10px 12px}.ri-seat-grid{display:grid;grid-template-columns:repeat(4,38px);gap:8px;justify-content:center;flex:1}.ri-seat{height:34px;border:1px solid #b9c9bf;border-radius:8px 8px 5px 5px;font-size:.65rem;font-weight:800}.ri-seat.available{background:#eaf5ed;color:#286b47}.ri-seat.chosen{background:#f47c20;border-color:#f47c20;color:white}.ri-seat.unavailable{background:#e5e6e4;border-color:#d4d6d2;color:#929a96;cursor:not-allowed}.ri-seat-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.62rem;color:#68757b}.ri-flight-seat-grid{display:grid;grid-template-columns:repeat(6,minmax(30px,42px));gap:7px;justify-content:center;background:#f7f8f6;border:1px solid var(--ri-border);border-radius:12px;padding:13px;margin:10px 0}.ri-flight-seat-grid .ri-seat{width:100%}.ri-booking-dialog select{display:block;width:100%;border:1px solid #e5e4df;border-radius:9px;padding:10px 11px;margin-top:6px;font-size:.8rem;font-weight:500;color:#27343a;background:#fff}.ri-booking-dialog .ri-book-grid label{min-width:0}@media(max-width:575px){.ri-bus-seat-layout{gap:8px;padding:10px}.ri-seat-grid{grid-template-columns:repeat(4,32px);gap:6px}.ri-seat{height:30px}.ri-flight-seat-grid{grid-template-columns:repeat(6, minmax(27px,1fr));gap:5px}}
+
+.market-card-foot strong .ri-price-disclaimer{display:block;font:800 .52rem Manrope,sans-serif;letter-spacing:.045em;color:#9a6a2b;margin-bottom:3px}.market-card-foot strong{line-height:1.25}
+
+/* Operator-specific sleeper layout and live inventory gate */
+.ri-live-inventory-alert{display:grid;gap:4px;background:#fff6e9;border:1px solid #f0d6b4;border-left:4px solid #dc8a2c;border-radius:10px;padding:11px 13px;margin:10px 0;color:#76542d}.ri-live-inventory-alert b{font-size:.72rem}.ri-live-inventory-alert span{font-size:.65rem;line-height:1.45}.ri-bus-type-row{display:flex;gap:7px;flex-wrap:wrap;margin:12px 0}.ri-bus-type-pill{border-radius:30px;padding:6px 9px;background:#edf5ef;color:#286b47;font-size:.6rem;font-weight:800}.ri-bus-type-pill.muted{background:#f1f1ee;color:#737b77}.ri-deck-tabs{display:flex;gap:7px;margin:10px 0}.ri-deck-tabs button{border:1px solid #dfe5df;background:#fff;border-radius:8px;padding:8px 14px;font-size:.68rem;font-weight:800;color:#66736b}.ri-deck-tabs button.active{background:#173d35;border-color:#173d35;color:white}.ri-sleeper-layout{display:flex;gap:13px;align-items:stretch;background:#f6f8f5;border:1px solid var(--ri-border);border-radius:13px;padding:14px;margin:8px 0}.ri-sleeper-berths{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;flex:1}.ri-berth{min-height:62px;border:1px solid #b8cbbd;border-radius:9px;background:#eaf5ed;color:#286b47;display:grid;place-content:center;gap:2px}.ri-berth i{font-size:.9rem}.ri-berth b{font-size:.7rem}.ri-berth small{font-size:.52rem}.ri-berth.chosen{background:#f17d21;border-color:#f17d21;color:#fff}.ri-berth.unavailable{background:#e4e6e3;border-color:#d4d8d2;color:#929a96;cursor:not-allowed}.ri-seat-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:.59rem;color:#68757b;margin:8px 0}.ri-seat-legend span{display:flex;align-items:center;gap:5px}.ri-seat-legend i{width:9px;height:9px;border-radius:3px;display:inline-block;background:#eaf5ed;border:1px solid #b8cbbd}.ri-seat-legend i.chosen{background:#f17d21;border-color:#f17d21}.ri-seat-legend i.unavailable{background:#e4e6e3;border-color:#d4d8d2}@media(max-width:575px){.ri-sleeper-layout{padding:9px;gap:8px}.ri-sleeper-berths{gap:6px}.ri-berth{min-height:54px}.ri-driver{padding:8px}}
+
+.ri-live-bus-unavailable{display:grid;gap:8px;padding:16px;border:1px dashed #d6b98d;border-radius:13px;background:#fbf8f1;color:#34413d}.ri-live-bus-icon{font-size:1.8rem}.ri-live-bus-unavailable>b{font-size:.9rem}.ri-live-bus-unavailable>p,.ri-live-bus-unavailable li{font-size:.68rem;line-height:1.5;color:#66716b}.ri-live-bus-unavailable ul{margin:0;padding-left:18px}.ri-live-bus-status{display:inline-flex;width:max-content;max-width:100%;padding:7px 10px;border-radius:7px;background:#fff0db;color:#88591e;font-size:.62rem;font-weight:800}
+
+.ri-bus-config label{display:block;font-size:.7rem;font-weight:700}.ri-bus-config select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #e5e4df;border-radius:9px;background:#fff}.ri-coach-seats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-content:start;flex:1}.ri-coach-seats.seater{grid-template-columns:repeat(4,minmax(0,1fr))}.ri-coach-seats.semi{grid-template-columns:repeat(4,minmax(0,1fr))}.ri-coach-seat{min-height:48px;border:1px solid #b8cbbd;border-radius:9px;background:#eaf5ed;color:#286b47;display:grid;place-content:center;gap:2px}.ri-coach-seat b{font-size:.7rem}.ri-coach-seat small{font-size:.5rem}.ri-coach-seat.chosen{background:#f17d21;border-color:#f17d21;color:white}.ri-coach-seat.unavailable{background:#e4e6e3;border-color:#d4d8d2;color:#929a96;cursor:not-allowed}.ri-sleeper-berths .ri-berth.chosen{background:#f17d21;border-color:#f17d21;color:#fff}@media(max-width:575px){.ri-coach-seats{gap:6px}.ri-coach-seat{min-height:43px}}
+
+/* Full coach-style bus seat map preview */
+.ri-sleeper-coach,.ri-coach-map{position:relative;display:block!important;background:#fff!important;border:1px solid #cfd3d0!important;border-radius:16px!important;padding:13px 10px 22px!important;margin:12px 0!important;overflow:hidden}
+.ri-coach-front{height:36px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e5e7e4;color:#9aa09c;font-size:.58rem;font-weight:800;letter-spacing:.12em;padding:0 7px 8px}
+.ri-steering{font-size:1.3rem;color:#8c9690}
+.ri-deck-pair{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:8px}
+.ri-deck-panel{min-width:0;border:1px solid #d7dbd8;border-radius:11px;padding:7px 5px;background:#fff}
+.ri-deck-heading{display:block;text-align:center;font-size:.57rem;color:#8b9690;letter-spacing:.035em;margin-bottom:8px}
+.ri-deck-body{display:grid;grid-template-columns:1fr 16px 1fr;gap:3px;align-items:stretch}
+.ri-berth-column{display:grid;gap:8px;align-content:start}
+.ri-aisle-label{writing-mode:vertical-rl;transform:rotate(180deg);font-size:.48rem;letter-spacing:.12em;color:#a0a6a2;text-align:center;display:flex;align-items:center;justify-content:center;border-left:1px dashed #e0e3e0;border-right:1px dashed #e0e3e0}
+.ri-map-seat{min-width:0;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:1.5px solid #818a84;border-radius:8px;background:#fff;color:#444f49;padding:3px 1px;box-shadow:0 1px 2px #0000000b}
+.ri-map-seat .ri-seat-symbol{font-size:1.1rem;line-height:1.1;color:#8c9690}
+.ri-map-seat b{font-size:.55rem;line-height:1.1}
+.ri-map-seat small{font-size:.5rem;line-height:1.1}
+.ri-map-seat.available{border-color:#818a84;background:#fff}
+.ri-map-seat.chosen{border:2px solid #ed812b;background:#fff2e7;color:#a54d0c}
+.ri-map-seat.chosen .ri-seat-symbol{color:#ed812b}
+.ri-map-seat.unavailable{border-color:#eceeec;background:#f1f2f1;color:#b7bcb8;opacity:.82;cursor:not-allowed}
+.ri-map-seat.unavailable .ri-seat-symbol{color:#d5d9d5}
+.ri-map-seat.female:not(.unavailable){border-color:#b56bc0;color:#9745a4}
+.ri-map-seat.female .ri-seat-symbol{color:#b56bc0}
+.ri-emergency-exit{position:absolute;right:0;top:45%;writing-mode:vertical-rl;font-size:.48rem;letter-spacing:.08em;color:#77817a;background:#fff;border-left:2px solid #d3d8d4;padding:6px 2px}
+.ri-coach-map .ri-seater-grid{display:grid;gap:9px;padding:12px 12px 18px}
+.ri-seat-row{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;position:relative}
+.ri-seat-row:after{content:"";position:absolute;left:calc(50% - 4px);top:0;bottom:0;width:8px;background:#fff;pointer-events:none}
+.ri-coach-map .ri-map-seat{min-height:54px}
+.ri-coach-map .ri-map-seat:nth-child(3),.ri-coach-map .ri-map-seat:nth-child(4){margin-left:5px}
+.ri-coach-map .ri-seat-row{grid-template-columns:1fr 1fr 1fr 1fr}
+.ri-coach-map .ri-emergency-exit{top:auto;bottom:18px}
+@media(max-width:575px){.ri-sleeper-coach{padding:9px 6px 20px!important}.ri-deck-pair{gap:5px}.ri-deck-panel{padding:6px 3px}.ri-deck-body{grid-template-columns:1fr 12px 1fr;gap:2px}.ri-berth-column{gap:6px}.ri-map-seat{min-height:49px;border-radius:7px}.ri-map-seat .ri-seat-symbol{font-size:1rem}.ri-map-seat b{font-size:.5rem}.ri-map-seat small{font-size:.46rem}.ri-coach-map .ri-seater-grid{padding:10px 5px 18px;gap:7px}.ri-seat-row{gap:5px}.ri-coach-map .ri-map-seat{min-height:47px}}
+
+/* Reference-style bus seat map */
+.ri-sleeper-coach{padding:12px 8px 26px!important;border-radius:15px!important;background:#fff!important}
+.ri-sleeper-coach .ri-coach-front{height:30px;border:0;padding:0 7px;color:#9a9e9c}
+.ri-deck-pair{grid-template-columns:1.05fr .95fr;gap:8px;margin-top:3px}
+.ri-deck-panel{border:1px solid #d5d7d5;border-radius:12px;padding:7px 5px 10px;min-width:0}
+.ri-deck-heading{font-size:.62rem;white-space:nowrap;margin:0 0 10px;color:#969b98}
+.ri-deck-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 5px;align-items:center}
+.ri-map-seat{min-height:68px;min-width:0;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;padding:2px 0;gap:3px;color:#505552}
+.ri-map-seat .ri-seat-shape{position:relative;display:block;width:35px;height:54px;border:2px solid #858b87;border-radius:10px 10px 7px 7px;background:#fff}
+.ri-map-seat .ri-seat-shape:before{content:"";position:absolute;left:-5px;right:-5px;top:8px;height:28px;border:2px solid #858b87;border-radius:8px;background:transparent}
+.ri-map-seat .ri-seat-shape:after{content:"";position:absolute;left:8px;right:8px;bottom:5px;height:5px;border:1.5px solid #858b87;border-radius:3px}
+.ri-map-seat .ri-seat-shape i{display:none}
+.ri-map-seat b{font-size:.53rem;font-weight:500;line-height:1}
+.ri-map-seat small{font-size:.56rem;color:#555;line-height:1.1}
+.ri-map-seat.unavailable{opacity:1;background:transparent!important}
+.ri-map-seat.unavailable .ri-seat-shape{border-color:#eceeed;background:#f0f1f0}
+.ri-map-seat.unavailable .ri-seat-shape:before,.ri-map-seat.unavailable .ri-seat-shape:after{border-color:#eceeed}
+.ri-map-seat.unavailable small{color:#b9bdbb}
+.ri-map-seat.chosen .ri-seat-shape{border-color:#ed812b;background:#fff5ed}
+.ri-map-seat.chosen .ri-seat-shape:before,.ri-map-seat.chosen .ri-seat-shape:after{border-color:#ed812b}
+.ri-map-seat.female:not(.unavailable) .ri-seat-shape,.ri-map-seat.female:not(.unavailable) .ri-seat-shape:before{border-color:#b66bc1}
+.ri-coach-map{padding:12px 10px 28px!important}
+.ri-coach-map .ri-coach-front{height:38px;border-bottom:1px solid #e5e7e5}
+.ri-coach-map .ri-seater-grid{gap:11px;padding:12px 9px 22px}
+.ri-coach-map .ri-seat-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 22px minmax(0,1fr) minmax(0,1fr);gap:5px}
+.ri-coach-map .ri-seat-row .ri-map-seat:nth-child(1){grid-column:1}
+.ri-coach-map .ri-seat-row .ri-map-seat:nth-child(2){grid-column:2}
+.ri-coach-map .ri-seat-row .ri-map-seat:nth-child(3){grid-column:4}
+.ri-coach-map .ri-seat-row .ri-map-seat:nth-child(4){grid-column:5}
+.ri-coach-map .ri-seat-row:after{display:none}
+.ri-coach-map .ri-map-seat{min-height:66px}
+@media(max-width:575px){.ri-deck-pair{gap:5px}.ri-deck-panel{padding:6px 3px 8px}.ri-deck-grid{gap:11px 2px}.ri-map-seat{min-height:60px}.ri-map-seat .ri-seat-shape{width:30px;height:47px}.ri-map-seat .ri-seat-shape:before{height:24px}.ri-map-seat small{font-size:.52rem}.ri-coach-map .ri-seater-grid{padding:10px 3px 20px;gap:9px}.ri-coach-map .ri-seat-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 16px minmax(0,1fr) minmax(0,1fr);gap:3px}}
+
+/* Screenshot-matched sleeper berth map: two side-by-side decks, 1+2 berth rows */
+.ri-sleeper-coach{position:relative!important;padding:0 2px 26px!important;border:0!important;border-radius:0!important;background:#fff!important;overflow:visible!important}
+.ri-sleeper-coach .ri-deck-pair{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:8px!important;margin:0!important}
+.ri-sleeper-coach .ri-deck-panel{min-width:0!important;border:1.5px solid #d1d4d2!important;border-radius:18px!important;padding:72px 9px 16px!important;background:#fff!important;position:relative!important}
+.ri-sleeper-coach .ri-deck-panel:first-child:before{content:"◉";position:absolute;right:12px;top:14px;color:#969d99;font-size:24px}
+.ri-sleeper-coach .ri-deck-heading{position:absolute;top:-30px;left:0;right:0;text-align:center;font-size:clamp(9px,2.3vw,14px)!important;color:#9da19f!important;font-weight:700;white-space:nowrap}
+.ri-sleeper-coach .ri-deck-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-flow:row!important;justify-content:space-between!important;column-gap:5px!important;row-gap:25px!important}
+.ri-sleeper-coach .ri-deck-grid .ri-map-seat:nth-child(3n+1){margin-right:clamp(8px,3vw,20px)!important}
+.ri-sleeper-coach .ri-deck-grid .ri-map-seat:nth-child(3n+2),.ri-sleeper-coach .ri-deck-grid .ri-map-seat:nth-child(3n+3){margin-left:0!important}
+.ri-sleeper-coach .ri-map-seat{width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:7px!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape{display:block!important;position:relative!important;width:clamp(30px,8vw,47px)!important;height:clamp(92px,28vw,158px)!important;border:2px solid #858b87!important;border-radius:12px 12px 9px 9px!important;background:#fff!important;box-sizing:border-box!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape:before{display:none!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape:after{display:none!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape .ri-passenger-head{display:none!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape .ri-passenger-body{display:none!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape .ri-seat-foot{position:absolute!important;display:block!important;left:22%!important;right:22%!important;bottom:7px!important;height:10px!important;border:1.5px solid #858b87!important;border-radius:4px!important;background:transparent!important}
+.ri-sleeper-coach .ri-map-seat small{font-size:clamp(9px,2.4vw,14px)!important;line-height:1.1!important;color:#555!important;white-space:nowrap}
+.ri-sleeper-coach .ri-map-seat.unavailable .ri-seat-shape{border-color:#eff0ef!important;background:#f0f1f0!important}
+.ri-sleeper-coach .ri-map-seat.unavailable .ri-seat-shape .ri-seat-foot{border-color:#d8dcda!important;background:#d8dcda!important}
+.ri-sleeper-coach .ri-map-seat.unavailable small{color:#b9bdbb!important}
+.ri-sleeper-coach .ri-map-seat.chosen .ri-seat-shape{border-color:#2784c9!important;background:#fff!important}
+.ri-sleeper-coach .ri-map-seat.chosen .ri-seat-shape .ri-seat-foot{border-color:#2784c9!important}
+.ri-sleeper-coach .ri-map-seat.female:not(.unavailable) .ri-seat-shape{border-color:#b66bc1!important}
+.ri-sleeper-coach .ri-emergency-exit{right:-2px!important;top:52%!important;z-index:2!important}
+@media(max-width:575px){
+ .ri-sleeper-coach .ri-deck-pair{gap:7px!important}
+ .ri-sleeper-coach .ri-deck-panel{padding:60px 5px 14px!important;border-radius:16px!important}
+ .ri-sleeper-coach .ri-deck-grid{column-gap:2px!important;row-gap:20px!important}
+ .ri-sleeper-coach .ri-deck-grid .ri-map-seat:nth-child(3n+1){margin-right:clamp(5px,2vw,12px)!important}
+ .ri-sleeper-coach .ri-map-seat .ri-seat-shape{width:clamp(27px,7.7vw,39px)!important;height:clamp(86px,24vw,126px)!important;border-radius:10px 10px 8px 8px!important}
+ .ri-sleeper-coach .ri-map-seat .ri-seat-shape .ri-seat-foot{height:8px!important;bottom:6px!important}
+ .ri-sleeper-coach .ri-map-seat{gap:6px!important}
+ .ri-sleeper-coach .ri-deck-heading{top:-25px!important}
+}
+
+/* Semi-sleeper: reclining passenger seats, not flat sleeper berths or compact seater chairs */
+.ri-coach-map.semi{padding:12px 9px 30px!important;background:#fff!important}
+.ri-coach-map.semi .ri-coach-front{height:42px!important;display:flex!important;align-items:center!important;justify-content:space-between!important;padding:0 10px!important;color:#8d9690!important;font-size:.65rem!important;border-bottom:1px solid #e5e8e5!important}
+.ri-coach-map.semi .ri-seater-grid{display:grid!important;grid-template-columns:1fr!important;gap:17px!important;padding:16px 5px 24px!important}
+.ri-coach-map.semi .ri-seat-row{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 28px minmax(0,1fr) minmax(0,1fr)!important;align-items:center!important;gap:5px!important;min-height:76px!important}
+.ri-coach-map.semi .ri-seat-row:before{content:"";grid-column:3;grid-row:1;align-self:stretch;border-left:1px dashed #e4e7e4;justify-self:center}
+.ri-coach-map.semi .ri-seat-row .ri-map-seat:nth-child(1){grid-column:1!important}
+.ri-coach-map.semi .ri-seat-row .ri-map-seat:nth-child(2){grid-column:2!important}
+.ri-coach-map.semi .ri-seat-row .ri-map-seat:nth-child(3){grid-column:4!important}
+.ri-coach-map.semi .ri-seat-row .ri-map-seat:nth-child(4){grid-column:5!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair{min-height:74px!important;height:auto!important;display:flex!important;flex-direction:column!important;justify-content:flex-start!important;align-items:center!important;gap:5px!important;padding:0!important;border:0!important;background:transparent!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape{display:block!important;position:relative!important;width:clamp(34px,9vw,48px)!important;height:54px!important;border:0!important;border-radius:0!important;background:transparent!important;box-sizing:border-box!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:before{content:""!important;display:block!important;position:absolute!important;left:7px!important;right:7px!important;top:1px!important;height:42px!important;border:2px solid #858b87!important;border-radius:11px 11px 8px 8px!important;background:#fff!important;box-sizing:border-box!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:after{content:""!important;display:block!important;position:absolute!important;left:11px!important;right:11px!important;bottom:3px!important;height:12px!important;border:1.5px solid #858b87!important;border-radius:4px!important;background:#fff!important;box-sizing:border-box!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair small{font-size:clamp(9px,2.2vw,13px)!important;line-height:1.1!important;white-space:nowrap!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair.unavailable .ri-seat-shape:before,.ri-coach-map.semi .ri-map-seat.semi-chair.unavailable .ri-seat-shape:after{border-color:#eceeed!important;background:#f0f1f0!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair.chosen .ri-seat-shape:before,.ri-coach-map.semi .ri-map-seat.semi-chair.chosen .ri-seat-shape:after{border-color:#ed812b!important;background:#fff5ed!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair.female:not(.unavailable) .ri-seat-shape:before,.ri-coach-map.semi .ri-map-seat.semi-chair.female:not(.unavailable) .ri-seat-shape:after{border-color:#b66bc1!important}
+.ri-coach-map.semi .ri-emergency-exit{top:48%!important;bottom:auto!important}
+@media(max-width:575px){.ri-coach-map.semi .ri-seat-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 19px minmax(0,1fr) minmax(0,1fr)!important;gap:3px!important;min-height:70px!important}.ri-coach-map.semi .ri-seater-grid{gap:14px!important;padding:13px 1px 22px!important}.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape{width:clamp(31px,8.5vw,41px)!important;height:49px!important}.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:before{left:5px!important;right:5px!important;height:38px!important}.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:after{left:9px!important;right:9px!important;height:10px!important}}
+
+/* Semi-sleeper coach: distinct reclining 2+2 chair map */
+.ri-coach-map.semi{width:100%;max-width:100%;padding:10px 8px 28px!important;border:1px solid #d7dad8!important;border-radius:14px!important;overflow:hidden!important}
+.ri-coach-map.semi .ri-coach-front{height:48px!important;border-bottom:1px solid #e8eae8!important}
+.ri-coach-map.semi .ri-coach-front>span:first-child{font-size:10px!important;letter-spacing:.08em!important}
+.ri-coach-map.semi .ri-steering{font-size:23px!important}
+.ri-coach-map.semi .ri-seater-grid{grid-template-columns:1fr!important;gap:15px!important;padding:18px 4px 24px!important}
+.ri-coach-map.semi .ri-seat-row{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px minmax(0,1fr) minmax(0,1fr)!important;gap:4px!important;min-height:88px!important;align-items:start!important}
+.ri-coach-map.semi .ri-seat-row:before{grid-column:3!important;grid-row:1!important;content:""!important;display:block!important;height:72px!important;border-left:1px dashed #d9ddda!important;justify-self:center!important}
+.ri-coach-map.semi .ri-seat-row .ri-map-seat:nth-child(1){grid-column:1!important}
+.ri-coach-map.semi .ri-seat-row .ri-map-seat:nth-child(2){grid-column:2!important}
+.ri-coach-map.semi .ri-seat-row .ri-map-seat:nth-child(3){grid-column:4!important}
+.ri-coach-map.semi .ri-seat-row .ri-map-seat:nth-child(4){grid-column:5!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair{position:relative!important;min-width:0!important;width:100%!important;min-height:80px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:5px!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape{position:relative!important;display:block!important;width:clamp(42px,10vw,58px)!important;height:61px!important;border:0!important;border-radius:0!important;background:transparent!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:before{content:""!important;position:absolute!important;display:block!important;left:10px!important;right:10px!important;top:1px!important;height:39px!important;border:2px solid #858b87!important;border-radius:12px 12px 8px 8px!important;background:#fff!important;transform:rotate(-5deg)!important;transform-origin:bottom center!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:after{content:""!important;position:absolute!important;display:block!important;left:7px!important;right:7px!important;bottom:7px!important;height:15px!important;border:2px solid #858b87!important;border-radius:5px 5px 8px 8px!important;background:#fff!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape .ri-seat-foot{position:absolute!important;display:block!important;left:17px!important;right:17px!important;bottom:1px!important;height:5px!important;border:1.5px solid #858b87!important;border-radius:3px!important;background:#fff!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair small{font-size:clamp(9px,2.3vw,13px)!important;line-height:1.1!important;white-space:nowrap!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair.unavailable .ri-seat-shape:before,.ri-coach-map.semi .ri-map-seat.semi-chair.unavailable .ri-seat-shape:after,.ri-coach-map.semi .ri-map-seat.semi-chair.unavailable .ri-seat-shape .ri-seat-foot{border-color:#eceeed!important;background:#f0f1f0!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair.unavailable small{color:#b9bdbb!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair.chosen .ri-seat-shape:before,.ri-coach-map.semi .ri-map-seat.semi-chair.chosen .ri-seat-shape:after,.ri-coach-map.semi .ri-map-seat.semi-chair.chosen .ri-seat-shape .ri-seat-foot{border-color:#ed812b!important;background:#fff5ed!important}
+.ri-coach-map.semi .ri-map-seat.semi-chair.female:not(.unavailable) .ri-seat-shape:before,.ri-coach-map.semi .ri-map-seat.semi-chair.female:not(.unavailable) .ri-seat-shape:after{border-color:#b66bc1!important}
+.ri-coach-map.semi .ri-emergency-exit{right:2px!important;top:48%!important}
+@media(max-width:575px){
+ .ri-coach-map.semi{padding:8px 4px 24px!important}
+ .ri-coach-map.semi .ri-seat-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 23px minmax(0,1fr) minmax(0,1fr)!important;gap:2px!important;min-height:80px!important}
+ .ri-coach-map.semi .ri-seat-row:before{height:66px!important}
+ .ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape{width:clamp(36px,10vw,47px)!important;height:56px!important}
+ .ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:before{left:8px!important;right:8px!important;height:36px!important}
+ .ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:after{left:6px!important;right:6px!important;height:13px!important}
+ .ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape .ri-seat-foot{left:14px!important;right:14px!important}
+}
+
+/* Demo-first integration register and secure live credential checklist */
+.ri-provider-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr))!important}
+.ri-provider-card{min-width:0}
+.ri-provider-card p{margin-bottom:12px}
+.ri-provider-access{display:flex;flex-direction:column;gap:5px;margin-top:auto;padding:10px 11px;border:1px solid #eee6d9;border-radius:10px;background:#fffaf3}
+.ri-provider-access strong{font-size:.68rem;letter-spacing:.02em;color:#8a5a22}
+.ri-provider-access code{display:block;white-space:normal;overflow-wrap:anywhere;font-size:.68rem;line-height:1.45;color:#34443e;background:transparent;padding:0}
+.ri-provider-status.demo{color:#286c52;background:#eaf6ef}
+.ri-provider-status.pending{color:#8b5b20;background:#fff2df}
+@media(max-width:575px){.ri-provider-grid{grid-template-columns:1fr!important}.ri-provider-card{padding:14px!important}.ri-provider-access{padding:9px}}
