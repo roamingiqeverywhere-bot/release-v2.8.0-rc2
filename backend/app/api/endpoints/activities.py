@@ -27,6 +27,7 @@ except ImportError:
 from ...core.db import connect
 from ...core.auth import get_current_user, HTTPException
 from ...core.cache import cache
+from .service_controls import is_service_enabled
 
 router = APIRouter(prefix="/activities", tags=["Activities & Experiences"])
 
@@ -88,6 +89,8 @@ async def list_activities(
     authorization: Optional[str] = Header(default=None),
 ):
     """Browse published activities publicly; only administrators may view drafts."""
+    if not is_service_enabled("activities") and not include_all_status:
+        return {"activities": [], "total": 0}
     if include_all_status:
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(status_code=403, detail="Administrator authentication is required to view unpublished activities.")
@@ -157,6 +160,8 @@ async def list_activities(
 @router.get("/{activity_id}")
 async def get_activity(activity_id: str):
     """Get single activity details."""
+    if not is_service_enabled("activities"):
+        raise HTTPException(status_code=404, detail="Activities are currently unavailable.")
     with connect() as c:
         row = c.execute("SELECT * FROM activities WHERE id = ?", (activity_id,)).fetchone()
         if not row:
