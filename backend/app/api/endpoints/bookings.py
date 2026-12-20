@@ -32,6 +32,7 @@ from ...core.auth import (
     log_security_event
 )
 from ...services.firestore_sync import firestore_sync
+from .service_controls import is_service_enabled
 
 router = APIRouter(prefix="/bookings", tags=["Bookings & Transactions"])
 
