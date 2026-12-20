@@ -30,6 +30,37 @@ from ...core.auth import get_current_user, check_owner_or_admin, require_admin_k
 from ...core.cache import cache
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
+def _package_booking_state(c, package_id: str, departures):
+    """Expose only departures that pass the configured supplier-confirmation gate."""
+    try:
+        config = c.execute(
+            "SELECT booking_method, customer_booking_enabled, payment_enabled, minimum_confirmed_services FROM package_booking_configs WHERE package_id=?",
+            (package_id,),
+        ).fetchone()
+    except Exception:
+        config = None
+    enabled = bool(config and config["customer_booking_enabled"])
+    payment_enabled = bool(config and config["payment_enabled"])
+    minimum = max(1, int(config["minimum_confirmed_services"] or 1)) if config else 1
+    decorated = []
+    for departure in departures:
+        item = dict(departure)
+        ready = False
+        if enabled:
+            try:
+                services = c.execute(
+                    "SELECT availability_status, confirmation_status FROM package_service_assignments WHERE package_id=? AND departure_date=?",
+                    (package_id, item.get("departure_date") or ""),
+                ).fetchall()
+                confirmed = sum(1 for service in services if str(service["availability_status"] or "").upper() == "AVAILABLE" and str(service["confirmation_status"] or "").upper() == "CONFIRMED")
+                ready = bool(services) and confirmed >= minimum and confirmed == len(services)
+            except Exception:
+                ready = False
+        item["booking_enabled"] = bool(enabled and ready and item.get("status") == "AVAILABLE" and int(item.get("available_slots") or 0) > 0)
+        item["booking_readiness"] = "READY" if item["booking_enabled"] else "NOT_READY"
+        decorated.append(item)
+    return {"booking_method": str(config["booking_method"] if config else "ADMIN_CONFIRMED"), "booking_enabled": any(item["booking_enabled"] for item in decorated), "payment_enabled": payment_enabled, "departures": decorated}
+
 
 class PackageCreateRequest(BaseModel):
     title: str
@@ -167,6 +198,7 @@ async def list_packages(
                 "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
                 (pkg_id,)
             ).fetchall()
+            booking_state = _package_booking_state(c, pkg_id, deps)
 
             result.append({
                 "id": pkg_dict["id"],
@@ -196,7 +228,10 @@ async def list_packages(
                 "booking_deadline_days": pkg_dict.get("booking_deadline_days", 3),
                 "operator_id": pkg_dict.get("operator_id") or "",
                 "operator_name": pkg_dict.get("operator_name") or "",
-                "departures": [dict(d) for d in deps],
+                "departures": booking_state["departures"],
+                "booking_enabled": booking_state["booking_enabled"],
+                "payment_enabled": booking_state["payment_enabled"],
+                "booking_method": booking_state["booking_method"],
                 "created_at": pkg_dict["created_at"],
                 "updated_at": pkg_dict["updated_at"]
             })
@@ -216,6 +251,7 @@ async def get_package_detail(package_id: str):
             "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
             (package_id,)
         ).fetchall()
+        booking_state = _package_booking_state(c, package_id, deps)
 
         return {
             "id": pkg_dict["id"],
@@ -245,7 +281,10 @@ async def get_package_detail(package_id: str):
             "booking_deadline_days": pkg_dict.get("booking_deadline_days", 3),
             "operator_id": pkg_dict.get("operator_id") or "",
             "operator_name": pkg_dict.get("operator_name") or "",
-            "departures": [dict(d) for d in deps],
+            "departures": booking_state["departures"],
+            "booking_enabled": booking_state["booking_enabled"],
+            "payment_enabled": booking_state["payment_enabled"],
+            "booking_method": booking_state["booking_method"],
             "created_at": pkg_dict["created_at"],
             "updated_at": pkg_dict["updated_at"]
         }
