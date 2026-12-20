@@ -390,8 +390,16 @@ async def list_stays(
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(status_code=403, detail="Administrator authentication is required to view unpublished stays.")
         viewer = await get_current_user(authorization=authorization)
-        if str(viewer.get("role") or "").upper() not in ("ADMIN", "SUPERADMIN"):
-            raise HTTPException(status_code=403, detail="Only administrators may view unpublished stays.")
+        viewer_id = str(viewer.get("user_id") or "").strip()
+        with connect() as c:
+            admin_row = c.execute("SELECT role, status FROM users WHERE id=?", (viewer_id,)).fetchone() if viewer_id else None
+        if (
+            not admin_row
+            or str(admin_row["status"] or "").upper() != "ACTIVE"
+            or str(admin_row["role"] or "").upper() not in ("ADMIN", "SUPERADMIN")
+            or str(viewer.get("role") or "").upper() not in ("ADMIN", "SUPERADMIN")
+        ):
+            raise HTTPException(status_code=403, detail="An active administrator account is required to view unpublished stays.")
     safe_limit = max(1, min(int(limit or 50), 200))
     safe_offset = max(0, int(offset or 0))
     with connect() as c:
