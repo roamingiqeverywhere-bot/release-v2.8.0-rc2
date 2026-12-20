@@ -97,6 +97,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
+    allow_origin_regex=r"https://([a-z0-9-]+\\.)?release-v2-8-0-rc2\\.pages\\.dev",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
