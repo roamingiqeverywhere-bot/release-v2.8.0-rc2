@@ -7,6 +7,10 @@ on:
       - "website/**"
       - ".github/workflows/publish-roamingiq-website.yml"
   workflow_dispatch:
+  workflow_run:
+    workflows: ["RoamingIQ Production Release APK"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   actions: read
@@ -27,7 +31,7 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            let artifactName = "RoamingIQ-2.8.1-release-signed";
+            let artifactName = "RoamingIQ-2.8.1-next-release-signed";
             let runId;
             if (context.eventName === "workflow_run") {
               runId = context.payload.workflow_run.id;
@@ -100,12 +104,12 @@ jobs:
           version = value(r'^\s*versionName\s*=\s*"([^"]+)"', "versionName")
           code = value(r'^\s*versionCode\s*=\s*(\d+)', "versionCode")
           package = value(r'^\s*applicationId\s*=\s*"([^"]+)"', "applicationId")
-          if package != "com.roamingiq.app.v2":
+          if package != "com.roamingiq.app.next":
               raise SystemExit(f"Refusing to publish unexpected Android package: {package}")
           print(version, code, package)
           PY
           )
-          test "$RELEASE_ARTIFACT_NAME" = "RoamingIQ-$VERSION_NAME-release-signed" || { echo "Signed artifact version does not match app source version"; exit 1; }
+          test "$RELEASE_ARTIFACT_NAME" = "RoamingIQ-$VERSION_NAME-next-release-signed" || { echo "Signed artifact version does not match app source version"; exit 1; }
           case "$(basename "$APK")" in *debug*|*DEBUG*) echo "Refusing to publish a debug APK"; exit 1;; esac
           mkdir -p website/downloads
           cp "$APK" website/downloads/roamingiq-latest.apk
