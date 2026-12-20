@@ -490,6 +490,10 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
             updates.append("status = 'DRAFT'")
         if req.booking_deadline_days is not None:
             updates.append("booking_deadline_days = ?"); params.append(req.booking_deadline_days)
+        if is_admin and req.operator_id is not None:
+            updates.append("operator_id = ?"); params.append(req.operator_id.strip())
+        if is_admin and req.operator_name is not None:
+            updates.append("operator_name = ?"); params.append(req.operator_name.strip())
 
         updates.append("updated_at = ?")
         params.append(time.time())
