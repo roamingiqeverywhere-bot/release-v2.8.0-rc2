@@ -42,7 +42,7 @@ function renderBusSeatMap(){
   const rows=layout==="seater"?9:8;
   const patterns=[[0,1,2,3],[4,5,6,7],[8,9,10,11],[12,13,14,15],[16,17,18,19],[20,21,22,23],[24,25,26,27],[28,29,30,31],[32,33,34,35]];
   host.className="ri-coach-map "+(layout==="semi"?"semi":"seater");
-  host.innerHTML='<div class="ri-coach-front"><span>DRIVER</span><span class="ri-steering">◉</span></div><div class="ri-seater-grid">'+patterns.slice(0,rows).map((row,r)=>'<div class="ri-seat-row">'+row.map((n,col)=>seat("S"+(n+1),"chair",layout==="semi"?525:428,[0,3,4,9,12,17,20,23].includes(n)?"unavailable":"available",n%13===0?"female":"")).join("")+'</div>').join("")+'</div><div class="ri-emergency-exit">EMERGENCY EXIT</div>';
+  host.innerHTML='<div class="ri-coach-front"><span>DRIVER</span><span class="ri-steering">◉</span></div><div class="ri-seater-grid">'+patterns.slice(0,rows).map((row,r)=>'<div class="ri-seat-row">'+row.map((n,col)=>seat("S"+(n+1),layout==="semi"?"chair semi-chair":"chair",layout==="semi"?525:428,[0,3,4,9,12,17,20,23].includes(n)?"unavailable":"available",n%13===0?"female":"")).join("")+'</div>').join("")+'</div><div class="ri-emergency-exit">EMERGENCY EXIT</div>';
  }
  document.getElementById("riSeatSummary").textContent="Select an available seat/berth. Sample seat status and fares only — no supplier inventory or reservation is connected.";
 }
