@@ -461,3 +461,80 @@ async def delete_package(package_id: str, current_user: dict = Depends(get_curre
         c.execute("UPDATE packages SET status = 'ARCHIVED', updated_at = ? WHERE id = ?", (time.time(), package_id))
         cache.clear()
         return {"status": "SUCCESS", "message": "Package archived"}
+
+
+# Reusable Maharashtra package blueprints. These are created as DRAFT records
+# with no departures or supplier assignments; they are never customer-bookable
+# until an administrator adds real services, confirms availability and publishes.
+MAHARASHTRA_PACKAGE_STARTERS = [
+    ("ri_mh_lonavala_weekend", "Lonavala & Khandala Weekend Escape", "Lonavala", "2 days / 1 night", 2, 1,
+     ["Tiger Point and scenic viewpoints", "Bhushi Dam area (seasonal access)", "Karla or Bhaja Caves option"],
+     ["Stay to be assigned", "Transport to be assigned", "Local sightseeing plan"]),
+    ("ri_mh_mahabaleshwar", "Mahabaleshwar & Panchgani Hill Retreat", "Mahabaleshwar", "3 days / 2 nights", 3, 2,
+     ["Venna Lake and viewpoints", "Panchgani tableland", "Local strawberry and food stops (seasonal)"],
+     ["Stay to be assigned", "Transport to be assigned", "Local sightseeing plan"]),
+    ("ri_mh_alibaug", "Alibaug Coastal Break", "Alibaug", "2 days / 1 night", 2, 1,
+     ["Alibaug beach belt", "Kolaba Fort subject to tide and access", "Local coastal food stops"],
+     ["Stay to be assigned", "Transport or ferry connection to be assigned", "Local transfers"]),
+    ("ri_mh_ratnagiri_ganpatipule", "Ratnagiri & Ganpatipule Konkan Trail", "Ratnagiri", "3 days / 2 nights", 3, 2,
+     ["Ganpatipule beach and temple", "Ratnadurg Fort", "Aare-Ware coastal route"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_tarkarli_malvan", "Tarkarli & Malvan Sea Escape", "Tarkarli", "3 days / 2 nights", 3, 2,
+     ["Sindhudurg Fort visit subject to boat operations", "Tarkarli and Devbag beaches", "Optional water activities subject to licensed operator availability"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_nashik", "Nashik Heritage & Vineyard Country", "Nashik", "2 days / 1 night", 2, 1,
+     ["Panchavati and Godavari ghats", "Trimbakeshwar visit option", "Vineyard visit only where permitted and pre-booked"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_kolhapur", "Kolhapur Heritage & Food Trail", "Kolhapur", "2 days / 1 night", 2, 1,
+     ["Mahalakshmi Temple visit", "New Palace Museum", "Local cuisine trail"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_sambhajinagar", "Chhatrapati Sambhajinagar & Ellora", "Chhatrapati Sambhajinagar", "3 days / 2 nights", 3, 2,
+     ["Ellora Caves", "Bibi Ka Maqbara", "Daulatabad Fort subject to access and guide availability"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_pune", "Pune Forts & Culture Weekend", "Pune", "2 days / 1 night", 2, 1,
+     ["Shaniwar Wada and city heritage", "Sinhagad Fort subject to weather and access", "Local food and culture trail"],
+     ["Stay to be assigned", "Local transport to be assigned", "Sightseeing plan"]),
+    ("ri_mh_matheran", "Matheran Nature & Slow Travel", "Matheran", "2 days / 1 night", 2, 1,
+     ["Matheran walking trails", "Panorama and Echo Point areas", "Toy train subject to railway operation and availability"],
+     ["Stay to be assigned", "Rail/road connection to be assigned", "Local transfers"]),
+]
+
+
+@router.post("/admin/seed-maharashtra-starters", dependencies=[Depends(require_admin_key)])
+async def seed_maharashtra_package_starters(current_user: dict = Depends(get_current_user)):
+    """Idempotently add draft package blueprints for admin completion."""
+    now = time.time()
+    created, existing = [], []
+    with connect() as c:
+        for package_id, title, destination, duration, days, nights, highlights, inclusions in MAHARASHTRA_PACKAGE_STARTERS:
+            if c.execute("SELECT id FROM packages WHERE id=?", (package_id,)).fetchone():
+                existing.append(package_id)
+                continue
+            c.execute(
+                """INSERT INTO packages (
+                    id, title, destination, category, description, highlights_json,
+                    cover_image_url, gallery_json, price_inr, discounted_price_inr,
+                    duration_days, duration_nights, inclusions_json, exclusions_json,
+                    terms_json, cancellation_policy, itinerary_json, min_group_size,
+                    max_group_size, booked_count, is_featured, is_trending, is_recommended,
+                    status, booking_deadline_days, operator_id, operator_name, created_at, updated_at
+                ) VALUES (?, ?, ?, 'CURATED_MAHARASHTRA', ?, ?, '', '[]', 0, 0, ?, ?, ?, '[]', '[]',
+                          'Supplier availability and final pricing must be verified before publication.',
+                          '[]', 1, 20, 0, 0, 0, 0, 'DRAFT', 3, '', 'RoamingIQ Curated', ?, ?)""",
+                (
+                    package_id, title, destination,
+                    f"{duration} curated package blueprint. Draft only: add confirmed bus/train, stay and activity services, set the final customer price and publish only after supplier verification.",
+                    json.dumps(highlights), days, nights, json.dumps(inclusions), now, now,
+                ),
+            )
+            created.append(package_id)
+    return {
+        "status": "SUCCESS",
+        "created_count": len(created),
+        "existing_count": len(existing),
+        "created_package_ids": created,
+        "existing_package_ids": existing,
+        "publication_state": "DRAFT",
+        "customer_booking_enabled": False,
+        "note": "These are package blueprints only. No transport, hotel, activity inventory or departure has been invented or reserved.",
+    }
