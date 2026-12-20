@@ -1,5 +1,7 @@
 # RoamingIQ 2.0 — Production Release & Signing Strategy
 
+> **Historical note (superseded):** This document describes the retired `com.roamingiq.app.v2` package and its earlier signing transition. The current production Android application ID is `com.roamingiq.app.next`. Do not use this historical document to configure or publish a current APK.
+
 ## 1. Executive Summary & Current Facts
 
 | Parameter | Value |

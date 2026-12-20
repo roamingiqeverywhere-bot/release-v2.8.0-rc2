@@ -19,7 +19,7 @@ jobs:
   build-signed-release:
     # This repository is public; use only the standard public-repository GitHub-hosted runner.
     # Signing remains fail-closed and no APK is published unless every verification step passes.
-    name: Build & Verify Signed Production Release APK (2.8.1)
+    name: Build & Verify Signed Production Release APK (2.8.1 / com.roamingiq.app.next)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -125,7 +125,7 @@ jobs:
       - name: Upload Signed Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: RoamingIQ-2.8.1-release-signed
+          name: RoamingIQ-2.8.1-next-release-signed
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 7
           if-no-files-found: error
