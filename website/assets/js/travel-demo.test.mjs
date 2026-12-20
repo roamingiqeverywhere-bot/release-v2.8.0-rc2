@@ -48,3 +48,14 @@ test("travel route integration uses MapLibre GL JS with OSM raster tiles", () =>
   assert.match(mapSource, /https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png/);
   assert.doesNotMatch(mapSource, /L\.map\(/);
 });
+
+test("bus and stay detail sheets use authenticated server quote and booking endpoints", () => {
+  assert.match(source, /localStorage\.getItem\("ri_token"\)/);
+  assert.match(source, /bookingBase\+"\/bookings\/quote"/);
+  assert.match(source, /bookingBase\+"\/bookings"/);
+  assert.match(source, /Authorization:"Bearer "\+token/);
+  assert.match(source, /ASSISTED_OPERATOR_CONFIRMATION/);
+  assert.match(source, /Confirm unpaid booking request/);
+  assert.match(source, /No payment has been taken/);
+  assert.match(source, /Room selection is not supported/);
+});
