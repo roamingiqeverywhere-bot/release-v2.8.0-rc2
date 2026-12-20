@@ -11,7 +11,6 @@
 
   window.ROAMINGIQ_CONFIG = Object.assign({
     apiBase: "https://roamingiq-worker-gateway.roamingiqindia.workers.dev/api/v1",
-    apkUrl: "/download-release-apk",
     brandName: "RoamingIQ"
   }, supplied, {
     previewMode: isPagesPreview,
