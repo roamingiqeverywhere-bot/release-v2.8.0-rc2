@@ -528,6 +528,8 @@ async def seed_maharashtra_package_starters(current_user: dict = Depends(get_cur
                 ),
             )
             created.append(package_id)
+    if created:
+        cache.clear()
     return {
         "status": "SUCCESS",
         "created_count": len(created),
