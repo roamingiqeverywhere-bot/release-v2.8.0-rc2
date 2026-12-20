@@ -58,58 +58,6 @@ function renderPackages(){
  grid.innerHTML=state.packages.map(packageCard).join("");
  $("#tripEmpty")?.classList.toggle("d-none",state.packages.length>0);
 }
-async function loadPublicApk(){
-  const expectedPackage="com.roamingiq.app.v2";
-  const validSha256=value=>/^[a-f0-9]{64}$/i.test(String(value||""));
-  const isVerifiedRelease=release=>{
-    const packageName=release?.packageName||release?.package_name||"";
-    return release?.release_ready===true&&packageName===expectedPackage&&
-      !!release?.versionName&&!!release?.downloadPath&&validSha256(release?.sha256);
-  };
-  const disableDownload=()=>{
-    const link=$("#apkDownload");
-    link.href="#";
-    link.classList.add("disabled");
-    link.setAttribute("aria-disabled","true");
-    link.setAttribute("title","A compatible signed release is not available yet");
-    $("#apkNote").textContent="A compatible, production-signed Android release is being verified. Download will be enabled after package identity and signing checks pass.";
-  };
-  try{
-    const staticResponse=await fetch("/release.json",{cache:"no-store"});
-    if(staticResponse.ok){
-      const release=await staticResponse.json();
-      if(isVerifiedRelease(release)){
-        const link=$("#apkDownload");
-        link.href=release.downloadPath;
-        link.classList.remove("disabled");
-        link.removeAttribute("aria-disabled");
-        link.removeAttribute("title");
-        $("#apkNote").textContent="Verified signed release · v"+release.versionName;
-        return;
-      }
-    }
-  }catch(e){console.warn("Static release metadata unavailable",e.message)}
-  try{
-    const d=await api("/app/apk-metadata",{auth:false});
-    const backendRelease={
-      release_ready:d.release_ready,
-      package_name:d.package_name||d.packageName,
-      versionName:d.version_name||d.versionName,
-      downloadPath:d.download_url||d.downloadPath,
-      sha256:d.sha256
-    };
-    if(isVerifiedRelease(backendRelease)){
-      const link=$("#apkDownload");
-      link.href=backendRelease.downloadPath;
-      link.classList.remove("disabled");
-      link.removeAttribute("aria-disabled");
-      link.removeAttribute("title");
-      $("#apkNote").textContent="Verified signed release · "+backendRelease.versionName;
-      return;
-    }
-  }catch(e){console.warn("Backend APK metadata unavailable",e.message)}
-  disableDownload();
-}
 
 function modal(id){
  const el=$("#"+id);
