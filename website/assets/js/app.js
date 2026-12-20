@@ -234,7 +234,6 @@ function init(){
  loadPackages();
  try{initEvents()}catch(error){console.error("Website event setup failed; trip catalogue remains active.",error)}
  loadBranding();
- loadPublicApk();
 }
 document.addEventListener("DOMContentLoaded",init);
 })();
