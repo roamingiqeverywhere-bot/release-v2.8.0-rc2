@@ -82,6 +82,31 @@ def isolated_db(tmp_path, monkeypatch):
             ("stay_unassigned_quote", "", "Unassigned Stay", "Hotel", "Goa", "Goa",
              1800, 2, "PUBLISHED", "APPROVED"),
         )
+        for package_id, operator_id, operator_name, package_status in (
+            ("package_owned", "operator_packages", "Test Package Operator", "PUBLISHED"),
+            ("package_unassigned", "", "Unassigned Partner", "PUBLISHED"),
+            ("package_official", "", "RoamingIQ Official", "PUBLISHED"),
+            ("package_draft", "operator_packages", "Test Package Operator", "DRAFT"),
+        ):
+            conn.execute(
+                """
+                INSERT INTO packages (
+                    id, operator_id, operator_name, title, destination, category,
+                    description, cover_image_url, price_inr, discounted_price_inr,
+                    duration_days, duration_nights, status, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (package_id, operator_id, operator_name, "Test Package", "Goa", "TRAVEL",
+                 "Ownership test package", "", 1500, 1200, 3, 2, package_status, now, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO package_departures (
+                    id, package_id, departure_date, available_slots, total_capacity, status
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (f"departure_{package_id}", package_id, "2026-12-25", 5, 5, "AVAILABLE"),
+            )
 
     yield db_path
     bookings_module.firestore_sync.enabled = previous_firestore_enabled
@@ -255,3 +280,74 @@ def test_unassigned_bus_cannot_create_booking_quote(isolated_db):
             "SELECT COUNT(*) FROM booking_quotes WHERE item_id=?",
             ("bus_unassigned_quote",),
         ).fetchone()[0] == 0
+
+
+def test_package_booking_uses_server_owner_and_discounted_price(isolated_db):
+    result = create_as_customer(booking_payload(
+        category="PACKAGE",
+        item_id="package_owned",
+        operator_id="",
+        amount=1,
+    ))
+    assert result["status"] == "SUCCESS"
+    assert result["amount_paid_inr"] == 1200
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT operator_id, amount_paid_inr, category FROM bookings WHERE id=?",
+            (result["booking_id"],),
+        ).fetchone()
+    assert row["operator_id"] == "operator_packages"
+    assert row["amount_paid_inr"] == 1200
+    assert row["category"] == "PACKAGE"
+
+
+def test_unassigned_package_cannot_be_booked(isolated_db):
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(booking_payload(
+            category="PACKAGE",
+            item_id="package_unassigned",
+            operator_id="",
+            amount=1,
+        ))
+    assert exc.value.status_code == 409
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
+        departure = conn.execute(
+            "SELECT available_slots FROM package_departures WHERE id=?",
+            ("departure_package_unassigned",),
+        ).fetchone()
+    assert departure["available_slots"] == 5
+
+
+def test_roamingiq_official_package_uses_platform_owner(isolated_db):
+    result = create_as_customer(booking_payload(
+        category="PACKAGE",
+        item_id="package_official",
+        operator_id="",
+        amount=1,
+    ))
+    assert result["status"] == "SUCCESS"
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT operator_id FROM bookings WHERE id=?",
+            (result["booking_id"],),
+        ).fetchone()
+    assert row["operator_id"] == "platform_roamingiq"
+
+
+def test_draft_package_cannot_be_booked(isolated_db):
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(booking_payload(
+            category="PACKAGE",
+            item_id="package_draft",
+            operator_id="operator_packages",
+            amount=1,
+        ))
+    assert exc.value.status_code == 404
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
+        departure = conn.execute(
+            "SELECT available_slots FROM package_departures WHERE id=?",
+            ("departure_package_draft",),
+        ).fetchone()
+    assert departure["available_slots"] == 5

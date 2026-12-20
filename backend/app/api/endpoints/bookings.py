@@ -388,11 +388,40 @@ async def create_booking(
             booking_operator_id = "platform_roamingiq"
         elif cat_upper == "PACKAGE":
             pkg = c.execute(
-                f"SELECT id, price_inr, discounted_price_inr, operator_id FROM packages WHERE id=?{lock_row_clause(c)}",
+                f"SELECT id, price_inr, discounted_price_inr, operator_id, operator_name, status FROM packages WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
-            if not pkg:
-                raise HTTPException(status_code=404, detail="Package not found or no longer available.")
+            if not pkg or str(pkg["status"] or "").upper() != "PUBLISHED":
+                raise HTTPException(status_code=404, detail="Package not found or no longer bookable.")
+
+            # Packages created by the admin as "RoamingIQ Official" are
+            # platform-owned inventory. All other packages must have an explicit
+            # persisted operator owner before a customer can reserve a departure.
+            booking_operator_id = str(pkg["operator_id"] or "").strip()
+            if not booking_operator_id and str(pkg["operator_name"] or "").strip().casefold() == "roamingiq official":
+                booking_operator_id = "platform_roamingiq"
+            if not booking_operator_id:
+                log_security_event(
+                    "BOOKING_OWNER_UNRESOLVED",
+                    user_id,
+                    current_user.get("role", "CUSTOMER"),
+                    "REJECTED",
+                    f"Package {body.item_id} has no assigned operator owner",
+                    target_resource_id=body.item_id,
+                )
+                raise HTTPException(status_code=409, detail="This package is not assigned to an operator and cannot be booked.")
+            requested_operator_id = str(body.operator_id or "").strip()
+            if requested_operator_id and requested_operator_id != booking_operator_id:
+                log_security_event(
+                    "BOOKING_OPERATOR_MISMATCH",
+                    user_id,
+                    current_user.get("role", "CUSTOMER"),
+                    "REJECTED",
+                    f"Client operator_id did not match package owner for item {body.item_id}",
+                    target_resource_id=body.item_id,
+                )
+                raise HTTPException(status_code=409, detail="Booking operator does not match the selected package.")
+
             unit_price = pkg["discounted_price_inr"] if (pkg["discounted_price_inr"] or 0) > 0 else pkg["price_inr"]
             server_amount_inr = int(unit_price or 0) * pax
             if server_amount_inr <= 0:
@@ -410,8 +439,6 @@ async def create_booking(
             )
             if reserved.rowcount != 1:
                 raise HTTPException(status_code=409, detail="Not enough seats remain for this departure. Please choose another date or reduce the traveller count.")
-            # Use the package's persisted operator assignment, never a client-supplied operator id.
-            booking_operator_id = pkg["operator_id"] or ""
         elif cat_upper == "ACTIVITY" and body.item_id:
             act = c.execute(
                 f"SELECT price_inr, discounted_price_inr, operator_id, status FROM activities WHERE id=?{lock_row_clause(c)}",

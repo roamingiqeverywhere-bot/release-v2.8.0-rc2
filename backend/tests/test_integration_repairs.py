@@ -71,6 +71,12 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
                 """,
                 ("user_repair_2", "repair2@roamingiq.in", p_hash, salt, "Other Traveler", "8888888888", time.time()),
             )
+            # These test packages are intentionally assigned to the fixture operator;
+            # customer-supplied operator IDs are never the source of ownership.
+            c.execute(
+                "UPDATE packages SET operator_id='op_packages', status='PUBLISHED' WHERE id IN (?, ?)",
+                ("pkg_goa_group", "pkg_hampi_heritage"),
+            )
             c.executemany(
                 """
                 INSERT OR REPLACE INTO package_departures
