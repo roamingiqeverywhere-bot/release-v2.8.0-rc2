@@ -51,7 +51,7 @@ jobs:
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
           chmod 600 "$KEYSTORE_FILE"
           echo "RELEASE_STORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_ALIAS=${RELEASE_KEY_ALIAS:-roamingiq_prod_v2}" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=${RELEASE_KEY_ALIAS:-roamingiq-prod-v2}" >> "$GITHUB_ENV"
 
       - name: Run Unit Tests & Assemble Release APK
         env:
