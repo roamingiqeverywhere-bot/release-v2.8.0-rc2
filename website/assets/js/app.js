@@ -15,7 +15,7 @@ function applyWebsiteFeatureFlags(b){
  window.ROAMINGIQ_FEATURES={bus:!CFG.previewMode&&enabled("website_bus_enabled",false),stays:!CFG.previewMode&&enabled("website_stays_enabled",false),train:!CFG.previewMode&&enabled("website_train_enabled",false),flights:!CFG.previewMode&&enabled("website_flights_enabled",false),hotels:!CFG.previewMode&&enabled("website_hotels_enabled",false),hostels:!CFG.previewMode&&enabled("website_hostels_enabled",false)};
  const hide=(selector,visible)=>{const el=$(selector);if(el)el.classList.toggle("d-none",!visible)};
  hide("#trips",showPackages);hide("#travel-services",showActivities);hide("#ai-planner",showAi);hide(".floating-search",showSearch);hide("#travel-marketplace",extras);
- ["#how-it-works","#experiences","#explore","#partners"].forEach(s=>hide(s,false));
+ ["#how-it-works","#experiences","#explore","#partners","#app","#contact"].forEach(s=>hide(s,false));
  $(".ad-slot-wrap").forEach(el=>el.classList.add("d-none"));
  const groupFilter=$("#packageTypeFilter");if(groupFilter)groupFilter.disabled=!enabled("website_group_packages_enabled",true);
  window.dispatchEvent(new Event("ri:website-features-updated"));
