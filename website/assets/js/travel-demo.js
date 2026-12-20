@@ -119,6 +119,55 @@ function openCatalogueDetails(item){
  }else{
   body.innerHTML='<div class="ri-catalogue-facts"><span>'+safe(raw.origin||"")+' → '+safe(raw.destination||"")+'</span><span>'+safe(raw.departure_time||"Schedule not listed")+' – '+safe(raw.arrival_time||"")+'</span><span>'+safe(raw.bus_type||raw.vehicle_type||"Bus")+'</span></div><h4>Fare & inventory</h4><p>'+safe(item.price)+'</p><div class="ri-live-inventory-alert"><b>'+(((raw.availability_status==="LIVE_CONFIRMED"&&raw.available_seats!=null)||(raw.is_live_connected&&raw.live_available_seats!=null))?"Operator reports "+(raw.available_seats??raw.live_available_seats)+" available seats":"Individual seat map unavailable")+'</b><span>The current catalogue endpoint does not provide individual seat IDs, seat layout, seat-level fares or a seat-hold token. This schedule cannot be presented as a live RedBus-style seat map or sold as a selected seat.</span></div><p class="ri-book-info">Contact the operator for boarding/drop points and final availability until an authorized supplier seat-map API is connected.</p>';
  }
+ const bookingToken=(()=>{try{return localStorage.getItem("ri_token")||""}catch{return ""}})();
+ const bookingBase=String(CFG.apiBase||"").replace(/\/+$/,"");
+ if(!CFG.previewMode&&bookingBase){
+  const startDate=document.getElementById("marketDate")?.value||new Date().toISOString().slice(0,10);
+  const tomorrow=new Date(startDate+"T00:00:00");tomorrow.setDate(tomorrow.getDate()+1);
+  const checkoutDefault=tomorrow.toISOString().slice(0,10);
+  body.insertAdjacentHTML("beforeend",'<section class="ri-catalogue-request"><h4>Request an operator-confirmed booking</h4><p class="ri-book-info">'+(bookingToken?'Your signed-in account can request a server-checked quote. No payment is collected here.':'Sign in to RoamingIQ first to request a server-checked quote.')+'</p><form id="riCatalogueQuoteForm"><div class="ri-book-grid"><label>Guest / lead traveller<input name="guest_name" required maxlength="120" autocomplete="name"></label><label>Mobile number<input name="passenger_phone" required maxlength="24" autocomplete="tel" inputmode="tel"></label><label>'+(isStay?'Check-in':'Journey date')+'<input name="date" type="date" required value="'+safe(startDate)+'" min="'+safe(new Date().toISOString().slice(0,10))+'"></label>'+(isStay?'<label>Check-out<input name="checkout_date" type="date" required value="'+safe(checkoutDefault)+'" min="'+safe(checkoutDefault)+'"></label>':'')+'<label>'+(isStay?'Guests (one room)':'Passengers')+'<input name="passenger_count" type="number" min="1" max="'+(isStay?'4':'20')+'" value="1" required></label></div><button type="submit" class="market-detail-btn" '+(!bookingToken?'disabled':'')+'>Check price & availability</button></form><div id="riCatalogueQuoteStatus" class="ri-book-info" aria-live="polite"></div><div id="riCatalogueQuoteConfirm"></div><p class="ri-book-info">This creates an unpaid request only after you review and confirm the server quote. Final supplier confirmation is still required. Bus seat selection and hotel room-type selection are not available from the current provider inventory.</p></section>');
+  const quoteForm=body.querySelector("#riCatalogueQuoteForm");
+  quoteForm?.addEventListener("input",()=>{modal._riQuote=null;body.querySelector("#riCatalogueQuoteConfirm").innerHTML="";body.querySelector("#riCatalogueQuoteStatus").textContent="Details changed. Check the price and availability again before confirming.";});
+  quoteForm?.addEventListener("change",()=>{modal._riQuote=null;body.querySelector("#riCatalogueQuoteConfirm").innerHTML="";body.querySelector("#riCatalogueQuoteStatus").textContent="Details changed. Check the price and availability again before confirming.";});
+  quoteForm?.addEventListener("submit",async e=>{
+   e.preventDefault();
+   const status=body.querySelector("#riCatalogueQuoteStatus"),confirm=body.querySelector("#riCatalogueQuoteConfirm"),formData=new FormData(quoteForm);
+   confirm.innerHTML="";status.textContent="";
+   const token=(()=>{try{return localStorage.getItem("ri_token")||""}catch{return ""}})();
+   if(!token){status.textContent="Please sign in to your RoamingIQ account before requesting a booking quote.";return}
+   const date=String(formData.get("date")||""),checkoutDate=String(formData.get("checkout_date")||""),pax=Number(formData.get("passenger_count")||1);
+   if(isStay&&(!checkoutDate||checkoutDate<=date)){status.textContent="Check-out must be after check-in.";return}
+   if(!Number.isInteger(pax)||pax<1||pax>(isStay?4:20)){status.textContent="Enter a valid guest/passenger count.";return}
+   const quoteBody={item_id:String(item.id),category:isStay?"STAY":"BUS",date,checkout_date:isStay?checkoutDate:"",sub_item_id:"",passenger_count:pax,fare_inr:isStay?0:Number(raw.min_fare_inr||raw.fare_min_inr||0)};
+   const submit=quoteForm.querySelector('[type="submit"]');submit.disabled=true;submit.textContent="Checking server inventory…";
+   try{
+    const response=await fetch(bookingBase+"/bookings/quote",{method:"POST",headers:{Accept:"application/json","Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(quoteBody),cache:"no-store"});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.detail||"A server quote is not available for this listing.");
+    modal._riQuote={quote_id:data.quote_id,amount_inr:data.amount_inr,category:quoteBody.category,item_id:quoteBody.item_id,date,checkout_date:checkoutDate,passenger_count:pax,guest_name:String(formData.get("guest_name")||"").trim(),passenger_phone:String(formData.get("passenger_phone")||"").trim(),item_title:item.name};
+    status.textContent="Server-checked quote: ₹"+Number(data.amount_inr).toLocaleString("en-IN")+" · valid for "+Number(data.valid_for_seconds||600)+" seconds. This is not a paid booking.";
+    confirm.innerHTML='<button type="button" class="market-detail-btn" data-ri-confirm-booking>Confirm unpaid booking request</button>';
+   }catch(err){status.textContent=err.message}
+   finally{submit.disabled=!token;submit.textContent="Check price & availability"}
+  });
+  body.querySelector("#riCatalogueQuoteConfirm")?.addEventListener("click",async e=>{
+   const button=e.target.closest("[data-ri-confirm-booking]");if(!button)return;
+   const quote=modal._riQuote;if(!quote)return;
+   const token=(()=>{try{return localStorage.getItem("ri_token")||""}catch{return ""}})();
+   if(!token){body.querySelector("#riCatalogueQuoteStatus").textContent="Your sign-in session is missing. Please sign in again.";return}
+   button.disabled=true;button.textContent="Creating booking request…";
+   try{
+    const payload={item_id:quote.item_id,item_title:quote.item_title,category:quote.category,amount_paid_inr:quote.amount_inr,operator_id:"",date:quote.date,guest_name:quote.guest_name,sub_item_id:"",payment_mode:"ASSISTED_OPERATOR_CONFIRMATION",passenger_count:quote.passenger_count,passenger_phone:quote.passenger_phone,notes:"Website assisted request. No payment collected; supplier/operator confirmation required.",quote_id:quote.quote_id};
+    const response=await fetch(bookingBase+"/bookings",{method:"POST",headers:{Accept:"application/json","Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify(payload),cache:"no-store"});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(data.detail||"Booking request could not be created.");
+    body.querySelector("#riCatalogueQuoteStatus").textContent="Booking request created · "+(data.reference_number||data.booking_id||"Reference pending")+" · "+(data.booking_status||"PENDING_OPERATOR_CONFIRMATION")+". No payment has been taken.";
+    body.querySelector("#riCatalogueQuoteConfirm").innerHTML="";
+    quoteForm.querySelector('[type="submit"]').disabled=true;
+    modal._riQuote=null;
+   }catch(err){body.querySelector("#riCatalogueQuoteStatus").textContent=err.message;button.disabled=false;button.textContent="Confirm unpaid booking request"}
+  });
+ }
  modal.classList.remove("d-none");document.body.classList.add("ri-booking-open");
  modal.querySelector(".ri-book-close").onclick=()=>{modal.classList.add("d-none");document.body.classList.remove("ri-booking-open")};
 }
