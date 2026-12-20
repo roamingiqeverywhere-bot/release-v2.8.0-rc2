@@ -13,3 +13,61 @@
 .service-tabs{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 18px}.service-tabs button{border:1px solid #e8e1d8;border-radius:999px;background:#fff;padding:11px 18px;color:#43525b;font-weight:650}.service-tabs button.active{background:#fff0e1;border-color:#edc08d;color:#bd6419}.service-search{background:#faf8f4;border:1px solid #eee7dd;border-radius:18px;padding:16px;margin:0 0 10px}.service-search .form-control,.service-search .form-select{min-height:46px;border-radius:11px}.service-card{border:1px solid #eee7df;border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 10px 28px rgba(25,35,40,.045);transition:transform .2s,box-shadow .2s}.service-card:hover{transform:translateY(-3px);box-shadow:0 16px 34px rgba(25,35,40,.09)}.service-card-image{height:180px;background-size:cover;background-position:center}.service-card h5{font-weight:750;color:#23343e}.service-empty{text-align:center;padding:44px 16px;border:1px dashed #ddd5ca;border-radius:18px;color:#78838a}.service-empty i{font-size:32px;color:#d8791b}
 
 #admin-payments .admin-card{border:1px solid #ebe5dc;border-radius:18px;padding:20px;background:#fff}#admin-payments .table{font-size:.88rem}#admin-payments .admin-page-heading p{max-width:680px}
+
+
+/* Unified travel marketplace — responsive visual system */
+#travel-marketplace.travel-marketplace{position:relative;background:linear-gradient(180deg,#fffaf4 0%,#fff 38%);padding:clamp(52px,7vw,92px) 0!important;scroll-margin-top:88px}
+#travel-marketplace .container{max-width:1180px}
+#travel-marketplace .marketplace-intro{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:0 0 26px}
+#travel-marketplace .marketplace-intro>div{max-width:720px}
+#travel-marketplace .marketplace-intro .eyebrow{font-size:.7rem;letter-spacing:.18em;font-weight:850;color:#b66b25;margin-bottom:10px}
+#travel-marketplace .marketplace-intro h2{font:800 clamp(2rem,4.2vw,3.35rem)/1.08 Manrope,'DM Sans',sans-serif;letter-spacing:-.055em;color:#172b35;margin:0 0 12px}
+#travel-marketplace .marketplace-intro h2 em{font-style:normal;color:#e88722}
+#travel-marketplace .marketplace-intro p{font-size:clamp(.94rem,1.4vw,1.08rem);line-height:1.65;color:#68757b;margin:0;max-width:650px}
+#travel-marketplace .demo-ribbon{display:inline-flex;align-items:center;gap:6px;padding:9px 13px;border:1px solid #f0d9bd;border-radius:999px;background:#fff4e8;color:#98601f;font-size:.66rem;font-weight:850;letter-spacing:.07em;white-space:nowrap}
+#travel-marketplace .marketplace-shell{background:#fff;border:1px solid #eee6dc;border-radius:24px;padding:clamp(16px,2.5vw,28px);box-shadow:0 18px 54px rgba(33,42,46,.07)}
+#travel-marketplace .marketplace-tabs{display:flex;align-items:center;gap:9px;overflow-x:auto;padding:2px 1px 15px;margin-bottom:17px;border-bottom:1px solid #f0ece6;scrollbar-width:thin}
+#travel-marketplace .market-tab{display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:0 0 auto;border:1px solid #e9e4dc;border-radius:999px;background:#fff;padding:10px 16px;color:#48565e;font:650 .84rem 'DM Sans',sans-serif;transition:all .18s}
+#travel-marketplace .market-tab i{font-size:1rem}
+#travel-marketplace .market-tab:hover{border-color:#efbd85;background:#fff9f2;color:#b85f16}
+#travel-marketplace .market-tab.active{border-color:#e98520;background:#e98520;color:#fff;box-shadow:0 5px 14px rgba(232,133,32,.2)}
+#travel-marketplace .market-search-grid{display:grid;grid-template-columns:1.05fr 1.05fr 1fr .9fr auto;align-items:end;gap:12px;padding:17px;background:#faf8f4;border:1px solid #eee8df;border-radius:17px}
+#travel-marketplace .market-field{min-width:0}
+#travel-marketplace .market-field>label{display:block;margin:0 0 7px 2px;color:#53616a;font-size:.72rem;font-weight:800}
+#travel-marketplace .market-field>div{display:flex;align-items:center;gap:9px;min-height:48px;padding:0 12px;border:1px solid #e6e1d8;border-radius:11px;background:#fff}
+#travel-marketplace .market-field>div:focus-within{border-color:#e99542;box-shadow:0 0 0 3px rgba(233,149,66,.12)}
+#travel-marketplace .market-field i{flex:0 0 auto;color:#d47b20;font-size:1rem}
+#travel-marketplace .market-field input,#travel-marketplace .market-field select{width:100%;min-width:0;height:44px;border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;color:#263943;font:600 .86rem 'DM Sans',sans-serif;padding:0!important}
+#travel-marketplace .market-field input::placeholder{color:#9aa2a5;font-weight:500}
+#travel-marketplace .market-search-btn{min-height:48px;border-radius:11px;padding:0 22px;font-weight:800;white-space:nowrap}
+#travel-marketplace .market-results-head{display:flex;align-items:flex-end;justify-content:space-between;gap:15px;margin:30px 0 17px}
+#travel-marketplace .market-results-kicker{display:block;color:#bd7129;font-size:.65rem;letter-spacing:.15em;font-weight:850;margin-bottom:6px}
+#travel-marketplace .market-results-head h3{font:800 clamp(1.35rem,2.5vw,1.85rem)/1.2 Manrope,sans-serif;letter-spacing:-.035em;color:#1d303a;margin:0 0 5px}
+#travel-marketplace .market-results-head p{color:#7b858a;font-size:.8rem;margin:0}
+#travel-marketplace .market-demo-note{display:inline-flex;align-items:center;gap:7px;padding:9px 12px;border-radius:999px;background:#f3f5f3;color:#68766e;font-size:.68rem;font-weight:750;white-space:nowrap}
+#travel-marketplace .market-results-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px}
+#travel-marketplace .market-card{min-width:0;overflow:hidden;border:1px solid #eee8df;border-radius:17px;background:#fff;box-shadow:0 8px 24px rgba(29,43,50,.045);transition:transform .2s,box-shadow .2s}
+#travel-marketplace .market-card:hover{transform:translateY(-3px);box-shadow:0 16px 34px rgba(29,43,50,.1)}
+#travel-marketplace .market-card-photo{position:relative;height:178px;background-color:#e8ece9;background-size:cover;background-position:center}
+#travel-marketplace .market-card-photo:after{content:"";position:absolute;inset:35% 0 0;background:linear-gradient(180deg,transparent,rgba(13,26,31,.52))}
+#travel-marketplace .market-type,#travel-marketplace .market-status{position:absolute;z-index:1;top:12px;display:inline-flex;align-items:center;border-radius:999px;padding:6px 10px;font-size:.62rem;font-weight:850}
+#travel-marketplace .market-type{left:12px;background:#fff;color:#34444b}
+#travel-marketplace .market-status{right:12px;max-width:58%;background:rgba(18,31,36,.76);color:#fff;text-align:center}
+#travel-marketplace .market-card-body{padding:16px}
+#travel-marketplace .market-card-meta{display:flex;justify-content:space-between;gap:8px;color:#899196;font-size:.59rem;font-weight:800;letter-spacing:.045em;text-transform:uppercase}
+#travel-marketplace .market-card-meta span:first-child{color:#b66b25}
+#travel-marketplace .market-card h4{font:800 1.08rem/1.3 Manrope,sans-serif;letter-spacing:-.025em;color:#20343e;margin:12px 0 5px}
+#travel-marketplace .market-card p{min-height:38px;color:#738087;font-size:.79rem;line-height:1.5;margin:0 0 14px}
+#travel-marketplace .market-card-foot{display:flex;align-items:flex-end;justify-content:space-between;gap:9px;padding-top:12px;border-top:1px solid #f0ece6}
+#travel-marketplace .market-card-foot strong{display:grid;gap:4px;color:#20343e;font:800 1.02rem Manrope,sans-serif}
+#travel-marketplace .market-card-foot .ri-price-disclaimer{font:800 .53rem 'DM Sans',sans-serif;letter-spacing:.055em;color:#a17b4c}
+#travel-marketplace .market-detail-btn{display:inline-flex;align-items:center;gap:6px;border:0;border-radius:9px;background:#fff0df;padding:10px 12px;color:#a95b13;font:800 .72rem 'DM Sans',sans-serif;white-space:nowrap}
+#travel-marketplace .market-detail-btn:hover{background:#e98520;color:#fff}
+#travel-marketplace .market-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:38px 16px;border:1px dashed #e4ddd2;border-radius:15px;color:#7b858a;text-align:center}
+#travel-marketplace .market-empty i{font-size:1.8rem;color:#d7832d}
+#travel-marketplace .market-empty strong{color:#33454d}
+#travel-marketplace .market-notice{margin-top:14px;padding:13px;border-radius:11px;background:#fff7eb;color:#855b28;font-size:.8rem}
+#travel-marketplace .marketplace-disclaimer{max-width:920px;margin:15px auto 0;text-align:center;color:#8a9294;font-size:.72rem;line-height:1.55}
+#travel-marketplace .marketplace-disclaimer i{color:#4d8a69}
+@media(max-width:991px){#travel-marketplace .market-search-grid{grid-template-columns:repeat(2,minmax(0,1fr))}#travel-marketplace .market-search-btn{grid-column:1/-1}#travel-marketplace .market-results-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:575px){#travel-marketplace.travel-marketplace{padding:48px 0!important}#travel-marketplace .marketplace-intro{display:block;margin-bottom:20px}#travel-marketplace .marketplace-intro h2{font-size:2.05rem;line-height:1.12}#travel-marketplace .marketplace-intro p{font-size:.91rem}#travel-marketplace .demo-ribbon{margin-top:13px}#travel-marketplace .marketplace-shell{padding:13px;border-radius:18px}#travel-marketplace .marketplace-tabs{gap:7px;margin-right:-2px;padding-bottom:12px}#travel-marketplace .market-tab{padding:9px 12px;font-size:.76rem}#travel-marketplace .market-search-grid{grid-template-columns:1fr;gap:10px;padding:13px}#travel-marketplace .market-search-btn{grid-column:auto;width:100%}#travel-marketplace .market-results-head{display:block;margin:24px 0 14px}#travel-marketplace .market-demo-note{margin-top:11px}#travel-marketplace .market-results-grid{grid-template-columns:1fr;gap:13px}#travel-marketplace .market-card{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:stretch}#travel-marketplace .market-card-photo{height:100%;min-height:190px}#travel-marketplace .market-type{top:8px;left:7px;padding:5px 7px;font-size:.55rem}#travel-marketplace .market-status{top:auto;right:auto;bottom:8px;left:7px;max-width:calc(100% - 14px);font-size:.5rem;padding:5px 7px}#travel-marketplace .market-card-body{padding:12px;min-width:0}#travel-marketplace .market-card-meta{font-size:.51rem;flex-wrap:wrap}#travel-marketplace .market-card h4{font-size:.91rem;margin:8px 0 4px}#travel-marketplace .market-card p{font-size:.7rem;min-height:0;margin-bottom:9px}#travel-marketplace .market-card-foot{display:block;padding-top:9px}#travel-marketplace .market-card-foot strong{font-size:.91rem;margin-bottom:8px}#travel-marketplace .market-detail-btn{width:100%;justify-content:center;padding:9px 7px;font-size:.67rem}#travel-marketplace .marketplace-disclaimer{text-align:left;padding:0 5px;font-size:.68rem}}
