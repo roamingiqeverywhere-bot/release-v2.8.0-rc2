@@ -32,3 +32,11 @@ test("production listing actions do not enter the simulated checkout", () => {
   assert.match(source, /data-market-info/);
   assert.match(source, /No booking or payment has been made/);
 });
+
+test("travel route integration uses MapLibre GL JS with OSM raster tiles", () => {
+  const mapSource = readFileSync(new URL("./travel-integrations.js", import.meta.url), "utf8");
+  assert.doesNotThrow(() => new vm.Script(mapSource));
+  assert.match(mapSource, /maplibregl\.Map/);
+  assert.match(mapSource, /https:\/\/tile\.openstreetmap\.org\/\{z\}\/\{x\}\/\{y\}\.png/);
+  assert.doesNotMatch(mapSource, /L\.map\(/);
+});
