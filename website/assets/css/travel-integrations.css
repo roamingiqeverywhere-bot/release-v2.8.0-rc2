@@ -181,3 +181,15 @@
 .ri-provider-status.demo{color:#286c52;background:#eaf6ef}
 .ri-provider-status.pending{color:#8b5b20;background:#fff2df}
 @media(max-width:575px){.ri-provider-grid{grid-template-columns:1fr!important}.ri-provider-card{padding:14px!important}.ri-provider-access{padding:9px}}
+
+/* Live operator catalogue detail sheet */
+.ri-catalogue-gallery{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 18px}
+.ri-catalogue-gallery img{width:100%;height:112px;object-fit:cover;border-radius:10px;background:#f2f0ec}
+.ri-catalogue-facts{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.ri-catalogue-facts span,.ri-catalogue-chips span{background:#f7f4ef;border:1px solid #eee5d8;border-radius:999px;padding:7px 10px;font-size:.78rem}
+.ri-catalogue-rooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+.ri-catalogue-rooms article{display:flex;flex-direction:column;gap:6px;padding:13px;border:1px solid var(--ri-border);border-radius:12px;background:#fff}
+.ri-catalogue-rooms article span{font-size:.78rem;color:var(--ri-muted)}
+.ri-catalogue-rooms article b{color:var(--ri-ink);margin-top:4px}
+.ri-catalogue-chips{display:flex;flex-wrap:wrap;gap:7px}
+@media(max-width:575px){.ri-catalogue-gallery img{height:82px}}
