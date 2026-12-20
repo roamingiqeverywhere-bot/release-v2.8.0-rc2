@@ -11,7 +11,7 @@ KEYSTORE_PATH = os.environ.get(
     "RELEASE_STORE_FILE",
     os.path.expanduser("~/roamingiq-signing/roamingiq-production-v2.jks"),
 )
-KEY_ALIAS = os.environ.get("RELEASE_KEY_ALIAS", "roamingiq_prod_v2")
+KEY_ALIAS = os.environ.get("RELEASE_KEY_ALIAS", "roamingiq-prod-v2")
 STORE_PASS = os.environ.get("RELEASE_STORE_PASSWORD", "")
 EXPECTED_SHA256 = os.environ.get(
     "EXPECTED_RELEASE_CERT_SHA256",
