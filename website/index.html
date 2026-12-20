@@ -11,6 +11,7 @@
   <link href="assets/css/roamingiq.css" rel="stylesheet">
   <script src="assets/js/config.js"></script>
   <script defer src="assets/js/app.js"></script>
+  <script defer src="assets/js/travel-demo.js"></script>
 </head>
 <body>
 <div class="announcement-bar"><div class="container d-flex justify-content-between align-items-center gap-2"><span><i class="bi bi-stars me-2"></i>Make room for your next story. Discover India with RoamingIQ.</span><a href="#app" class="announcement-link">Get the app <i class="bi bi-arrow-up-right"></i></a></div></div>
@@ -47,6 +48,38 @@
  </div></div>
 </section>
 <section class="trust-strip"><div class="container"><div class="row g-3 text-center"><div class="col-6 col-lg-3"><i class="bi bi-map"></i><span>Curated journeys</span></div><div class="col-6 col-lg-3"><i class="bi bi-people"></i><span>Travel together</span></div><div class="col-6 col-lg-3"><i class="bi bi-shield-check"></i><span>Verified partners</span></div><div class="col-6 col-lg-3"><i class="bi bi-headset"></i><span>Real human support</span></div></div></div></section>
+<section id="travel-marketplace" class="section-space travel-marketplace">
+ <div class="container">
+  <div class="marketplace-intro">
+   <div><div class="eyebrow">ROAMINGIQ TRAVEL DESK · DEMO</div><h2>One search. <em>Every journey.</em></h2><p>Explore transport, stays and experiences together. This preview uses illustrative demo listings, not live supplier availability.</p></div>
+   <span class="demo-ribbon"><i class="bi bi-flask me-1"></i> DEVELOPMENT PREVIEW</span>
+  </div>
+  <div class="marketplace-shell">
+   <div class="marketplace-tabs" role="tablist" aria-label="Travel categories">
+    <button class="market-tab active" type="button" data-market-category="all"><i class="bi bi-grid"></i> All</button>
+    <button class="market-tab" type="button" data-market-category="bus"><i class="bi bi-bus-front"></i> Bus</button>
+    <button class="market-tab" type="button" data-market-category="train"><i class="bi bi-train-front"></i> Train</button>
+    <button class="market-tab" type="button" data-market-category="flight"><i class="bi bi-airplane"></i> Flights</button>
+    <button class="market-tab" type="button" data-market-category="hotel"><i class="bi bi-building"></i> Hotels</button>
+    <button class="market-tab" type="button" data-market-category="hostel"><i class="bi bi-house"></i> Hostels</button>
+    <button class="market-tab" type="button" data-market-category="activity"><i class="bi bi-compass"></i> Things to do</button>
+   </div>
+   <form id="marketSearchForm" class="market-search-grid">
+    <div class="market-field"><label for="marketFrom">From</label><div><i class="bi bi-geo-alt"></i><input id="marketFrom" value="Pune" placeholder="Departure city"></div></div>
+    <div class="market-field"><label for="marketTo">Going to</label><div><i class="bi bi-pin-map"></i><input id="marketTo" placeholder="Destination"></div></div>
+    <div class="market-field"><label for="marketDate">Travel date</label><div><i class="bi bi-calendar-event"></i><input id="marketDate" type="date"></div></div>
+    <div class="market-field"><label for="marketGuests">Travellers</label><div><i class="bi bi-people"></i><select id="marketGuests"><option>1 traveller</option><option>2 travellers</option><option>3 travellers</option><option>4+ travellers</option></select></div></div>
+    <button class="btn btn-brand market-search-btn" type="submit"><i class="bi bi-search me-2"></i>Search</button>
+   </form>
+   <div class="market-results-head"><div><span class="market-results-kicker">CURATED FOR YOUR JOURNEY</span><h3 id="marketResultsTitle">Explore travel options</h3><p id="marketResultsMeta">Sample listings to preview the booking experience.</p></div><span class="market-demo-note"><i class="bi bi-info-circle"></i> Demo data · Not bookable</span></div>
+   <div id="marketResults" class="market-results-grid" aria-live="polite"></div>
+   <div id="marketNoResults" class="market-empty d-none"><i class="bi bi-map"></i><strong>No demo matches yet</strong><span>Try another destination or select All categories.</span></div>
+   <div id="marketDemoNotice" class="market-notice d-none" role="status"></div>
+  </div>
+  <p class="marketplace-disclaimer"><i class="bi bi-shield-check me-1"></i>Live prices, seats, rooms and booking confirmations will only appear after authorised supplier connections are verified. No real booking or payment is taken in this demo.</p>
+ </div>
+</section>
+
 <section id="explore" class="section-space"><div class="container"><div class="section-heading"><div><div class="eyebrow">A LITTLE INSPIRATION</div><h2>Find your <em>kind</em> of escape.</h2><p>From slow coastal mornings to mountain air and ancient trails.</p></div><a class="text-link" href="#trips">Explore all trips <i class="bi bi-arrow-up-right"></i></a></div>
  <div class="destination-grid">
   <a class="destination-card dest-goa" href="#trips" data-destination="Goa"><div><span>COASTAL DAYS</span><h3>Goa</h3><p>Salt in your hair. Nowhere to be.</p></div><i class="bi bi-arrow-up-right-circle"></i></a>
