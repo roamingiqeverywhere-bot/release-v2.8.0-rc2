@@ -33,7 +33,7 @@ test("bus and hotel catalogue details expose only supplied inventory and room da
 test("unsupported train and flight providers never receive fabricated production results", () => {
   assert.match(source, /Train inventory and authorised ticketing are not connected yet/);
   assert.match(source, /Flight inventory, fare revalidation and ticketing are not connected yet/);
-  assert.match(source, /No demo inventory is being substituted/);
+  assert.match(source, /no demo inventory is being substituted/i);
 });
 
 test("production listing actions do not enter the simulated checkout", () => {
