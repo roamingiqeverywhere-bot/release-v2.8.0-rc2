@@ -236,7 +236,8 @@ fun PackageEditorDialog(
                 departures = departures.filter { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) }.map {
                   PackageDeparture(departureDate = it, availableSlots = maxPax, totalCapacity = maxPax)
                 },
-                durationNights = nights
+                durationNights = nights,
+                itinerary = editingPackage?.itinerary ?: emptyList()
               )
               scope.launch {
                 val result = RoamingRepository.createOrUpdatePackageWithBackend(pkg, editingPackage != null)
