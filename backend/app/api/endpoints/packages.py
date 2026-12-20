@@ -31,35 +31,26 @@ from ...core.cache import cache
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
 def _package_booking_state(c, package_id: str, departures):
-    """Expose only departures that pass the configured supplier-confirmation gate."""
-    try:
-        config = c.execute(
-            "SELECT booking_method, customer_booking_enabled, payment_enabled, minimum_confirmed_services FROM package_booking_configs WHERE package_id=?",
-            (package_id,),
-        ).fetchone()
-    except Exception:
-        config = None
-    enabled = bool(config and config["customer_booking_enabled"])
-    payment_enabled = bool(config and config["payment_enabled"])
-    minimum = max(1, int(config["minimum_confirmed_services"] or 1)) if config else 1
+    """Package departures are bookable from the published package itself.
+
+    Optional supplier fulfilment records are operational metadata only; they
+    must never block a curated package from accepting an unpaid booking request.
+    """
     decorated = []
     for departure in departures:
         item = dict(departure)
-        ready = False
-        if enabled:
-            try:
-                services = c.execute(
-                    "SELECT availability_status, confirmation_status FROM package_service_assignments WHERE package_id=? AND departure_date=?",
-                    (package_id, item.get("departure_date") or ""),
-                ).fetchall()
-                confirmed = sum(1 for service in services if str(service["availability_status"] or "").upper() == "AVAILABLE" and str(service["confirmation_status"] or "").upper() == "CONFIRMED")
-                ready = bool(services) and confirmed >= minimum and confirmed == len(services)
-            except Exception:
-                ready = False
-        item["booking_enabled"] = bool(enabled and ready and item.get("status") == "AVAILABLE" and int(item.get("available_slots") or 0) > 0)
-        item["booking_readiness"] = "READY" if item["booking_enabled"] else "NOT_READY"
+        item["booking_enabled"] = bool(
+            str(item.get("status") or "").upper() == "AVAILABLE"
+            and int(item.get("available_slots") or 0) > 0
+        )
+        item["booking_readiness"] = "READY" if item["booking_enabled"] else "NO_CAPACITY"
         decorated.append(item)
-    return {"booking_method": str(config["booking_method"] if config else "ADMIN_CONFIRMED"), "booking_enabled": any(item["booking_enabled"] for item in decorated), "payment_enabled": payment_enabled, "departures": decorated}
+    return {
+        "booking_method": "ADMIN_CONFIRMED",
+        "booking_enabled": any(item["booking_enabled"] for item in decorated),
+        "payment_enabled": False,
+        "departures": decorated,
+    }
 
 
 class PackageCreateRequest(BaseModel):
@@ -116,6 +107,7 @@ class PackageUpdateRequest(BaseModel):
     booking_deadline_days: Optional[int] = None
     operator_id: Optional[str] = None
     operator_name: Optional[str] = None
+    departure_dates: Optional[List[str]] = None
 
 @router.get("")
 async def list_packages(
@@ -475,6 +467,32 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
 
         params.append(package_id)
         c.execute(f"UPDATE packages SET {', '.join(updates)} WHERE id = ?", params)
+        # Editing a package may add new departure dates. Existing departures
+        # and their remaining seat counts are preserved to protect reservations.
+        if req.departure_dates is not None:
+            existing = {
+                str(item["departure_date"])
+                for item in c.execute(
+                    "SELECT departure_date FROM package_departures WHERE package_id=?",
+                    (package_id,),
+                ).fetchall()
+            }
+            capacity = max(1, int(req.max_group_size if req.max_group_size is not None else orig.get("max_group_size") or 20))
+            for departure_date in req.departure_dates:
+                value = str(departure_date or "").strip()
+                if not value or value in existing:
+                    continue
+                try:
+                    from datetime import date as date_type
+                    date_type.fromisoformat(value)
+                except ValueError:
+                    raise HTTPException(status_code=422, detail=f"Invalid departure date: {value}")
+                c.execute(
+                    """INSERT INTO package_departures
+                       (id, package_id, departure_date, available_slots, total_capacity, status)
+                       VALUES (?, ?, ?, ?, ?, 'AVAILABLE')""",
+                    (f"dep_{package_id}_{uuid.uuid4().hex[:8]}", package_id, value, capacity, capacity),
+                )
         cache.clear()
 
         return {"status": "SUCCESS", "message": "Package updated successfully"}
