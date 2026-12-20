@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "RoamingIQ — Travel Your Way",
+  "short_name": "RoamingIQ",
+  "description": "Discover trips, search travel and manage your RoamingIQ bookings.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#fffaf4",
+  "theme_color": "#f28c28",
+  "icons": [
+    {
+      "src": "/icons/roamingiq.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
