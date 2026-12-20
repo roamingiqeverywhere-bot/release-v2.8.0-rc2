@@ -13,9 +13,11 @@ class TestPublicStayApprovalAndAdminAccess(unittest.IsolatedAsyncioTestCase):
         self.old_db_path = settings.DATABASE_PATH
         self.old_db_url = settings.DATABASE_URL
         self.old_environment = settings.ENVIRONMENT
+        self.old_env_database_url = os.environ.get("DATABASE_URL")
         self.temp_dir = tempfile.TemporaryDirectory()
-        settings.DATABASE_URL = ""
         settings.DATABASE_PATH = os.path.join(self.temp_dir.name, "stay_visibility.db")
+        settings.DATABASE_URL = "sqlite:///" + settings.DATABASE_PATH
+        os.environ["DATABASE_URL"] = settings.DATABASE_URL
         settings.ENVIRONMENT = "preview"
         init_db()
         with connect() as c:
@@ -56,6 +58,10 @@ class TestPublicStayApprovalAndAdminAccess(unittest.IsolatedAsyncioTestCase):
         settings.DATABASE_PATH = self.old_db_path
         settings.DATABASE_URL = self.old_db_url
         settings.ENVIRONMENT = self.old_environment
+        if self.old_env_database_url is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = self.old_env_database_url
         self.temp_dir.cleanup()
 
     async def test_public_listing_exposes_only_published_approved_stays(self):
