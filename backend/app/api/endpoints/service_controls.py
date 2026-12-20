@@ -31,6 +31,11 @@ DEFAULTS = {
 }
 SETTING_KEY = "marketplace_service_controls"
 
+def is_service_enabled(key: str) -> bool:
+    """Fail closed only for explicitly disabled flags; legacy installs remain enabled."""
+    with connect() as c:
+        return bool(_read(c).get(key, True))
+
 class ServiceControlsUpdate(BaseModel):
     services: Dict[str, bool]
 
