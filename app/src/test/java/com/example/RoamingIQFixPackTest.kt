@@ -83,11 +83,11 @@ class RoamingIQFixPackTest {
   }
 
   @Test
-  fun `step 1_5 single BuildConfig version source matches 2_8_0 Build 272 everywhere`() {
-    assertEquals("2.8.1", AppVersionInfo.versionName)
-    assertEquals(273, AppVersionInfo.versionCode)
-    assertEquals("RoamingIQ v2.8.1 (Build 273)", AppVersionInfo.displayVersion)
-    assertEquals("v2.8.1", AppVersionInfo.shortVersion)
+  fun `step 1_5 single BuildConfig version source matches current release everywhere`() {
+    assertEquals("2.8.2", AppVersionInfo.versionName)
+    assertEquals(274, AppVersionInfo.versionCode)
+    assertEquals("RoamingIQ v2.8.2 (Build 274)", AppVersionInfo.displayVersion)
+    assertEquals("v2.8.2", AppVersionInfo.shortVersion)
   }
 
   @Test
