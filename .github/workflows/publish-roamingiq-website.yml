@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   deploy-public-download-site:
-    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'workflow_run' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout exact website source
