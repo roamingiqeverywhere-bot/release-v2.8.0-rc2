@@ -81,3 +81,38 @@
 .ri-coach-map .ri-seat-row:after{display:none}
 .ri-coach-map .ri-map-seat{min-height:66px}
 @media(max-width:575px){.ri-deck-pair{gap:5px}.ri-deck-panel{padding:6px 3px 8px}.ri-deck-grid{gap:11px 2px}.ri-map-seat{min-height:60px}.ri-map-seat .ri-seat-shape{width:30px;height:47px}.ri-map-seat .ri-seat-shape:before{height:24px}.ri-map-seat small{font-size:.52rem}.ri-coach-map .ri-seater-grid{padding:10px 3px 20px;gap:9px}.ri-coach-map .ri-seat-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 16px minmax(0,1fr) minmax(0,1fr);gap:3px}}
+
+/* Screenshot-matched sleeper berth map: two side-by-side decks, 1+2 berth rows */
+.ri-sleeper-coach{position:relative!important;padding:0 2px 26px!important;border:0!important;border-radius:0!important;background:#fff!important;overflow:visible!important}
+.ri-sleeper-coach .ri-deck-pair{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:8px!important;margin:0!important}
+.ri-sleeper-coach .ri-deck-panel{min-width:0!important;border:1.5px solid #d1d4d2!important;border-radius:18px!important;padding:72px 9px 16px!important;background:#fff!important;position:relative!important}
+.ri-sleeper-coach .ri-deck-panel:first-child:before{content:"◉";position:absolute;right:12px;top:14px;color:#969d99;font-size:24px}
+.ri-sleeper-coach .ri-deck-heading{position:absolute;top:-30px;left:0;right:0;text-align:center;font-size:clamp(9px,2.3vw,14px)!important;color:#9da19f!important;font-weight:700;white-space:nowrap}
+.ri-sleeper-coach .ri-deck-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;grid-auto-flow:row!important;justify-content:space-between!important;column-gap:5px!important;row-gap:25px!important}
+.ri-sleeper-coach .ri-deck-grid .ri-map-seat:nth-child(3n+1){margin-right:clamp(8px,3vw,20px)!important}
+.ri-sleeper-coach .ri-deck-grid .ri-map-seat:nth-child(3n+2),.ri-sleeper-coach .ri-deck-grid .ri-map-seat:nth-child(3n+3){margin-left:0!important}
+.ri-sleeper-coach .ri-map-seat{width:100%!important;min-width:0!important;min-height:0!important;height:auto!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-start!important;gap:7px!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape{display:block!important;position:relative!important;width:clamp(30px,8vw,47px)!important;height:clamp(92px,28vw,158px)!important;border:2px solid #858b87!important;border-radius:12px 12px 9px 9px!important;background:#fff!important;box-sizing:border-box!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape:before{display:none!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape:after{display:none!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape .ri-passenger-head{display:none!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape .ri-passenger-body{display:none!important}
+.ri-sleeper-coach .ri-map-seat .ri-seat-shape .ri-seat-foot{position:absolute!important;display:block!important;left:22%!important;right:22%!important;bottom:7px!important;height:10px!important;border:1.5px solid #858b87!important;border-radius:4px!important;background:transparent!important}
+.ri-sleeper-coach .ri-map-seat small{font-size:clamp(9px,2.4vw,14px)!important;line-height:1.1!important;color:#555!important;white-space:nowrap}
+.ri-sleeper-coach .ri-map-seat.unavailable .ri-seat-shape{border-color:#eff0ef!important;background:#f0f1f0!important}
+.ri-sleeper-coach .ri-map-seat.unavailable .ri-seat-shape .ri-seat-foot{border-color:#d8dcda!important;background:#d8dcda!important}
+.ri-sleeper-coach .ri-map-seat.unavailable small{color:#b9bdbb!important}
+.ri-sleeper-coach .ri-map-seat.chosen .ri-seat-shape{border-color:#2784c9!important;background:#fff!important}
+.ri-sleeper-coach .ri-map-seat.chosen .ri-seat-shape .ri-seat-foot{border-color:#2784c9!important}
+.ri-sleeper-coach .ri-map-seat.female:not(.unavailable) .ri-seat-shape{border-color:#b66bc1!important}
+.ri-sleeper-coach .ri-emergency-exit{right:-2px!important;top:52%!important;z-index:2!important}
+@media(max-width:575px){
+ .ri-sleeper-coach .ri-deck-pair{gap:7px!important}
+ .ri-sleeper-coach .ri-deck-panel{padding:60px 5px 14px!important;border-radius:16px!important}
+ .ri-sleeper-coach .ri-deck-grid{column-gap:2px!important;row-gap:20px!important}
+ .ri-sleeper-coach .ri-deck-grid .ri-map-seat:nth-child(3n+1){margin-right:clamp(5px,2vw,12px)!important}
+ .ri-sleeper-coach .ri-map-seat .ri-seat-shape{width:clamp(27px,7.7vw,39px)!important;height:clamp(86px,24vw,126px)!important;border-radius:10px 10px 8px 8px!important}
+ .ri-sleeper-coach .ri-map-seat .ri-seat-shape .ri-seat-foot{height:8px!important;bottom:6px!important}
+ .ri-sleeper-coach .ri-map-seat{gap:6px!important}
+ .ri-sleeper-coach .ri-deck-heading{top:-25px!important}
+}
