@@ -1,6 +1,7 @@
 (function(){
 "use strict";
-const $=s=>document.querySelector(s);\nconst esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 const providers=[
  {id:"osm",name:"OpenStreetMap",kind:"Maps & geocoding",state:"ready",note:"Live public map tiles and place lookup for preview."},
  {id:"osrm",name:"OSRM",kind:"Road routing",state:"ready",note:"Live road route and distance estimates through the public demo endpoint; not production SLA."},
