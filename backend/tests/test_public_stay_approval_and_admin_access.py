@@ -35,8 +35,22 @@ class TestPublicStayApprovalAndAdminAccess(unittest.IsolatedAsyncioTestCase):
                     """,
                     (stay_id, stay_id, status, approval),
                 )
+        with connect() as c:
+            for user_id, role, status in (
+                ("customer_test", "CUSTOMER", "ACTIVE"),
+                ("admin_test", "ADMIN", "ACTIVE"),
+                ("suspended_admin_test", "ADMIN", "SUSPENDED"),
+            ):
+                c.execute(
+                    """
+                    INSERT INTO users (id, email, password_hash, salt, full_name, role, status, created_at)
+                    VALUES (?, ?, 'hash', 'salt', ?, ?, ?, 1)
+                    """,
+                    (user_id, user_id + "@example.test", user_id, role, status),
+                )
         self.customer_token = "Bearer " + create_jwt_token({"sub": "customer_test", "role": "CUSTOMER"})
         self.admin_token = "Bearer " + create_jwt_token({"sub": "admin_test", "role": "ADMIN"})
+        self.suspended_admin_token = "Bearer " + create_jwt_token({"sub": "suspended_admin_test", "role": "ADMIN"})
 
     def tearDown(self):
         settings.DATABASE_PATH = self.old_db_path
@@ -56,6 +70,10 @@ class TestPublicStayApprovalAndAdminAccess(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as customer:
             await list_stays(include_pending=True, authorization=self.customer_token)
         self.assertEqual(customer.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as suspended:
+            await list_stays(include_pending=True, authorization=self.suspended_admin_token)
+        self.assertEqual(suspended.exception.status_code, 403)
 
         result = await list_stays(include_pending=True, authorization=self.admin_token)
         self.assertEqual({row["id"] for row in result["stays"]}, {
