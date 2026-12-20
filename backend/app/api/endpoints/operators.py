@@ -1,7 +1,7 @@
 import time
 from typing import Dict, Any, Optional
 try:
-    from fastapi import APIRouter, HTTPException, Depends
+    from fastapi import APIRouter, HTTPException, Depends, Header
 except ImportError:
     class APIRouter:
         def __init__(self, *args, **kwargs): pass
@@ -12,6 +12,7 @@ except ImportError:
         def delete(self, *args, **kwargs): return lambda f: f
     from ...core.auth import HTTPException
     def Depends(dependency=None): return dependency
+    def Header(default=None): return default
 
 try:
     from pydantic import BaseModel
@@ -26,6 +27,7 @@ except ImportError:
 from ...core.db import connect
 from ...core.auth import (
     require_operator_role,
+    get_current_user,
     check_operator_ownership,
     log_security_event
 )
@@ -382,14 +384,21 @@ async def list_stays(
     include_pending: bool = False,
     limit: int = 50,
     offset: int = 0,
+    authorization: Optional[str] = Header(default=None),
 ):
+    if include_pending:
+        if not authorization or not authorization.startswith("Bearer "):
+            raise HTTPException(status_code=403, detail="Administrator authentication is required to view unpublished stays.")
+        viewer = await get_current_user(authorization=authorization)
+        if str(viewer.get("role") or "").upper() not in ("ADMIN", "SUPERADMIN"):
+            raise HTTPException(status_code=403, detail="Only administrators may view unpublished stays.")
     safe_limit = max(1, min(int(limit or 50), 200))
     safe_offset = max(0, int(offset or 0))
     with connect() as c:
         sql = "SELECT * FROM stays WHERE status != 'DELETED'"
         params: List[Any] = []
         if not include_pending:
-            sql += " AND status = 'PUBLISHED'"
+            sql += " AND status = 'PUBLISHED' AND COALESCE(approval_status, 'APPROVED') = 'APPROVED'"
         if destination and destination.strip():
             sql += " AND (LOWER(destination) LIKE ? OR LOWER(location) LIKE ?)"
             q = f"%{destination.strip().lower()}%"
