@@ -50,6 +50,7 @@ jobs:
                 core.notice("No signed APK was produced by the source-matched release run; public release publishing is safely skipped.");
                 return;
               }
+              artifactName = exact.name;
             } else {
               const artifacts = await github.paginate(github.rest.actions.listArtifactsForRepo, {
                 owner: context.repo.owner, repo: context.repo.repo, per_page: 100
