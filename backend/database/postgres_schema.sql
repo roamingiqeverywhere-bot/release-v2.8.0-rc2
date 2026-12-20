@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS private_bus_schedules (
     typical_capacity VARCHAR(32) NOT NULL,
     data_source VARCHAR(64) NOT NULL DEFAULT 'REFERENCE_SCHEDULE',
     verification_status VARCHAR(64) NOT NULL DEFAULT 'OPERATOR_VERIFIED',
+    approval_status VARCHAR(32) NOT NULL DEFAULT 'APPROVED',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     is_live_connected BOOLEAN NOT NULL DEFAULT FALSE,
     live_available_seats INTEGER,
