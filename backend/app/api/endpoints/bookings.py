@@ -422,44 +422,14 @@ async def create_booking(
                 )
                 raise HTTPException(status_code=409, detail="Booking operator does not match the selected package.")
 
-            # Package checkout is fail-closed until the holiday operations
-            # migration is applied, every departure service is confirmed, and
-            # an administrator explicitly enables customer booking.
-            try:
-                package_config = c.execute(
-                    "SELECT customer_booking_enabled, payment_enabled, minimum_confirmed_services FROM package_booking_configs WHERE package_id=?",
-                    (body.item_id,),
-                ).fetchone()
-                if not package_config or not bool(package_config["customer_booking_enabled"]):
-                    raise HTTPException(status_code=409, detail="This package is not accepting customer booking requests yet.")
-                package_services = c.execute(
-                    """SELECT availability_status, confirmation_status
-                       FROM package_service_assignments
-                       WHERE package_id=? AND departure_date=?""",
-                    (body.item_id, body.date),
-                ).fetchall()
-            except HTTPException:
-                raise
-            except Exception as exc:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Package booking operations are not configured. Apply migration 20261214_package_operations.sql and configure the package before accepting bookings.",
-                ) from exc
-            minimum_confirmed = max(1, int(package_config["minimum_confirmed_services"] or 1))
-            confirmed_services = sum(
-                1 for service in package_services
-                if str(service["availability_status"] or "").upper() == "AVAILABLE"
-                and str(service["confirmation_status"] or "").upper() == "CONFIRMED"
-            )
-            if not package_services or confirmed_services < minimum_confirmed or confirmed_services != len(package_services):
-                raise HTTPException(
-                    status_code=409,
-                    detail="This departure is not ready: all assigned package services must be available and supplier-confirmed.",
-                )
-            if not bool(package_config["payment_enabled"]) and str(body.payment_mode or "UNPAID").upper() not in (
+            # A curated package is sold as one product. Supplier service
+            # assignments are optional fulfilment metadata and must not gate
+            # customer booking. Payment remains unpaid unless a separate,
+            # verified payment flow is explicitly enabled.
+            if str(body.payment_mode or "UNPAID").upper() not in (
                 "UNPAID", "ASSISTED_OPERATOR_CONFIRMATION", "ADMIN_ASSISTED"
             ):
-                raise HTTPException(status_code=409, detail="Online payment is not enabled for this package. Submit an unpaid booking request instead.")
+                raise HTTPException(status_code=409, detail="Online payment is not enabled for package checkout. Submit an unpaid booking request instead.")
 
             unit_price = pkg["discounted_price_inr"] if (pkg["discounted_price_inr"] or 0) > 0 else pkg["price_inr"]
             server_amount_inr = int(unit_price or 0) * pax
