@@ -276,3 +276,86 @@ async def get_package_readiness(package_id: str):
         raise
     except Exception as exc:
         raise _migration_error(exc) from exc
+
+
+# Operator-facing service fulfilment API. The admin-only router above remains
+# protected by require_admin_key; this separate router uses operator JWT claims.
+from ...core.auth import require_operator_role
+
+operator_router = APIRouter(
+    prefix="/operators/me/package-services",
+    tags=["Operator Package Fulfilment"],
+)
+
+@operator_router.get("")
+async def list_operator_package_services(
+    departure_date: str = "",
+    current_user: Dict[str, Any] = Depends(require_operator_role),
+):
+    operator_id = str(current_user.get("operator_id") or "").strip()
+    if not operator_id:
+        raise HTTPException(status_code=403, detail="Operator identity is not assigned to this account")
+    if departure_date:
+        _valid_date(departure_date, "departure_date")
+    try:
+        with connect() as c:
+            sql = """SELECT s.*, p.title AS package_title, p.destination AS package_destination
+                     FROM package_service_assignments s
+                     JOIN packages p ON p.id=s.package_id
+                     WHERE s.operator_id=?"""
+            params = [operator_id]
+            if departure_date:
+                sql += " AND s.departure_date=?"
+                params.append(departure_date)
+            sql += " ORDER BY s.departure_date ASC, s.package_id, s.service_type"
+            rows = c.execute(sql, tuple(params)).fetchall()
+        return {"services": [dict(row) for row in rows], "total": len(rows)}
+    except Exception as exc:
+        raise _migration_error(exc) from exc
+
+
+@operator_router.patch("/{service_id}")
+async def update_operator_package_service(
+    service_id: str,
+    payload: Dict[str, Any],
+    current_user: Dict[str, Any] = Depends(require_operator_role),
+):
+    operator_id = str(current_user.get("operator_id") or "").strip()
+    if not operator_id:
+        raise HTTPException(status_code=403, detail="Operator identity is not assigned to this account")
+    allowed = {
+        "availability_status", "confirmation_status", "inventory_reference",
+        "evidence_url", "notes", "service_date", "start_datetime", "end_datetime",
+    }
+    if not payload or set(payload) - allowed:
+        raise HTTPException(status_code=422, detail="Only assigned service availability and fulfilment fields can be updated")
+    data = _service_payload(payload, partial=True)
+    if "confirmation_status" in data and data["confirmation_status"] == "CONFIRMED":
+        reference = str(data.get("inventory_reference") or payload.get("inventory_reference") or "").strip()
+        evidence = str(data.get("evidence_url") or payload.get("evidence_url") or "").strip()
+        if not reference and not evidence:
+            raise HTTPException(status_code=422, detail="Add a supplier reference or evidence URL before confirming this service")
+    data["updated_at"] = time.time()
+    assignments = ", ".join(f"{key}=?" for key in data)
+    try:
+        with connect_write_tx() as c:
+            current = c.execute(
+                "SELECT id FROM package_service_assignments WHERE id=? AND operator_id=?",
+                (service_id, operator_id),
+            ).fetchone()
+            if not current:
+                raise HTTPException(status_code=404, detail="Assigned package service not found")
+            c.execute(
+                f"UPDATE package_service_assignments SET {assignments} WHERE id=? AND operator_id=?",
+                tuple(data.values()) + (service_id, operator_id),
+            )
+            row = c.execute(
+                "SELECT * FROM package_service_assignments WHERE id=? AND operator_id=?",
+                (service_id, operator_id),
+            ).fetchone()
+        log_security_event("OPERATOR_PACKAGE_SERVICE_UPDATED", operator_id, "OPERATOR", "SUCCESS", f"Updated assigned package service {service_id}", target_resource_id=service_id)
+        return {"status": "SUCCESS", "service": dict(row)}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _migration_error(exc) from exc

@@ -30,6 +30,37 @@ from ...core.auth import get_current_user, check_owner_or_admin, require_admin_k
 from ...core.cache import cache
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
+def _package_booking_state(c, package_id: str, departures):
+    """Expose only departures that pass the configured supplier-confirmation gate."""
+    try:
+        config = c.execute(
+            "SELECT booking_method, customer_booking_enabled, payment_enabled, minimum_confirmed_services FROM package_booking_configs WHERE package_id=?",
+            (package_id,),
+        ).fetchone()
+    except Exception:
+        config = None
+    enabled = bool(config and config["customer_booking_enabled"])
+    payment_enabled = bool(config and config["payment_enabled"])
+    minimum = max(1, int(config["minimum_confirmed_services"] or 1)) if config else 1
+    decorated = []
+    for departure in departures:
+        item = dict(departure)
+        ready = False
+        if enabled:
+            try:
+                services = c.execute(
+                    "SELECT availability_status, confirmation_status FROM package_service_assignments WHERE package_id=? AND departure_date=?",
+                    (package_id, item.get("departure_date") or ""),
+                ).fetchall()
+                confirmed = sum(1 for service in services if str(service["availability_status"] or "").upper() == "AVAILABLE" and str(service["confirmation_status"] or "").upper() == "CONFIRMED")
+                ready = bool(services) and confirmed >= minimum and confirmed == len(services)
+            except Exception:
+                ready = False
+        item["booking_enabled"] = bool(enabled and ready and item.get("status") == "AVAILABLE" and int(item.get("available_slots") or 0) > 0)
+        item["booking_readiness"] = "READY" if item["booking_enabled"] else "NOT_READY"
+        decorated.append(item)
+    return {"booking_method": str(config["booking_method"] if config else "ADMIN_CONFIRMED"), "booking_enabled": any(item["booking_enabled"] for item in decorated), "payment_enabled": payment_enabled, "departures": decorated}
+
 
 class PackageCreateRequest(BaseModel):
     title: str
@@ -167,6 +198,7 @@ async def list_packages(
                 "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
                 (pkg_id,)
             ).fetchall()
+            booking_state = _package_booking_state(c, pkg_id, deps)
 
             result.append({
                 "id": pkg_dict["id"],
@@ -196,7 +228,10 @@ async def list_packages(
                 "booking_deadline_days": pkg_dict.get("booking_deadline_days", 3),
                 "operator_id": pkg_dict.get("operator_id") or "",
                 "operator_name": pkg_dict.get("operator_name") or "",
-                "departures": [dict(d) for d in deps],
+                "departures": booking_state["departures"],
+                "booking_enabled": booking_state["booking_enabled"],
+                "payment_enabled": booking_state["payment_enabled"],
+                "booking_method": booking_state["booking_method"],
                 "created_at": pkg_dict["created_at"],
                 "updated_at": pkg_dict["updated_at"]
             })
@@ -216,6 +251,7 @@ async def get_package_detail(package_id: str):
             "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
             (package_id,)
         ).fetchall()
+        booking_state = _package_booking_state(c, package_id, deps)
 
         return {
             "id": pkg_dict["id"],
@@ -245,7 +281,10 @@ async def get_package_detail(package_id: str):
             "booking_deadline_days": pkg_dict.get("booking_deadline_days", 3),
             "operator_id": pkg_dict.get("operator_id") or "",
             "operator_name": pkg_dict.get("operator_name") or "",
-            "departures": [dict(d) for d in deps],
+            "departures": booking_state["departures"],
+            "booking_enabled": booking_state["booking_enabled"],
+            "payment_enabled": booking_state["payment_enabled"],
+            "booking_method": booking_state["booking_method"],
             "created_at": pkg_dict["created_at"],
             "updated_at": pkg_dict["updated_at"]
         }
@@ -461,3 +500,82 @@ async def delete_package(package_id: str, current_user: dict = Depends(get_curre
         c.execute("UPDATE packages SET status = 'ARCHIVED', updated_at = ? WHERE id = ?", (time.time(), package_id))
         cache.clear()
         return {"status": "SUCCESS", "message": "Package archived"}
+
+
+# Reusable Maharashtra package blueprints. These are created as DRAFT records
+# with no departures or supplier assignments; they are never customer-bookable
+# until an administrator adds real services, confirms availability and publishes.
+MAHARASHTRA_PACKAGE_STARTERS = [
+    ("ri_mh_lonavala_weekend", "Lonavala & Khandala Weekend Escape", "Lonavala", "2 days / 1 night", 2, 1,
+     ["Tiger Point and scenic viewpoints", "Bhushi Dam area (seasonal access)", "Karla or Bhaja Caves option"],
+     ["Stay to be assigned", "Transport to be assigned", "Local sightseeing plan"]),
+    ("ri_mh_mahabaleshwar", "Mahabaleshwar & Panchgani Hill Retreat", "Mahabaleshwar", "3 days / 2 nights", 3, 2,
+     ["Venna Lake and viewpoints", "Panchgani tableland", "Local strawberry and food stops (seasonal)"],
+     ["Stay to be assigned", "Transport to be assigned", "Local sightseeing plan"]),
+    ("ri_mh_alibaug", "Alibaug Coastal Break", "Alibaug", "2 days / 1 night", 2, 1,
+     ["Alibaug beach belt", "Kolaba Fort subject to tide and access", "Local coastal food stops"],
+     ["Stay to be assigned", "Transport or ferry connection to be assigned", "Local transfers"]),
+    ("ri_mh_ratnagiri_ganpatipule", "Ratnagiri & Ganpatipule Konkan Trail", "Ratnagiri", "3 days / 2 nights", 3, 2,
+     ["Ganpatipule beach and temple", "Ratnadurg Fort", "Aare-Ware coastal route"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_tarkarli_malvan", "Tarkarli & Malvan Sea Escape", "Tarkarli", "3 days / 2 nights", 3, 2,
+     ["Sindhudurg Fort visit subject to boat operations", "Tarkarli and Devbag beaches", "Optional water activities subject to licensed operator availability"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_nashik", "Nashik Heritage & Vineyard Country", "Nashik", "2 days / 1 night", 2, 1,
+     ["Panchavati and Godavari ghats", "Trimbakeshwar visit option", "Vineyard visit only where permitted and pre-booked"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_kolhapur", "Kolhapur Heritage & Food Trail", "Kolhapur", "2 days / 1 night", 2, 1,
+     ["Mahalakshmi Temple visit", "New Palace Museum", "Local cuisine trail"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_sambhajinagar", "Chhatrapati Sambhajinagar & Ellora", "Chhatrapati Sambhajinagar", "3 days / 2 nights", 3, 2,
+     ["Ellora Caves", "Bibi Ka Maqbara", "Daulatabad Fort subject to access and guide availability"],
+     ["Stay to be assigned", "Bus or train connection to be assigned", "Local transfers"]),
+    ("ri_mh_pune", "Pune Forts & Culture Weekend", "Pune", "2 days / 1 night", 2, 1,
+     ["Shaniwar Wada and city heritage", "Sinhagad Fort subject to weather and access", "Local food and culture trail"],
+     ["Stay to be assigned", "Local transport to be assigned", "Sightseeing plan"]),
+    ("ri_mh_matheran", "Matheran Nature & Slow Travel", "Matheran", "2 days / 1 night", 2, 1,
+     ["Matheran walking trails", "Panorama and Echo Point areas", "Toy train subject to railway operation and availability"],
+     ["Stay to be assigned", "Rail/road connection to be assigned", "Local transfers"]),
+]
+
+
+@router.post("/admin/seed-maharashtra-starters", dependencies=[Depends(require_admin_key)])
+async def seed_maharashtra_package_starters(current_user: dict = Depends(get_current_user)):
+    """Idempotently add draft package blueprints for admin completion."""
+    now = time.time()
+    created, existing = [], []
+    with connect() as c:
+        for package_id, title, destination, duration, days, nights, highlights, inclusions in MAHARASHTRA_PACKAGE_STARTERS:
+            if c.execute("SELECT id FROM packages WHERE id=?", (package_id,)).fetchone():
+                existing.append(package_id)
+                continue
+            c.execute(
+                """INSERT INTO packages (
+                    id, title, destination, category, description, highlights_json,
+                    cover_image_url, gallery_json, price_inr, discounted_price_inr,
+                    duration_days, duration_nights, inclusions_json, exclusions_json,
+                    terms_json, cancellation_policy, itinerary_json, min_group_size,
+                    max_group_size, booked_count, is_featured, is_trending, is_recommended,
+                    status, booking_deadline_days, operator_id, operator_name, created_at, updated_at
+                ) VALUES (?, ?, ?, 'CURATED_MAHARASHTRA', ?, ?, '', '[]', 0, 0, ?, ?, ?, '[]', '[]',
+                          'Supplier availability and final pricing must be verified before publication.',
+                          '[]', 1, 20, 0, 0, 0, 0, 'DRAFT', 3, '', 'RoamingIQ Curated', ?, ?)""",
+                (
+                    package_id, title, destination,
+                    f"{duration} curated package blueprint. Draft only: add confirmed bus/train, stay and activity services, set the final customer price and publish only after supplier verification.",
+                    json.dumps(highlights), days, nights, json.dumps(inclusions), now, now,
+                ),
+            )
+            created.append(package_id)
+    if created:
+        cache.clear()
+    return {
+        "status": "SUCCESS",
+        "created_count": len(created),
+        "existing_count": len(existing),
+        "created_package_ids": created,
+        "existing_package_ids": existing,
+        "publication_state": "DRAFT",
+        "customer_booking_enabled": False,
+        "note": "These are package blueprints only. No transport, hotel, activity inventory or departure has been invented or reserved.",
+    }

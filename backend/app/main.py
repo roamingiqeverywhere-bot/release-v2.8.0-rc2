@@ -627,6 +627,7 @@ app.include_router(paypur.router, prefix="/api/v1")
 # Packages & Activities Endpoints
 app.include_router(packages.router, prefix="/api/v1")
 app.include_router(package_operations.router, prefix="/api/v1")
+app.include_router(package_operations.operator_router, prefix="/api/v1")
 app.include_router(activities.router, prefix="/api/v1")
 
 # Travel Social Community, Chat & Group Trips
