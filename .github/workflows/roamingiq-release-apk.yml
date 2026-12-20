@@ -43,6 +43,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
+          set -euo pipefail
           if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
             echo "ERROR: Missing required GitHub Actions secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_PASSWORD)."
             exit 1
@@ -50,8 +51,30 @@ jobs:
           KEYSTORE_FILE="${RUNNER_TEMP:-/tmp}/roamingiq-production-v2.jks"
           printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
           chmod 600 "$KEYSTORE_FILE"
+
+          # Prefer an explicitly configured alias. Otherwise infer it only when the
+          # keystore contains exactly one private-key entry; never guess among keys.
+          if [ -n "$RELEASE_KEY_ALIAS" ]; then
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$RELEASE_STORE_PASSWORD" -alias "$RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
+              echo "ERROR: RELEASE_KEY_ALIAS does not exist in the supplied production keystore."
+              exit 1
+            fi
+            KEY_ALIAS="$RELEASE_KEY_ALIAS"
+          else
+            mapfile -t PRIVATE_KEY_ALIASES < <(
+              keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$RELEASE_STORE_PASSWORD" 2>/dev/null |
+                awk '/^Alias name: / { alias = substr($0, 13) } /^Entry type: PrivateKeyEntry$/ { print alias }'
+            )
+            if [ "${#PRIVATE_KEY_ALIASES[@]}" -ne 1 ]; then
+              echo "ERROR: Keystore alias is not configured and the keystore does not contain exactly one private-key entry."
+              echo "Set RELEASE_KEY_ALIAS in GitHub Actions secrets to the intended alias; no signing key was selected."
+              exit 1
+            fi
+            KEY_ALIAS="${PRIVATE_KEY_ALIASES[0]}"
+            echo "Detected the sole private-key entry in the production keystore."
+          fi
           echo "RELEASE_STORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_ALIAS=${RELEASE_KEY_ALIAS:-roamingiq-prod-v2}" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
 
       - name: Run Unit Tests & Assemble Release APK
         env:
@@ -88,9 +111,9 @@ jobs:
             "$APK"
           mv "${APK}.production-signed" "$APK"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
+
       - name: Verify Signed Release APK & Certificate
         env:
-          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           EXPECTED_RELEASE_CERT_SHA256: ${{ secrets.EXPECTED_RELEASE_CERT_SHA256 || '7896963cc2095b4cbd5dfc4e10d9a6289927e6afee0913f662ddbd301d9a882e' }}
         run: |
           set -euo pipefail
