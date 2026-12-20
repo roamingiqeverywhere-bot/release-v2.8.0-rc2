@@ -102,13 +102,19 @@ async def list_packages(
     authorization: Optional[str] = Header(None)
 ):
     """Browse and filter published packages."""
-    if not is_service_enabled("packages") and not include_all_status:
+    packages_on = is_service_enabled("packages")
+    groups_on = is_service_enabled("group")
+    if not include_all_status and not packages_on and not groups_on:
         return {"packages": [], "total": 0}
     limit = max(1, min(int(limit or 100), 500))
     offset = max(0, int(offset or 0))
     with connect() as c:
         query = "SELECT * FROM packages WHERE 1=1"
         params = []
+        if not include_all_status and packages_on and not groups_on:
+            query += " AND UPPER(category) NOT IN ('GROUP', 'GROUP_TRIP')"
+        elif not include_all_status and groups_on and not packages_on:
+            query += " AND UPPER(category) IN ('GROUP', 'GROUP_TRIP')"
 
         if not include_all_status:
             query += " AND status = 'PUBLISHED'"
@@ -194,14 +200,15 @@ async def list_packages(
 @router.get("/{package_id}")
 async def get_package_detail(package_id: str):
     """Retrieve full package details with itinerary and active departures."""
-    if not is_service_enabled("packages"):
-        raise HTTPException(status_code=404, detail="Package bookings are currently unavailable.")
     with connect() as c:
         row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Package not found")
         
         pkg_dict = dict(row)
+        is_group = str(pkg_dict.get("category") or "").upper() in ("GROUP", "GROUP_TRIP")
+        if not is_service_enabled("group" if is_group else "packages"):
+            raise HTTPException(status_code=404, detail="This package service is currently unavailable.")
         deps = c.execute(
             "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
             (package_id,)
