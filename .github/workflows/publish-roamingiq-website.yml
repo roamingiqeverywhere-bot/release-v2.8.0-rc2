@@ -31,7 +31,7 @@ jobs:
         uses: actions/github-script@v7
         with:
           script: |
-            let artifactName = "RoamingIQ-2.8.1-next-release-signed";
+            let artifactName;
             let runId;
             if (context.eventName === "workflow_run") {
               runId = context.payload.workflow_run.id;
@@ -40,7 +40,7 @@ jobs:
               });
               const sourceRun = context.payload.workflow_run;
               const exact = artifacts.find(a =>
-                a.name === artifactName &&
+                /^RoamingIQ-[0-9.]+-next-release-signed$/.test(a.name) &&
                 !a.expired &&
                 a.workflow_run?.id === runId &&
                 a.workflow_run?.head_sha === sourceRun.head_sha
@@ -56,7 +56,7 @@ jobs:
               });
               const candidates = artifacts
                 .filter(a =>
-                  /^RoamingIQ-[0-9.]+-release-signed$/.test(a.name) &&
+                  /^RoamingIQ-[0-9.]+-next-release-signed$/.test(a.name) &&
                   !a.expired &&
                   a.workflow_run?.head_branch === "main" &&
                   a.workflow_run?.head_sha === context.sha
