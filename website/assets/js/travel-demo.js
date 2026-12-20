@@ -21,7 +21,7 @@ async function loadServiceAvailability(){
  if(CFG.previewMode){listings=demoListings;providerError="";$(".market-demo-note").textContent="DEVELOPMENT SANDBOX · Sample listings only";render();return}
  listings=[];providerError="";
  if(!CFG.apiBase){providerError="The travel API is not configured for this deployment. No sample inventory is shown.";render();return}
- const base=String(CFG.apiBase).replace(/\\/$/,"");
+ const base=String(CFG.apiBase).replace(/\/$/,"");
  const request=async path=>{const r=await fetch(base+path,{cache:"no-store",headers:{Accept:"application/json"}});if(!r.ok)throw new Error("Provider request failed ("+r.status+")");return r.json()};
  const jobs=[];
  if(from&&to){const q=new URLSearchParams({origin:from,destination:to,date});jobs.push(request("/bus/search?"+q).then(d=>(d.buses||[]).map(x=>({id:String(x.id),type:"bus",name:(x.origin||from)+" → "+(x.destination||to)+" · "+(x.operator_name||"Local bus operator"),place:x.destination||to,meta:[x.bus_type||x.vehicle_type||"Bus",x.departure_time&&x.arrival_time?x.departure_time+" – "+x.arrival_time:"Schedule listed"].filter(Boolean).join(" · "),price:x.min_fare_inr!=null?"From ₹"+Number(x.min_fare_inr).toLocaleString("en-IN"):"Fare on request",status:x.is_live_connected&&x.live_available_seats!=null?"Supplier-reported seats: "+x.live_available_seats:"Operator confirmation required",image:"https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=900&q=82",detail:"Operator catalogue result. Fare and seat inventory must be revalidated by the server before booking.",inventoryLabel:x.is_live_connected&&x.live_available_seats!=null?"OPERATOR INVENTORY REPORTED":"QUOTE REQUIRED",bookable:false,provider:"RoamingIQ operator catalogue"}))))}
