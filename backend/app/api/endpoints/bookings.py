@@ -388,11 +388,14 @@ async def create_booking(
             booking_operator_id = "platform_roamingiq"
         elif cat_upper == "PACKAGE":
             pkg = c.execute(
-                f"SELECT id, price_inr, discounted_price_inr, operator_id, operator_name, status FROM packages WHERE id=?{lock_row_clause(c)}",
+                f"SELECT id, price_inr, discounted_price_inr, operator_id, operator_name, status, min_group_size, max_group_size FROM packages WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
             if not pkg or str(pkg["status"] or "").upper() != "PUBLISHED":
                 raise HTTPException(status_code=404, detail="Package not found or no longer bookable.")
+            maximum_group = max(1, int(pkg["max_group_size"] or 20))
+            if pax > maximum_group:
+                raise HTTPException(status_code=422, detail=f"This package allows at most {maximum_group} travellers per booking.")
 
             # Packages created by the admin as "RoamingIQ Official" are
             # platform-owned inventory. All other packages must have an explicit
