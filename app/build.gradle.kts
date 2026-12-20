@@ -472,7 +472,7 @@ abstract class VerifyReleaseMapsApiKeyTask : DefaultTask() {
       throw GradleException(
         "RELEASE BLOCKED: Missing or invalid Google Maps API key for release build while ENABLE_GOOGLE_MAPS_RELEASE=true. " +
           "Blank-key release builds are not permitted when Google Maps release validation is enabled. " +
-          "Supply an externally managed Google Maps Android API key restricted to package 'com.roamingiq.app.v2' " +
+          "Supply an externally managed Google Maps Android API key restricted to package 'com.roamingiq.app.next' " +
           "and the release signing certificate SHA-1 fingerprint via -PGOOGLE_MAPS_API_KEY_RELEASE=<key> " +
           "(or GOOGLE_MAPS_API_KEY_RELEASE / GOOGLE_MAPS_API_KEY env var). Do NOT commit API keys to source control."
       )
