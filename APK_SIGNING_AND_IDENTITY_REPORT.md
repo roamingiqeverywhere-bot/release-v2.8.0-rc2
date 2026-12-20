@@ -6,7 +6,8 @@
 
 ## 1. Application Identity (`AndroidManifest.xml` & `build.gradle.kts`)
 
-- **Package ID (`applicationId` & `namespace`):** `com.roamingiq.app.next`
+- **Android application ID (`applicationId`):** `com.roamingiq.app.next` (installed-app identity)
+- **Kotlin/Android resource namespace (`namespace`):** `com.example` (matches the current source package tree; intentionally unchanged)
 - **Version Name:** `2.8.2`
 - **Version Code:** `274`
 - **Min SDK:** `24` (Android 7.0)
