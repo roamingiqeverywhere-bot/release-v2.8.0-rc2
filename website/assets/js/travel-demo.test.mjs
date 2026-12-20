@@ -16,10 +16,18 @@ test("sample inventory is restricted to isolated preview mode", () => {
 });
 
 test("production marketplace reads operator-backed bus, stay and activity catalogues", () => {
-  assert.match(source, /request\("\/bus\/search\?/);
+  assert.match(source, /request\("\/buses\/search\?/);
   assert.match(source, /request\("\/operators\/stays\?/);
   assert.match(source, /request\("\/activities\?/);
   assert.match(source, /OPERATOR CATALOGUE/);
+});
+
+
+test("bus and hotel catalogue details expose only supplied inventory and room data", () => {
+  assert.match(source, /Rooms & stay types/);
+  assert.match(source, /amenities/);
+  assert.match(source, /Individual seat map unavailable/);
+  assert.match(source, /seat IDs, seat layout, seat-level fares or a seat-hold token/);
 });
 
 test("unsupported train and flight providers never receive fabricated production results", () => {
