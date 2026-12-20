@@ -198,6 +198,10 @@ fun PackageEditorDialog(
                 Toast.makeText(context, "Offer price cannot exceed base price.", Toast.LENGTH_LONG).show()
                 return@Button
               }
+              if (coverUrl.isNotBlank() && !coverUrl.startsWith("https://")) {
+                Toast.makeText(context, "Cover image URL must start with https://.", Toast.LENGTH_LONG).show()
+                return@Button
+              }
               isSaving = true
               val pkg = TravelPackage(
                 id = editingPackage?.id ?: "pkg_${System.currentTimeMillis()}",
