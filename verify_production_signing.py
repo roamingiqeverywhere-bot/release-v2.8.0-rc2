@@ -4,7 +4,7 @@ import json
 import subprocess
 import hashlib
 
-EXPECTED_PKG = "com.roamingiq.app.next"
+EXPECTED_PKG = "com.roamingiq.app.v2"
 EXPECTED_VERSION_NAME = "2.8.1"
 EXPECTED_VERSION_CODE = "273"
 KEYSTORE_PATH = os.environ.get(
@@ -34,7 +34,7 @@ def sha256_file(path: str) -> str:
 
 def main() -> int:
     print("=" * 68)
-    print("ROAMINGIQ 2.8.1 — PERMANENT SIGNING IDENTITY (next) VERIFICATION AUDIT")
+    print("ROAMINGIQ 2.8.1 — PERMANENT SIGNING IDENTITY (v2) VERIFICATION AUDIT")
     print("=" * 68)
 
     # 1. Gradle Identity Configuration Check
