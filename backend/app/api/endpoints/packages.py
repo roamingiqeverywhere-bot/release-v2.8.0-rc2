@@ -281,6 +281,55 @@ async def get_package_detail(package_id: str):
             "updated_at": pkg_dict["updated_at"]
         }
 
+@router.get("/{package_id}/manage", dependencies=[Depends(get_current_user)])
+async def get_package_manage_detail(
+    package_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return a package draft to its owning Package Provider or an administrator."""
+    role = str(current_user.get("role") or "").upper()
+    operator_id = str(current_user.get("operator_id") or current_user.get("id") or "")
+    with connect() as c:
+        row = c.execute("SELECT * FROM packages WHERE id=?", (package_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Package not found")
+        package = dict(row)
+        is_admin = role in ("ADMIN", "SUPERADMIN")
+        is_owner = role == "OPERATOR" and str(package.get("operator_id") or "") == operator_id
+        if not is_admin and not is_owner:
+            raise HTTPException(status_code=403, detail="Only the package owner or an administrator can view this draft")
+        departures = c.execute(
+            "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
+            (package_id,),
+        ).fetchall()
+    return {
+        "id": package["id"], "title": package["title"], "destination": package["destination"],
+        "category": package["category"], "description": package["description"],
+        "highlights": json.loads(package.get("highlights_json") or "[]"),
+        "cover_image_url": package.get("cover_image_url") or "",
+        "gallery": json.loads(package.get("gallery_json") or "[]"),
+        "price_inr": package.get("price_inr") or 0,
+        "discounted_price_inr": package.get("discounted_price_inr") or 0,
+        "duration_days": package.get("duration_days") or 0,
+        "duration_nights": package.get("duration_nights") or 0,
+        "inclusions": json.loads(package.get("inclusions_json") or "[]"),
+        "exclusions": json.loads(package.get("exclusions_json") or "[]"),
+        "terms": json.loads(package.get("terms_json") or "[]"),
+        "cancellation_policy": package.get("cancellation_policy") or "",
+        "itinerary": json.loads(package.get("itinerary_json") or "[]"),
+        "min_group_size": package.get("min_group_size") or 1,
+        "max_group_size": package.get("max_group_size") or 20,
+        "is_featured": bool(package.get("is_featured")),
+        "is_trending": bool(package.get("is_trending")),
+        "is_recommended": bool(package.get("is_recommended")),
+        "status": package.get("status") or "DRAFT",
+        "booking_deadline_days": package.get("booking_deadline_days") or 3,
+        "operator_id": package.get("operator_id") or "",
+        "operator_name": package.get("operator_name") or "",
+        "departures": [dict(item) for item in departures],
+    }
+
+
 @router.post("", dependencies=[Depends(get_current_user)])
 async def create_package(req: PackageCreateRequest, current_user: dict = Depends(get_current_user)):
     """Admin or Package Provider creates a new travel package with departures."""
