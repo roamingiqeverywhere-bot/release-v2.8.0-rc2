@@ -57,5 +57,5 @@ test("bus and stay detail sheets use authenticated server quote and booking endp
   assert.match(source, /ASSISTED_OPERATOR_CONFIRMATION/);
   assert.match(source, /Confirm unpaid booking request/);
   assert.match(source, /No payment has been taken/);
-  assert.match(source, /Room selection is not supported/);
+  assert.match(source, /room-type selection are not available/);
 });
