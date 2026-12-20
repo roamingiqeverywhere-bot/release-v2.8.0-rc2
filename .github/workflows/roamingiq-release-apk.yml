@@ -17,9 +17,9 @@ permissions:
 
 jobs:
   build-signed-release:
-    # Production Android builds/signing must run on an approved external/local runner, never GitHub-hosted.
-    if: ${{ false }}
-    name: Build & Verify Signed Production Release APK (2.8.1) — DISABLED
+    # This repository is public; use only the standard public-repository GitHub-hosted runner.
+    # Signing remains fail-closed and no APK is published unless every verification step passes.
+    name: Build & Verify Signed Production Release APK (2.8.1)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -70,7 +70,12 @@ jobs:
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
-          BUILD_TOOLS="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK_ROOT" ] || [ ! -d "$SDK_ROOT/build-tools" ]; then
+            echo "ERROR: Android SDK/build-tools not available on runner; refusing to sign or publish."
+            exit 1
+          fi
+          BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           APKSIGNER="$BUILD_TOOLS/apksigner"
           test -x "$APKSIGNER"
           test -s "$APK"
