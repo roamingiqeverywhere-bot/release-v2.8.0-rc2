@@ -71,6 +71,18 @@ def isolated_db(tmp_path, monkeypatch):
              now, "DRAFT", "operator_activity"),
         )
 
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO stays (
+                id, operator_id, name, category, location, destination,
+                price_per_night_inr, available_rooms, status, approval_status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("stay_unassigned_quote", "", "Unassigned Stay", "Hotel", "Goa", "Goa",
+             1800, 2, "PUBLISHED", "APPROVED"),
+        )
+
     yield db_path
     bookings_module.firestore_sync.enabled = previous_firestore_enabled
     set_postgres_connection_factory_for_testing(None)
@@ -125,6 +137,30 @@ def test_activity_booking_rejects_unassigned_inventory(isolated_db):
     assert exc.value.status_code == 409
     with connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] == 0
+
+
+def test_unassigned_stay_cannot_create_booking_quote(isolated_db):
+    import asyncio
+    from backend.app.api.endpoints.bookings import CreateBookingQuoteRequest, create_booking_quote
+
+    payload = CreateBookingQuoteRequest(
+        item_id="stay_unassigned_quote",
+        category="STAY",
+        date="2026-12-25",
+        checkout_date="2026-12-27",
+        passenger_count=1,
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(create_booking_quote(
+            payload,
+            current_user={"user_id": "customer_ownership_test", "role": "CUSTOMER"},
+        ))
+    assert exc.value.status_code == 409
+    with connect() as conn:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM booking_quotes WHERE item_id=?",
+            ("stay_unassigned_quote",),
+        ).fetchone()[0] == 0
 
 
 def test_activity_booking_rejects_unpublished_inventory(isolated_db):

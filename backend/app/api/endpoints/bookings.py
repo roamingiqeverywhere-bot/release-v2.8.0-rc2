@@ -96,8 +96,10 @@ async def create_booking_quote(
                 raise HTTPException(status_code=404, detail="Stay not found or not bookable")
             if int(row["available_rooms"] or 0) < 1:
                 raise HTTPException(status_code=409, detail="No rooms are currently available")
+            operator_id = str(row["operator_id"] or "").strip()
+            if not operator_id:
+                raise HTTPException(status_code=409, detail="Stay operator assignment is unavailable; this stay cannot be quoted")
             amount = int(row["price_per_night_inr"] or 0) * nights
-            operator_id = row["operator_id"] or ""
             if body.sub_item_id:
                 raise HTTPException(status_code=422, detail="Room selection is not supported by the current stay inventory schema")
         else:
@@ -118,8 +120,10 @@ async def create_booking_quote(
             fare = int(body.fare_inr or 0)
             if fare <= 0 or fare < int(row["min_fare_inr"] or 0) or fare > int(row["max_fare_inr"] or 0):
                 raise HTTPException(status_code=422, detail="Select a fare within the operator's published fare range")
+            operator_id = str(row["operator_id"] or "").strip()
+            if not operator_id:
+                raise HTTPException(status_code=409, detail="Bus operator assignment is unavailable; this schedule cannot be quoted")
             amount = fare * pax
-            operator_id = row["operator_id"] or ""
 
         if amount <= 0:
             raise HTTPException(status_code=422, detail="The authoritative item price is invalid")
