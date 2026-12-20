@@ -19,7 +19,7 @@ test("production marketplace reads operator-backed bus, stay and activity catalo
   assert.match(source, /request\("\/bus\/search\?/);
   assert.match(source, /request\("\/operators\/stays\?/);
   assert.match(source, /request\("\/activities\?/);
-  assert.match(source, /LIVE CATALOGUE/);
+  assert.match(source, /OPERATOR CATALOGUE/);
 });
 
 test("unsupported train and flight providers never receive fabricated production results", () => {
