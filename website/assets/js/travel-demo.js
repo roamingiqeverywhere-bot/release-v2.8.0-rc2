@@ -67,6 +67,7 @@ function renderBusSeatMap(){
  document.getElementById("riSeatSummary").textContent="Select an available seat/berth. Sample seat status and fares only — no supplier inventory or reservation is connected.";
 }
 function openBooking(x){
+ if(!CFG.previewMode){alert("This listing is not yet connected to a complete supplier checkout. No booking or payment has been made. Please contact RoamingIQ for operator confirmation.");return}
  selected=x;step=0;booking={name:"",email:"",phone:"",travellers:1,date:document.getElementById("marketDate")?.value||"",payment:"UPI",note:"",ref:"RI-DEMO-"+Math.random().toString(36).slice(2,8).toUpperCase()};
  ensureBookingUI();document.getElementById("riBookingModal").classList.remove("d-none");document.body.classList.add("ri-booking-open");renderStep();
 }
