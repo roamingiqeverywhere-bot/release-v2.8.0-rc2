@@ -435,7 +435,9 @@ data class TravelPackage(
   val status: String = "PUBLISHED", // PUBLISHED, DRAFT, ARCHIVED
   val bookingDeadlineDays: Int = 3,
   val departures: List<PackageDeparture> = listOf(PackageDeparture(departureDate = startDate, availableSlots = maxOf(1, maxGroupSize - bookedCount), totalCapacity = maxGroupSize)),
-  val durationNights: Int = (durationDays - 1).coerceAtLeast(0)
+  val durationNights: Int = (durationDays - 1).coerceAtLeast(0),
+  // Preserve the backend's structured day-by-day itinerary for package editing.
+  val itinerary: List<Map<String, Any?>> = emptyList()
 ) {
   fun getPricing(travelers: Int = 1): PackagePricingBreakdown =
     calculatePackagePricing(priceInr, discountedPriceInr, originalPriceInr, travelers)
