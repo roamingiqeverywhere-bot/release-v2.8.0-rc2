@@ -1,3 +1,4 @@
+// Release publishing contract: package/version/signing are verified before public APK deployment.
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import java.util.Properties
 import java.io.FileInputStream
