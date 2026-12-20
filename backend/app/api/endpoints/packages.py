@@ -28,6 +28,7 @@ except ImportError:
 from ...core.db import connect
 from ...core.auth import get_current_user, check_owner_or_admin, HTTPException
 from ...core.cache import cache
+from .service_controls import is_service_enabled
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
 
@@ -101,6 +102,8 @@ async def list_packages(
     authorization: Optional[str] = Header(None)
 ):
     """Browse and filter published packages."""
+    if not is_service_enabled("packages") and not include_all_status:
+        return {"packages": [], "total": 0}
     limit = max(1, min(int(limit or 100), 500))
     offset = max(0, int(offset or 0))
     with connect() as c:
@@ -191,6 +194,8 @@ async def list_packages(
 @router.get("/{package_id}")
 async def get_package_detail(package_id: str):
     """Retrieve full package details with itinerary and active departures."""
+    if not is_service_enabled("packages"):
+        raise HTTPException(status_code=404, detail="Package bookings are currently unavailable.")
     with connect() as c:
         row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
         if not row:
