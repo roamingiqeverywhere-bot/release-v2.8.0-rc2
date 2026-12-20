@@ -31,35 +31,26 @@ from ...core.cache import cache
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
 def _package_booking_state(c, package_id: str, departures):
-    """Expose only departures that pass the configured supplier-confirmation gate."""
-    try:
-        config = c.execute(
-            "SELECT booking_method, customer_booking_enabled, payment_enabled, minimum_confirmed_services FROM package_booking_configs WHERE package_id=?",
-            (package_id,),
-        ).fetchone()
-    except Exception:
-        config = None
-    enabled = bool(config and config["customer_booking_enabled"])
-    payment_enabled = bool(config and config["payment_enabled"])
-    minimum = max(1, int(config["minimum_confirmed_services"] or 1)) if config else 1
+    """Package departures are bookable from the published package itself.
+
+    Optional supplier fulfilment records are operational metadata only; they
+    must never block a curated package from accepting an unpaid booking request.
+    """
     decorated = []
     for departure in departures:
         item = dict(departure)
-        ready = False
-        if enabled:
-            try:
-                services = c.execute(
-                    "SELECT availability_status, confirmation_status FROM package_service_assignments WHERE package_id=? AND departure_date=?",
-                    (package_id, item.get("departure_date") or ""),
-                ).fetchall()
-                confirmed = sum(1 for service in services if str(service["availability_status"] or "").upper() == "AVAILABLE" and str(service["confirmation_status"] or "").upper() == "CONFIRMED")
-                ready = bool(services) and confirmed >= minimum and confirmed == len(services)
-            except Exception:
-                ready = False
-        item["booking_enabled"] = bool(enabled and ready and item.get("status") == "AVAILABLE" and int(item.get("available_slots") or 0) > 0)
-        item["booking_readiness"] = "READY" if item["booking_enabled"] else "NOT_READY"
+        item["booking_enabled"] = bool(
+            str(item.get("status") or "").upper() == "AVAILABLE"
+            and int(item.get("available_slots") or 0) > 0
+        )
+        item["booking_readiness"] = "READY" if item["booking_enabled"] else "NO_CAPACITY"
         decorated.append(item)
-    return {"booking_method": str(config["booking_method"] if config else "ADMIN_CONFIRMED"), "booking_enabled": any(item["booking_enabled"] for item in decorated), "payment_enabled": payment_enabled, "departures": decorated}
+    return {
+        "booking_method": "ADMIN_CONFIRMED",
+        "booking_enabled": any(item["booking_enabled"] for item in decorated),
+        "payment_enabled": False,
+        "departures": decorated,
+    }
 
 
 class PackageCreateRequest(BaseModel):
@@ -116,6 +107,7 @@ class PackageUpdateRequest(BaseModel):
     booking_deadline_days: Optional[int] = None
     operator_id: Optional[str] = None
     operator_name: Optional[str] = None
+    departure_dates: Optional[List[str]] = None
 
 @router.get("")
 async def list_packages(
@@ -243,9 +235,9 @@ async def get_package_detail(package_id: str):
     """Retrieve full package details with itinerary and active departures."""
     with connect() as c:
         row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Package not found")
-        
+        if not row or str(row["status"] or "").upper() != "PUBLISHED":
+            raise HTTPException(status_code=404, detail="Published package not found")
+
         pkg_dict = dict(row)
         deps = c.execute(
             "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
@@ -289,6 +281,55 @@ async def get_package_detail(package_id: str):
             "updated_at": pkg_dict["updated_at"]
         }
 
+@router.get("/{package_id}/manage", dependencies=[Depends(get_current_user)])
+async def get_package_manage_detail(
+    package_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    """Return a package draft to its owning Package Provider or an administrator."""
+    role = str(current_user.get("role") or "").upper()
+    operator_id = str(current_user.get("operator_id") or current_user.get("id") or "")
+    with connect() as c:
+        row = c.execute("SELECT * FROM packages WHERE id=?", (package_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Package not found")
+        package = dict(row)
+        is_admin = role in ("ADMIN", "SUPERADMIN")
+        is_owner = role == "OPERATOR" and str(package.get("operator_id") or "") == operator_id
+        if not is_admin and not is_owner:
+            raise HTTPException(status_code=403, detail="Only the package owner or an administrator can view this draft")
+        departures = c.execute(
+            "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
+            (package_id,),
+        ).fetchall()
+    return {
+        "id": package["id"], "title": package["title"], "destination": package["destination"],
+        "category": package["category"], "description": package["description"],
+        "highlights": json.loads(package.get("highlights_json") or "[]"),
+        "cover_image_url": package.get("cover_image_url") or "",
+        "gallery": json.loads(package.get("gallery_json") or "[]"),
+        "price_inr": package.get("price_inr") or 0,
+        "discounted_price_inr": package.get("discounted_price_inr") or 0,
+        "duration_days": package.get("duration_days") or 0,
+        "duration_nights": package.get("duration_nights") or 0,
+        "inclusions": json.loads(package.get("inclusions_json") or "[]"),
+        "exclusions": json.loads(package.get("exclusions_json") or "[]"),
+        "terms": json.loads(package.get("terms_json") or "[]"),
+        "cancellation_policy": package.get("cancellation_policy") or "",
+        "itinerary": json.loads(package.get("itinerary_json") or "[]"),
+        "min_group_size": package.get("min_group_size") or 1,
+        "max_group_size": package.get("max_group_size") or 20,
+        "is_featured": bool(package.get("is_featured")),
+        "is_trending": bool(package.get("is_trending")),
+        "is_recommended": bool(package.get("is_recommended")),
+        "status": package.get("status") or "DRAFT",
+        "booking_deadline_days": package.get("booking_deadline_days") or 3,
+        "operator_id": package.get("operator_id") or "",
+        "operator_name": package.get("operator_name") or "",
+        "departures": [dict(item) for item in departures],
+    }
+
+
 @router.post("", dependencies=[Depends(get_current_user)])
 async def create_package(req: PackageCreateRequest, current_user: dict = Depends(get_current_user)):
     """Admin or Package Provider creates a new travel package with departures."""
@@ -308,6 +349,19 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
     if is_admin and requested_status not in ("DRAFT", "PUBLISHED"):
         raise HTTPException(status_code=422, detail="Package status must be DRAFT or PUBLISHED.")
     package_status = requested_status if is_admin else "DRAFT"
+    if package_status == "PUBLISHED":
+        if int(req.price_inr or 0) <= 0 or not str(req.description or "").strip():
+            raise HTTPException(status_code=422, detail="A published package needs a description and a positive per-person price.")
+        if not req.departure_dates:
+            raise HTTPException(status_code=422, detail="Add at least one real departure date before publishing this package.")
+        if not req.itinerary:
+            raise HTTPException(status_code=422, detail="Add the day-wise itinerary before publishing this package.")
+        from datetime import date as date_type
+        for value in req.departure_dates:
+            try:
+                date_type.fromisoformat(str(value))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"Invalid departure date: {value}")
 
     pkg_id = f"pkg_{uuid.uuid4().hex[:8]}"
     now = time.time()
@@ -363,6 +417,22 @@ async def duplicate_package(package_id: str, current_user: dict = Depends(get_cu
         if not row:
             raise HTTPException(status_code=404, detail="Source package not found")
         orig = dict(row)
+
+        if is_admin and req.status is not None and req.status.upper() == "PUBLISHED":
+            final_price = int(req.discounted_price_inr if req.discounted_price_inr is not None and req.discounted_price_inr > 0 else (req.price_inr if req.price_inr is not None else orig.get("price_inr") or 0))
+            final_description = req.description if req.description is not None else orig.get("description") or ""
+            final_itinerary = req.itinerary if req.itinerary is not None else json.loads(orig.get("itinerary_json") or "[]")
+            current_departures = c.execute(
+                "SELECT departure_date, available_slots, status FROM package_departures WHERE package_id=?",
+                (package_id,),
+            ).fetchall()
+            added_departures = req.departure_dates or []
+            has_bookable_departure = any(
+                str(d["status"] or "").upper() == "AVAILABLE" and int(d["available_slots"] or 0) > 0
+                for d in current_departures
+            ) or bool(added_departures)
+            if final_price <= 0 or not str(final_description).strip() or not final_itinerary or not has_bookable_departure:
+                raise HTTPException(status_code=422, detail="Before publishing, add a description, positive package price, day-wise itinerary and at least one available departure.")
 
         if not is_admin:
             if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
@@ -469,12 +539,42 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
             updates.append("status = 'DRAFT'")
         if req.booking_deadline_days is not None:
             updates.append("booking_deadline_days = ?"); params.append(req.booking_deadline_days)
+        if is_admin and req.operator_id is not None:
+            updates.append("operator_id = ?"); params.append(req.operator_id.strip())
+        if is_admin and req.operator_name is not None:
+            updates.append("operator_name = ?"); params.append(req.operator_name.strip())
 
         updates.append("updated_at = ?")
         params.append(time.time())
 
         params.append(package_id)
         c.execute(f"UPDATE packages SET {', '.join(updates)} WHERE id = ?", params)
+        # Editing a package may add new departure dates. Existing departures
+        # and their remaining seat counts are preserved to protect reservations.
+        if req.departure_dates is not None:
+            existing = {
+                str(item["departure_date"])
+                for item in c.execute(
+                    "SELECT departure_date FROM package_departures WHERE package_id=?",
+                    (package_id,),
+                ).fetchall()
+            }
+            capacity = max(1, int(req.max_group_size if req.max_group_size is not None else orig.get("max_group_size") or 20))
+            for departure_date in req.departure_dates:
+                value = str(departure_date or "").strip()
+                if not value or value in existing:
+                    continue
+                try:
+                    from datetime import date as date_type
+                    date_type.fromisoformat(value)
+                except ValueError:
+                    raise HTTPException(status_code=422, detail=f"Invalid departure date: {value}")
+                c.execute(
+                    """INSERT INTO package_departures
+                       (id, package_id, departure_date, available_slots, total_capacity, status)
+                       VALUES (?, ?, ?, ?, ?, 'AVAILABLE')""",
+                    (f"dep_{package_id}_{uuid.uuid4().hex[:8]}", package_id, value, capacity, capacity),
+                )
         cache.clear()
 
         return {"status": "SUCCESS", "message": "Package updated successfully"}
