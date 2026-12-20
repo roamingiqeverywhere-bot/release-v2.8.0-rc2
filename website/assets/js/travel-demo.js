@@ -17,6 +17,7 @@ const demoListings=[
 let listings=demoListings;
 const $=s=>document.querySelector(s);let category="all";const CFG=window.ROAMINGIQ_CONFIG||{};let providerError="";
 async function loadServiceAvailability(){
+ const flags=window.ROAMINGIQ_FEATURES||{};if(!Object.values(flags).some(Boolean)){listings=[];providerError="Additional travel services are disabled by the administrator.";render();return}
  const notice=$("#marketDemoNotice"),from=$("#marketFrom")?.value.trim()||"",to=$("#marketTo")?.value.trim()||"",date=$("#marketDate")?.value||"";
  if(CFG.previewMode){listings=demoListings;providerError="";$(".market-demo-note").textContent="DEVELOPMENT SANDBOX · Sample listings only";render();return}
  listings=[];providerError="";
@@ -171,5 +172,6 @@ function openCatalogueDetails(item){
  modal.classList.remove("d-none");document.body.classList.add("ri-booking-open");
  modal.querySelector(".ri-book-close").onclick=()=>{modal.classList.add("d-none");document.body.classList.remove("ri-booking-open")};
 }
+window.addEventListener("ri:website-features-updated",()=>{const flags=window.ROAMINGIQ_FEATURES||{};if(Object.values(flags).some(Boolean))loadServiceAvailability()});
 document.addEventListener("DOMContentLoaded",function(){const form=$("#marketSearchForm");if(!form)return;form.addEventListener("submit",async e=>{e.preventDefault();await loadServiceAvailability();$("#marketResults").scrollIntoView({behavior:"smooth",block:"nearest"})});document.querySelectorAll("[data-market-category]").forEach(b=>b.addEventListener("click",()=>{category=b.dataset.marketCategory;document.querySelectorAll("[data-market-category]").forEach(x=>x.classList.toggle("active",x===b));render()}));$("#marketResults").addEventListener("click",e=>{const demoButton=e.target.closest("[data-market-detail]");if(demoButton){const x=listings.find(v=>v.id===demoButton.dataset.marketDetail);if(x)openBooking(x);return}const info=e.target.closest("[data-market-info]");if(info){const x=listings.find(v=>v.id===info.dataset.marketInfo);if(!x)return;if(["hotel","hostel","bus"].includes(x.type)){openCatalogueDetails(x);return}const notice=$("#marketDemoNotice");notice.textContent=x.detail+" No reservation or payment has been created.";notice.classList.remove("d-none");notice.scrollIntoView({behavior:"smooth",block:"nearest"})}});const today=new Date();$("#marketDate").min=today.toISOString().slice(0,10);loadServiceAvailability()});
 })();
