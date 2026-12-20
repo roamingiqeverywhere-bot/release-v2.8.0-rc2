@@ -31,17 +31,20 @@ function ensureBookingUI(){
 document.addEventListener("click",e=>{const s=e.target.closest("[data-seat]");if(s&&!s.disabled){s.classList.toggle("chosen");s.classList.toggle("available");const a=[...document.querySelectorAll("[data-seat].chosen")].map(x=>x.dataset.seat);booking.seats=a;document.getElementById("riSeatSummary").textContent=a.length?"Selected preview seat(s): "+a.join(", ")+". Not held or reserved.":"No preview seat selected"}const deck=e.target.closest("[data-bus-deck]");if(deck){booking.deck=deck.dataset.busDeck;renderBusSeatMap();document.querySelectorAll("[data-bus-deck]").forEach(x=>x.classList.toggle("active",x===deck))}const fs=e.target.closest("[data-flight-seat]");if(fs){document.querySelectorAll("[data-flight-seat]").forEach(x=>x.classList.remove("chosen"));fs.classList.add("chosen");booking.flightSeat=fs.dataset.flightSeat;document.getElementById("riFlightSeatSummary").textContent="Preferred demo seat: "+booking.flightSeat+" (not reserved)"}});
 function renderBusSeatMap(){
  const host=document.getElementById("riSleeperBerths"),layout=document.getElementById("riBusLayout")?.value||"sleeper";if(!host)return;
- const seat=(id,kind,price,sold=false,gender="")=>'<button type="button" class="ri-map-seat '+kind+' '+(sold?"unavailable":"available")+' '+gender+'" data-seat="'+id+'" '+(sold?'disabled':'')+'><span class="ri-seat-shape"><i></i></span><b>'+(sold?"":id)+'</b><small>'+(sold?"SOLD":"₹"+price)+'</small></button>';
+ const seat=(id,kind,price,status="available",gender="")=>'<button type="button" class="ri-map-seat '+kind+' '+status+' '+gender+'" data-seat="'+id+'" '+(status==="unavailable"?'disabled':'')+' aria-label="'+id+' '+status+'"><span class="ri-seat-shape"><i class="ri-passenger-head"></i><i class="ri-passenger-body"></i><i class="ri-seat-foot"></i></span><small>'+(status==="unavailable"?"SOLD":"₹"+price)+'</small></button>';
  if(layout==="sleeper"){
-  const deck=(name,prefix,count,prices)=>'<section class="ri-deck-panel"><b class="ri-deck-heading">'+name+' ('+count+')</b><div class="ri-deck-grid">'+Array.from({length:count},(_,i)=>seat(prefix+(i+1),"berth",prices[i%prices.length],[1,4,7,10].includes(i),i===5?"female":"")).join("")+'</div></section>';
+  const lower=[["L1",606,"available"],["L2",505,"available"],["L3",505,"available"],["L4",606,"unavailable"],["L5",505,"available"],["L6",505,"available"],["L7",606,"available"],["L8",505,"unavailable"],["L9",505,"unavailable"],["L10",606,"available"],["L11",505,"available"],["L12",505,"available"]];
+  const upper=[["U1",505,"unavailable"],["U2",505,"available"],["U3",505,"available"],["U4",505,"unavailable"],["U5",505,"unavailable"],["U6",505,"unavailable"],["U7",505,"unavailable"],["U8",505,"available"],["U9",505,"available"],["U10",505,"unavailable"],["U11",505,"available"],["U12",505,"available"]];
+  const deck=(name,available,items)=>'<section class="ri-deck-panel"><b class="ri-deck-heading">'+name+' ('+available+')</b><div class="ri-deck-grid">'+items.map(([id,price,status])=>seat(id,"berth",price,status)).join("")+'</div></section>';
   host.className="ri-sleeper-berths ri-sleeper-coach";
-  host.innerHTML='<div class="ri-coach-front"><span>BUS FRONT</span><span class="ri-steering">◉</span></div><div class="ri-deck-pair">'+deck("LOWER BERTH","L",12,[606,505])+deck("UPPER BERTH","U",7,[505,428])+'</div><div class="ri-emergency-exit">EMERGENCY EXIT</div>';
+  host.innerHTML='<div class="ri-deck-pair">'+deck("LOWER BERTH",9,lower)+deck("UPPER BERTH",7,upper)+'</div><div class="ri-emergency-exit">EMERGENCY EXIT</div>';
  }else{
-  const count=layout==="seater"?28:24,cols=[0,1,2,3];
+  const rows=layout==="seater"?9:8;
+  const patterns=[[0,1,2,3],[4,5,6,7],[8,9,10,11],[12,13,14,15],[16,17,18,19],[20,21,22,23],[24,25,26,27],[28,29,30,31],[32,33,34,35]];
   host.className="ri-coach-map "+(layout==="semi"?"semi":"seater");
-  host.innerHTML='<div class="ri-coach-front"><span>DRIVER</span><span class="ri-steering">◉</span></div><div class="ri-seater-grid">'+Array.from({length:Math.ceil(count/4)},(_,r)=>'<div class="ri-seat-row">'+cols.map(col=>{const n=r*4+col+1;return seat("S"+n,"chair",layout==="semi"?525:428,[0,3,4,9,12,17,20,23].includes(n-1),n%11===0?"female":"")}).join("")+'</div>').join("")+'</div><div class="ri-emergency-exit">EMERGENCY EXIT</div>';
+  host.innerHTML='<div class="ri-coach-front"><span>DRIVER</span><span class="ri-steering">◉</span></div><div class="ri-seater-grid">'+patterns.slice(0,rows).map((row,r)=>'<div class="ri-seat-row">'+row.map((n,col)=>seat("S"+(n+1),"chair",layout==="semi"?525:428,[0,3,4,9,12,17,20,23].includes(n)?"unavailable":"available",n%13===0?"female":"")).join("")+'</div>').join("")+'</div><div class="ri-emergency-exit">EMERGENCY EXIT</div>';
  }
- document.getElementById("riSeatSummary").textContent="Select a seat to preview the selection. Seat status and fares shown are sample data, not live supplier inventory.";
+ document.getElementById("riSeatSummary").textContent="Select an available seat/berth. Sample seat status and fares only — no supplier inventory or reservation is connected.";
 }
 function openBooking(x){
  selected=x;step=0;booking={name:"",email:"",phone:"",travellers:1,date:document.getElementById("marketDate")?.value||"",payment:"UPI",note:"",ref:"RI-DEMO-"+Math.random().toString(36).slice(2,8).toUpperCase()};
