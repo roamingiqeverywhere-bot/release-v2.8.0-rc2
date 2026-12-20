@@ -4,9 +4,9 @@ import json
 import subprocess
 import hashlib
 
-EXPECTED_PKG = "com.roamingiq.app.v2"
-EXPECTED_VERSION_NAME = "2.8.1"
-EXPECTED_VERSION_CODE = "273"
+EXPECTED_PKG = "com.roamingiq.app.next"
+EXPECTED_VERSION_NAME = "2.8.2"
+EXPECTED_VERSION_CODE = "274"
 KEYSTORE_PATH = os.environ.get(
     "RELEASE_STORE_FILE",
     os.path.expanduser("~/roamingiq-signing/roamingiq-production-v2.jks"),
@@ -34,7 +34,7 @@ def sha256_file(path: str) -> str:
 
 def main() -> int:
     print("=" * 68)
-    print("ROAMINGIQ 2.8.1 — PERMANENT SIGNING IDENTITY (v2) VERIFICATION AUDIT")
+    print("ROAMINGIQ 2.8.2 — PERMANENT SIGNING IDENTITY (v2) VERIFICATION AUDIT")
     print("=" * 68)
 
     # 1. Gradle Identity Configuration Check
@@ -55,7 +55,7 @@ def main() -> int:
     print(f"  - Fail-Closed Release Guard:          {'PASS' if has_fail_closed else 'FAIL'}")
 
     if not all([has_pkg, has_vcode, has_vname, has_v2_alias, has_fail_closed]):
-        print("CONFIGURATION ERROR: app/build.gradle.kts failed RoamingIQ 2.8.1 production package/signing checks.")
+        print("CONFIGURATION ERROR: app/build.gradle.kts failed RoamingIQ 2.8.2 production package/signing checks.")
         return 1
 
     # 2. Keystore File & Certificate Fingerprint Verification (never prints passwords)

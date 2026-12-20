@@ -1,14 +1,15 @@
 # RoamingIQ — APK Package ID and Certificate SHA-256 Report
 
-**Date:** December 1, 2026  
+**Date:** December 21, 2026  
 
 ---
 
 ## 1. Application Identity (`AndroidManifest.xml` & `build.gradle.kts`)
 
-- **Package ID (`applicationId` & `namespace`):** `com.roamingiq.app.next`
-- **Version Name:** `2.7.1`
-- **Version Code:** `271`
+- **Android application ID (`applicationId`):** `com.roamingiq.app.next` (installed-app identity)
+- **Kotlin/Android resource namespace (`namespace`):** `com.example` (matches the current source package tree; intentionally unchanged)
+- **Version Name:** `2.8.2`
+- **Version Code:** `274`
 - **Min SDK:** `24` (Android 7.0)
 - **Target / Compile SDK:** `36` (Android 16)
 - **App Name (`res/values/strings.xml`):** `RoamingIQ`
@@ -33,6 +34,6 @@
 
 ## 3. Deliverable APKs in `apk_downloads/`
 
-1. **`apk_downloads/RoamingIQ-latest.apk`** — Latest compiled build (`com.roamingiq.app.next`, v2.7.1).
-2. **`apk_downloads/RoamingIQ-2.8.0-release.apk`** — Production release deliverable (`com.roamingiq.app.next`, v2.7.1).
+1. **`apk_downloads/RoamingIQ-latest.apk`** — Latest compatible release target (`com.roamingiq.app.next`, v2.8.2, code 274; rebuild pending).
+2. **`apk_downloads/RoamingIQ-2.8.0-release.apk`** — Previous production deliverable (`com.roamingiq.app.next`, v2.7.1; superseded).
 3. **`apk_downloads/RoamingIQ-2.7.1-release-unsigned.apk`** — Unsigned release build ready for Cloud Shell signing with `roamingiq-production-v2.jks`.
