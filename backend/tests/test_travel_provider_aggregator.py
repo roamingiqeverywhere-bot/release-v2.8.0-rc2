@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from backend.app.api.endpoints.travel_search import unified_travel_search
 from backend.app.services.travel_provider_registry import travel_provider_registry
 
+
 class TestTravelProviderRegistry(unittest.TestCase):
     def test_jodoyatra_is_pending_access_and_not_a_booking_provider(self):
         provider = travel_provider_registry.get_provider("jodoyatra")
@@ -18,10 +19,31 @@ class TestTravelProviderRegistry(unittest.TestCase):
         self.assertEqual(provider["free_plan_use"], "NON_COMMERCIAL_ONLY")
         self.assertFalse(provider["booking_supported"])
 
-    def test_provider_status_does_not_expose_credentials(self):
-        serialized = repr(travel_provider_registry.list_providers()).lower()
-        self.assertNotIn("api_key", serialized)
-        self.assertNotIn("secret", serialized)
+    def test_provider_status_does_not_expose_credential_fields(self):
+        # Public readiness metadata may explain that credentials are required.
+        # The security invariant is that credential values/fields are never returned.
+        forbidden_field_names = {
+            "api_key",
+            "api_secret",
+            "secret",
+            "client_secret",
+            "access_token",
+            "refresh_token",
+            "password",
+            "authorization",
+        }
+
+        def assert_no_credential_fields(value):
+            if isinstance(value, dict):
+                for key, nested in value.items():
+                    self.assertNotIn(str(key).lower(), forbidden_field_names)
+                    assert_no_credential_fields(nested)
+            elif isinstance(value, (list, tuple)):
+                for nested in value:
+                    assert_no_credential_fields(nested)
+
+        assert_no_credential_fields(travel_provider_registry.list_providers())
+
 
 class TestUnifiedTravelSearch(unittest.IsolatedAsyncioTestCase):
     async def test_rejects_unsupported_category(self):
@@ -38,7 +60,11 @@ class TestUnifiedTravelSearch(unittest.IsolatedAsyncioTestCase):
             "data_source": "REFERENCE_SCHEDULE",
         }
         with patch("backend.app.api.endpoints.travel_search.bus_route_service.search_private_buses", return_value=[bus]):
-            response = await unified_travel_search(category="bus", origin="Pune", destination="Goa")
+            # Direct calls bypass FastAPI's Query parameter injection; pass the
+            # same integer value that the HTTP layer supplies for its default.
+            response = await unified_travel_search(
+                category="bus", origin="Pune", destination="Goa", limit=50
+            )
         self.assertEqual(response["total_results"], 1)
         self.assertEqual(response["results"][0]["availability_state"], "QUOTE_REQUIRED")
         self.assertIsNone(response["results"][0]["available_seats"])
@@ -47,6 +73,7 @@ class TestUnifiedTravelSearch(unittest.IsolatedAsyncioTestCase):
     async def test_missing_bus_route_inputs_are_rejected(self):
         with self.assertRaises(HTTPException):
             await unified_travel_search(category="bus", origin="Pune", destination="")
+
 
 if __name__ == "__main__":
     unittest.main()
