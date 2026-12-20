@@ -235,9 +235,9 @@ async def get_package_detail(package_id: str):
     """Retrieve full package details with itinerary and active departures."""
     with connect() as c:
         row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Package not found")
-        
+        if not row or str(row["status"] or "").upper() != "PUBLISHED":
+            raise HTTPException(status_code=404, detail="Published package not found")
+
         pkg_dict = dict(row)
         deps = c.execute(
             "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
