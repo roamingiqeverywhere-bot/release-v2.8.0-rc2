@@ -114,6 +114,8 @@ jobs:
 
       - name: Verify Signed Release APK & Certificate
         env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ env.RELEASE_KEY_ALIAS }}
           EXPECTED_RELEASE_CERT_SHA256: ${{ secrets.EXPECTED_RELEASE_CERT_SHA256 || '7896963cc2095b4cbd5dfc4e10d9a6289927e6afee0913f662ddbd301d9a882e' }}
         run: |
           set -euo pipefail
