@@ -17,3 +17,34 @@
 .ri-live-bus-unavailable{display:grid;gap:8px;padding:16px;border:1px dashed #d6b98d;border-radius:13px;background:#fbf8f1;color:#34413d}.ri-live-bus-icon{font-size:1.8rem}.ri-live-bus-unavailable>b{font-size:.9rem}.ri-live-bus-unavailable>p,.ri-live-bus-unavailable li{font-size:.68rem;line-height:1.5;color:#66716b}.ri-live-bus-unavailable ul{margin:0;padding-left:18px}.ri-live-bus-status{display:inline-flex;width:max-content;max-width:100%;padding:7px 10px;border-radius:7px;background:#fff0db;color:#88591e;font-size:.62rem;font-weight:800}
 
 .ri-bus-config label{display:block;font-size:.7rem;font-weight:700}.ri-bus-config select{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #e5e4df;border-radius:9px;background:#fff}.ri-coach-seats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-content:start;flex:1}.ri-coach-seats.seater{grid-template-columns:repeat(4,minmax(0,1fr))}.ri-coach-seats.semi{grid-template-columns:repeat(4,minmax(0,1fr))}.ri-coach-seat{min-height:48px;border:1px solid #b8cbbd;border-radius:9px;background:#eaf5ed;color:#286b47;display:grid;place-content:center;gap:2px}.ri-coach-seat b{font-size:.7rem}.ri-coach-seat small{font-size:.5rem}.ri-coach-seat.chosen{background:#f17d21;border-color:#f17d21;color:white}.ri-coach-seat.unavailable{background:#e4e6e3;border-color:#d4d8d2;color:#929a96;cursor:not-allowed}.ri-sleeper-berths .ri-berth.chosen{background:#f17d21;border-color:#f17d21;color:#fff}@media(max-width:575px){.ri-coach-seats{gap:6px}.ri-coach-seat{min-height:43px}}
+
+/* Full coach-style bus seat map preview */
+.ri-sleeper-coach,.ri-coach-map{position:relative;display:block!important;background:#fff!important;border:1px solid #cfd3d0!important;border-radius:16px!important;padding:13px 10px 22px!important;margin:12px 0!important;overflow:hidden}
+.ri-coach-front{height:36px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e5e7e4;color:#9aa09c;font-size:.58rem;font-weight:800;letter-spacing:.12em;padding:0 7px 8px}
+.ri-steering{font-size:1.3rem;color:#8c9690}
+.ri-deck-pair{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:8px}
+.ri-deck-panel{min-width:0;border:1px solid #d7dbd8;border-radius:11px;padding:7px 5px;background:#fff}
+.ri-deck-heading{display:block;text-align:center;font-size:.57rem;color:#8b9690;letter-spacing:.035em;margin-bottom:8px}
+.ri-deck-body{display:grid;grid-template-columns:1fr 16px 1fr;gap:3px;align-items:stretch}
+.ri-berth-column{display:grid;gap:8px;align-content:start}
+.ri-aisle-label{writing-mode:vertical-rl;transform:rotate(180deg);font-size:.48rem;letter-spacing:.12em;color:#a0a6a2;text-align:center;display:flex;align-items:center;justify-content:center;border-left:1px dashed #e0e3e0;border-right:1px dashed #e0e3e0}
+.ri-map-seat{min-width:0;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border:1.5px solid #818a84;border-radius:8px;background:#fff;color:#444f49;padding:3px 1px;box-shadow:0 1px 2px #0000000b}
+.ri-map-seat .ri-seat-symbol{font-size:1.1rem;line-height:1.1;color:#8c9690}
+.ri-map-seat b{font-size:.55rem;line-height:1.1}
+.ri-map-seat small{font-size:.5rem;line-height:1.1}
+.ri-map-seat.available{border-color:#818a84;background:#fff}
+.ri-map-seat.chosen{border:2px solid #ed812b;background:#fff2e7;color:#a54d0c}
+.ri-map-seat.chosen .ri-seat-symbol{color:#ed812b}
+.ri-map-seat.unavailable{border-color:#eceeec;background:#f1f2f1;color:#b7bcb8;opacity:.82;cursor:not-allowed}
+.ri-map-seat.unavailable .ri-seat-symbol{color:#d5d9d5}
+.ri-map-seat.female:not(.unavailable){border-color:#b56bc0;color:#9745a4}
+.ri-map-seat.female .ri-seat-symbol{color:#b56bc0}
+.ri-emergency-exit{position:absolute;right:0;top:45%;writing-mode:vertical-rl;font-size:.48rem;letter-spacing:.08em;color:#77817a;background:#fff;border-left:2px solid #d3d8d4;padding:6px 2px}
+.ri-coach-map .ri-seater-grid{display:grid;gap:9px;padding:12px 12px 18px}
+.ri-seat-row{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;position:relative}
+.ri-seat-row:after{content:"";position:absolute;left:calc(50% - 4px);top:0;bottom:0;width:8px;background:#fff;pointer-events:none}
+.ri-coach-map .ri-map-seat{min-height:54px}
+.ri-coach-map .ri-map-seat:nth-child(3),.ri-coach-map .ri-map-seat:nth-child(4){margin-left:5px}
+.ri-coach-map .ri-seat-row{grid-template-columns:1fr 1fr 1fr 1fr}
+.ri-coach-map .ri-emergency-exit{top:auto;bottom:18px}
+@media(max-width:575px){.ri-sleeper-coach{padding:9px 6px 20px!important}.ri-deck-pair{gap:5px}.ri-deck-panel{padding:6px 3px}.ri-deck-body{grid-template-columns:1fr 12px 1fr;gap:2px}.ri-berth-column{gap:6px}.ri-map-seat{min-height:49px;border-radius:7px}.ri-map-seat .ri-seat-symbol{font-size:1rem}.ri-map-seat b{font-size:.5rem}.ri-map-seat small{font-size:.46rem}.ri-coach-map .ri-seater-grid{padding:10px 5px 18px;gap:7px}.ri-seat-row{gap:5px}.ri-coach-map .ri-map-seat{min-height:47px}}
