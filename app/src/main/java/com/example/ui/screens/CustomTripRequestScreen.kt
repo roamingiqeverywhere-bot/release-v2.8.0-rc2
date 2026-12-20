@@ -242,8 +242,6 @@ fun CustomTripRequestScreen(
               }
               Text("Total travellers: ${adultsCount + childrenCount}", color = TextSecondary, fontSize = 12.sp)
 
-              Text("Total travellers: ${adultsCount + childrenCount}", color = TextSecondary, fontSize = 12.sp)
-
               OutlinedTextField(
                 value = budgetInr,
                 onValueChange = { budgetInr = it },
