@@ -170,3 +170,14 @@
  .ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape:after{left:6px!important;right:6px!important;height:13px!important}
  .ri-coach-map.semi .ri-map-seat.semi-chair .ri-seat-shape .ri-seat-foot{left:14px!important;right:14px!important}
 }
+
+/* Demo-first integration register and secure live credential checklist */
+.ri-provider-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr))!important}
+.ri-provider-card{min-width:0}
+.ri-provider-card p{margin-bottom:12px}
+.ri-provider-access{display:flex;flex-direction:column;gap:5px;margin-top:auto;padding:10px 11px;border:1px solid #eee6d9;border-radius:10px;background:#fffaf3}
+.ri-provider-access strong{font-size:.68rem;letter-spacing:.02em;color:#8a5a22}
+.ri-provider-access code{display:block;white-space:normal;overflow-wrap:anywhere;font-size:.68rem;line-height:1.45;color:#34443e;background:transparent;padding:0}
+.ri-provider-status.demo{color:#286c52;background:#eaf6ef}
+.ri-provider-status.pending{color:#8b5b20;background:#fff2df}
+@media(max-width:575px){.ri-provider-grid{grid-template-columns:1fr!important}.ri-provider-card{padding:14px!important}.ri-provider-access{padding:9px}}
