@@ -10,7 +10,7 @@ from datetime import date
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
-from ...core.auth import require_admin_key, log_security_event
+from ...core.auth import require_admin_key, log_security_event_strict
 from ...core.db import connect, connect_write_tx
 
 router = APIRouter(
@@ -141,7 +141,7 @@ async def create_package_service(package_id: str, payload: Dict[str, Any], admin
             )
             row = c.execute("SELECT * FROM package_service_assignments WHERE id=?", (service_id,)).fetchone()
         actor = admin.get("sub") or "admin"
-        log_security_event("PACKAGE_SERVICE_CREATED", actor, "ADMIN", "SUCCESS", f"Created {data['service_type']} assignment for {package_id}", target_resource_id=service_id)
+        log_security_event_strict("PACKAGE_SERVICE_CREATED", actor, "ADMIN", "SUCCESS", f"Created {data['service_type']} assignment for {package_id}", target_resource_id=service_id)
         return {"status": "SUCCESS", "service": dict(row)}
     except HTTPException:
         raise
@@ -164,7 +164,7 @@ async def update_package_service(service_id: str, payload: Dict[str, Any], admin
             c.execute(f"UPDATE package_service_assignments SET {assignments} WHERE id=?", tuple(data.values()) + (service_id,))
             row = c.execute("SELECT * FROM package_service_assignments WHERE id=?", (service_id,)).fetchone()
         actor = admin.get("sub") or "admin"
-        log_security_event("PACKAGE_SERVICE_UPDATED", actor, "ADMIN", "SUCCESS", f"Updated service assignment {service_id}", target_resource_id=service_id)
+        log_security_event_strict("PACKAGE_SERVICE_UPDATED", actor, "ADMIN", "SUCCESS", f"Updated service assignment {service_id}", target_resource_id=service_id)
         return {"status": "SUCCESS", "service": dict(row)}
     except HTTPException:
         raise
@@ -244,7 +244,7 @@ async def update_booking_config(package_id: str, payload: Dict[str, Any], admin:
                    VALUES (?, ?, '', 'BOOKING_CONFIG_UPDATED', ?, ?, ?)""",
                 (f"evt_{uuid.uuid4().hex[:16]}", package_id, actor, json.dumps(dict(row)), now),
             )
-        log_security_event("PACKAGE_BOOKING_CONFIG_UPDATED", actor, "ADMIN", "SUCCESS", f"Updated booking configuration for {package_id}", target_resource_id=package_id)
+        log_security_event_strict("PACKAGE_BOOKING_CONFIG_UPDATED", actor, "ADMIN", "SUCCESS", f"Updated booking configuration for {package_id}", target_resource_id=package_id)
         return {"status": "SUCCESS", "config": dict(row)}
     except HTTPException:
         raise
@@ -353,7 +353,7 @@ async def update_operator_package_service(
                 "SELECT * FROM package_service_assignments WHERE id=? AND operator_id=?",
                 (service_id, operator_id),
             ).fetchone()
-        log_security_event("OPERATOR_PACKAGE_SERVICE_UPDATED", operator_id, "OPERATOR", "SUCCESS", f"Updated assigned package service {service_id}", target_resource_id=service_id)
+        log_security_event_strict("OPERATOR_PACKAGE_SERVICE_UPDATED", operator_id, "OPERATOR", "SUCCESS", f"Updated assigned package service {service_id}", target_resource_id=service_id)
         return {"status": "SUCCESS", "service": dict(row)}
     except HTTPException:
         raise
