@@ -40,3 +40,45 @@ test("public website keeps packages and activities while hiding legacy transport
   }
   assert.equal(page.includes("travel-demo.js"), false, "legacy demo marketplace script must not load");
 });
+
+
+test("package publishing blocks incomplete customer-facing content but permits drafts", () => {
+  const start = source.indexOf("async function savePackage(");
+  assert.notEqual(start, -1, "package editor save handler must exist");
+  const end = source.indexOf("\nasync function loadAdminBookings", start);
+  const body = source.slice(start, end);
+  assert.match(body, /status\|\|""\)\.toUpperCase\(\)==="PUBLISHED"/);
+  assert.match(body, /cover_image_url/);
+  assert.match(body, /b\.highlights\.length/);
+  assert.match(body, /b\.itinerary\.length/);
+  assert.match(body, /b\.inclusions\.length/);
+  assert.match(body, /b\.departure_dates\.length/);
+  assert.match(body, /YYYY-MM-DD/);
+});
+
+test("admin package catalogue explains the publishing workflow and keeps the package-first controls", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(page, /package-readiness-panel/);
+  assert.match(page, /data-admin-tab="packages"/);
+  assert.match(page, /data-admin-tab="activities"/);
+  assert.match(page, /data-admin-tab="customers"/);
+  assert.match(page, /data-admin-tab="operators"/);
+  assert.equal(page.includes('data-admin-tab="payments"'), false);
+  assert.equal(page.includes('id="admin-payments"'), false);
+  assert.equal(page.includes('data-admin-tab="ads"'), false);
+});
+
+
+test("footer legal links resolve to the published policy pages", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(page, /href="\/privacy\//);
+  assert.match(page, /href="\/terms\//);
+  assert.equal(page.includes('href="#privacy"'), false);
+  assert.equal(page.includes('href="#terms"'), false);
+});
+
+
+test("website admin does not expose payment-ledger UI handlers", () => {
+  assert.equal(source.includes("async function loadAdminPayments("), false);
+  assert.equal(source.includes("/payments/financial-ledger"), false);
+});

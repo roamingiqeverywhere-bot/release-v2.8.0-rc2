@@ -124,3 +124,14 @@
 #trips #clearPackageFilters{white-space:nowrap;padding:9px 13px}
 #maharashtraDestinationChips [data-maharashtra-destination].active{background:#203b3d;color:#fff;border-color:#203b3d}
 @media(max-width:575.98px){.package-results-bar{display:block;margin:0 0 14px}.package-filter-summary{text-align:left;margin-top:4px}}
+
+/* Final package-first admin polish. Legacy inventory remains stored but is not in the current website workflow. */
+.package-readiness-panel{display:flex;align-items:flex-start;gap:16px;padding:19px 21px;border:1px solid #eadfce;border-radius:16px;background:linear-gradient(120deg,#fff8ee,#f7f5ee);color:#33484d}
+.package-readiness-icon{display:grid;place-items:center;flex:0 0 42px;width:42px;height:42px;border-radius:13px;background:#f4dfc2;color:#a95f1e;font-size:1.2rem}
+.package-readiness-panel strong{display:block;color:#203840;font:800 .98rem Manrope,sans-serif}
+.package-readiness-panel p{color:#66777a;font-size:.8rem;line-height:1.55}
+.package-readiness-steps{display:flex;flex-wrap:wrap;gap:8px}
+.package-readiness-steps span{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid #eadfce;border-radius:999px;background:#fff;color:#506167;font-size:.7rem;font-weight:650}
+.package-readiness-steps b{display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:#eaf1e9;color:#365d49;font-size:.65rem}
+#packageEditForm .form-text{line-height:1.55}
+@media(max-width:575.98px){.package-readiness-panel{gap:11px;padding:14px}.package-readiness-icon{flex-basis:34px;width:34px;height:34px}.package-readiness-steps{display:grid;grid-template-columns:1fr 1fr}.package-readiness-steps span{white-space:normal;align-items:flex-start;border-radius:10px}}
