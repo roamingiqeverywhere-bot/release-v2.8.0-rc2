@@ -33,6 +33,12 @@ class TestStrategicProductTransformation(unittest.IsolatedAsyncioTestCase):
 
             t_hash, t_salt = hash_password("Traveler#2026")
             c.execute("""
+            INSERT OR REPLACE INTO admin_permission_grants
+                (staff_user_id, permission_key, granted_by, granted_at, updated_at, is_active)
+            VALUES ('user_admin', 'catalog.manage', 'user_admin', ?, ?, 1)
+            """, (time.time(), time.time()))
+
+            c.execute("""
             INSERT OR REPLACE INTO users (id, email, password_hash, salt, full_name, role, status, created_at)
             VALUES ('user_traveler_1', 'traveler1@roamingiq.in', ?, ?, 'Traveler One', 'CUSTOMER', 'ACTIVE', ?)
             """, (t_hash, t_salt, time.time()))
