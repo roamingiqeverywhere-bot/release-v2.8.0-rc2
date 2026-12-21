@@ -25,7 +25,7 @@ except ImportError:
             return self.__dict__
 
 from ...core.db import connect
-from ...core.auth import get_current_user, HTTPException
+from ...core.auth import get_current_user, HTTPException, log_security_event_strict
 from ...services.fcm_service import fcm_service
 
 router = APIRouter(prefix="/support", tags=["User-to-Admin Support Chat"])
@@ -272,6 +272,8 @@ async def create_support_thread(req: SupportThreadCreateRequest, current_user: d
     elif not is_admin:
         _notify_admins_of_support_activity(subject_clean, message_clean, thread_id, caller_role)
 
+    log_security_event_strict("SUPPORT_THREAD_CREATED", str(caller_uid or "unknown"), caller_role, "SUCCESS",
+        f"Created support thread {thread_id} for account {owner_uid}", target_resource_id=thread_id)
     return {"status": "SUCCESS", "thread_id": thread_id, "message": "Support request submitted"}
 
 @router.post("/threads/{thread_id}/reply", dependencies=[Depends(get_current_user)])
@@ -337,6 +339,8 @@ async def reply_support_thread(thread_id: str, req: SupportReplyRequest, current
     elif not is_admin:
         _notify_admins_of_support_activity(subject, message_clean, thread_id, role)
 
+    log_security_event_strict("SUPPORT_THREAD_REPLIED", str(uid or "unknown"), role, "SUCCESS",
+        f"Added message {msg_id} to support thread {thread_id}", target_resource_id=thread_id)
     return {"status": "SUCCESS", "message_id": msg_id, "updated_status": new_status}
 
 @router.put("/threads/{thread_id}/status", dependencies=[Depends(get_current_user)])
@@ -358,4 +362,9 @@ async def update_thread_status(thread_id: str, req: StatusUpdateRequest, current
 
         params.append(thread_id)
         c.execute(f"UPDATE support_threads SET {', '.join(updates)} WHERE id = ?", params)
-        return {"status": "SUCCESS", "message": f"Status updated to {req.status}"}
+
+    actor_id = str(current_user.get("user_id") or "unknown")
+    actor_role = str(current_user.get("role") or "ADMIN").upper()
+    log_security_event_strict("SUPPORT_THREAD_STATUS_CHANGED", actor_id, actor_role, "SUCCESS",
+        f"Support thread {thread_id} status changed to {req.status}", target_resource_id=thread_id)
+    return {"status": "SUCCESS", "message": f"Status updated to {req.status}"}
