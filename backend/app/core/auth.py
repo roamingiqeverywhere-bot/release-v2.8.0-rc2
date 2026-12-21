@@ -141,6 +141,30 @@ def log_security_event(
     except Exception:
         pass
 
+def log_security_event_strict(
+    event_type: str,
+    user_id: Optional[str],
+    actor_role: str,
+    status: str,
+    details: str = "",
+    target_resource_id: Optional[str] = None,
+    ip_address: Optional[str] = None,
+):
+    """Persist an administrative audit event or fail the request visibly."""
+    try:
+        from .db import connect
+        with connect() as c:
+            c.execute("""
+            INSERT INTO security_audit_logs (timestamp, event_type, user_id, actor_role, target_resource_id, ip_address, status, details)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (time.time(), event_type, user_id, actor_role, target_resource_id, ip_address, status, details))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Audit logging is unavailable; verify the action outcome before retrying.",
+        ) from exc
+
+
 def resolve_operator_type(category: str, explicit_type: str = "") -> str:
     """Classifies operator into BUS_PROVIDER, STAYS_PROVIDER, or PACKAGE_PROVIDER."""
     raw = (explicit_type or "").strip().upper()
