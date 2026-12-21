@@ -100,30 +100,30 @@ async def list_admin_bookings(limit: int = 100, offset: int = 0):
 
 @router.get("/users", dependencies=[Depends(require_admin_key)])
 async def list_users():
+    """Return platform accounts without assuming optional columns were migrated."""
     with connect() as c:
-        sql = """
-            SELECT u.id, u.email, u.full_name, u.phone, u.role, u.status, u.created_at,
-                   COALESCE(u.username, '') AS username,
-                   COALESCE(u.travel_style, 'Backpacker') AS travel_style,
-                   COALESCE(u.home_city, '') AS home_city,
-                   COALESCE(u.preferred_season, 'All Season') AS preferred_season,
-                   COALESCE(u.is_verified, 0) AS is_verified,
-                   COALESCE(w.balance_inr, 0.0) AS wallet_balance_inr,
-                   COALESCE(w.reward_coins, 0) AS reward_coins,
-                   COALESCE(w.total_km_explored, 0) AS total_km_explored,
-                   COALESCE(b_count.trips_count, 0) AS trips_count
-            FROM users u
-            LEFT JOIN user_wallets w ON u.id = w.user_id
-            LEFT JOIN (
-                SELECT user_id, COUNT(*) AS trips_count
-                FROM bookings
-                WHERE status IN ('CONFIRMED', 'PAID')
-                GROUP BY user_id
-            ) b_count ON u.id = b_count.user_id
-            ORDER BY u.created_at DESC
-        """
-        rows = c.execute(sql).fetchall()
-    return [dict(r) for r in rows]
+        users = [dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()]
+        wallet_columns = {str(r["name"]) for r in c.execute("PRAGMA table_info(user_wallets)").fetchall()}
+        wallets = {}
+        if "user_id" in wallet_columns:
+            wallets = {str(r["user_id"]): dict(r) for r in c.execute("SELECT * FROM user_wallets").fetchall()}
+        booking_columns = {str(r["name"]) for r in c.execute("PRAGMA table_info(bookings)").fetchall()}
+        trip_counts = {}
+        if {"user_id", "status"}.issubset(booking_columns):
+            rows = c.execute("SELECT user_id, COUNT(*) AS trips_count FROM bookings WHERE status IN ('CONFIRMED','PAID') GROUP BY user_id").fetchall()
+            trip_counts = {str(r["user_id"]): int(r["trips_count"] or 0) for r in rows}
+    for user in users:
+        wallet = wallets.get(str(user.get("id") or ""), {})
+        user.setdefault("username", "")
+        user.setdefault("travel_style", "Backpacker")
+        user.setdefault("home_city", "")
+        user.setdefault("preferred_season", "All Season")
+        user.setdefault("is_verified", 0)
+        user["wallet_balance_inr"] = wallet.get("balance_inr", 0.0)
+        user["reward_coins"] = wallet.get("reward_coins", 0)
+        user["total_km_explored"] = wallet.get("total_km_explored", 0)
+        user["trips_count"] = trip_counts.get(str(user.get("id") or ""), 0)
+    return users
 
 @router.post("/users/{user_id}/status", dependencies=[Depends(require_admin_key)])
 async def update_user_status(user_id: str, body: StatusUpdateRequest):
@@ -235,14 +235,13 @@ async def admin_allot_wallet(
 @router.get("/operators", dependencies=[Depends(require_admin_key)])
 async def list_operators():
     with connect() as c:
-        rows = c.execute("""
-            SELECT id, business_name, category,
-                   COALESCE(operator_type, 'STAYS_PROVIDER') AS operator_type,
-                   contact_name, contact_email, status, created_at
-            FROM operators
-            ORDER BY created_at DESC
-        """).fetchall()
-    return [dict(r) for r in rows]
+        rows = c.execute("SELECT * FROM operators ORDER BY created_at DESC").fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        item.setdefault("operator_type", "STAYS_PROVIDER")
+        result.append(item)
+    return result
 
 @router.post("/operators", dependencies=[Depends(require_admin_key)])
 async def admin_create_operator(
@@ -381,11 +380,18 @@ async def get_business_reports(
             ledger_where.append("created_at <= ?")
             ledger_params.append(float(end_date))
         lw_and = (" AND " + " AND ".join(ledger_where)) if ledger_where else ""
-        ledger_row = c.execute(
-            f"SELECT SUM(amount_inr) s FROM financial_ledger WHERE transaction_type='CREDIT'{lw_and}",
-            tuple(ledger_params),
-        ).fetchone()
-        verified_ledger_credits = int(ledger_row["s"]) if ledger_row and ledger_row["s"] else 0
+        try:
+            ledger_columns = {str(r["name"]) for r in c.execute("PRAGMA table_info(financial_ledger)").fetchall()}
+            if {"amount_inr", "transaction_type", "created_at"}.issubset(ledger_columns):
+                ledger_row = c.execute(
+                    f"SELECT SUM(amount_inr) s FROM financial_ledger WHERE transaction_type='CREDIT'{lw_and}",
+                    tuple(ledger_params),
+                ).fetchone()
+                verified_ledger_credits = int(ledger_row["s"]) if ledger_row and ledger_row["s"] else 0
+            else:
+                verified_ledger_credits = 0
+        except Exception:
+            verified_ledger_credits = 0
 
         pending_upi = _safe_count(
             c,
@@ -409,10 +415,13 @@ async def get_business_reports(
         open_support = _safe_count(c, "SELECT COUNT(*) n FROM support_threads WHERE status IN ('OPEN', 'IN_PROGRESS')")
         pending_reports = _safe_count(c, "SELECT COUNT(*) n FROM content_reports WHERE status='PENDING'")
 
-        status_breakdown = c.execute(
-            f"SELECT status, COUNT(*) count FROM bookings{bw_only} GROUP BY status",
-            tuple(booking_params),
-        ).fetchall()
+        try:
+            status_breakdown = c.execute(
+                f"SELECT status, COUNT(*) count FROM bookings{bw_only} GROUP BY status",
+                tuple(booking_params),
+            ).fetchall()
+        except Exception:
+            status_breakdown = []
 
         try:
             recent_rows = c.execute(
