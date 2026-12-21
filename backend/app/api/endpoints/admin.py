@@ -127,7 +127,7 @@ async def list_users():
     return users
 
 @router.post("/users/{user_id}/status", dependencies=[Depends(require_admin_permission("users.manage"))])
-async def update_user_status(user_id: str, body: StatusUpdateRequest):
+async def update_user_status(user_id: str, body: StatusUpdateRequest, admin_auth: Dict[str, Any] = Depends(require_admin_permission("users.manage"))):
     target_status = body.status.upper()
     if target_status not in ("ACTIVE", "SUSPENDED"):
         raise HTTPException(status_code=422, detail="User status must be ACTIVE or SUSPENDED")
@@ -138,7 +138,7 @@ async def update_user_status(user_id: str, body: StatusUpdateRequest):
             raise HTTPException(status_code=404, detail="User not found")
         c.execute("UPDATE users SET status=? WHERE id=?", (target_status, user_id))
 
-    log_security_event("USER_STATUS_CHANGED", "admin", "ADMIN", "SUCCESS", f"User {user_id} status changed to {target_status}", target_resource_id=user_id)
+    log_security_event("USER_STATUS_CHANGED", str(admin_auth.get("sub") or admin_auth.get("user_id") or "unknown"), str(admin_auth.get("role") or "ADMIN"), "SUCCESS", f"User {user_id} status changed to {target_status}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "new_status": target_status}
 
 @router.post("/users/{user_id}/verify", dependencies=[Depends(require_admin_permission("users.manage"))])
@@ -296,7 +296,7 @@ async def admin_create_operator(
     }
 
 @router.post("/operators/{operator_id}/status", dependencies=[Depends(require_admin_permission("operators.manage"))])
-async def update_operator_status(operator_id: str, body: StatusUpdateRequest):
+async def update_operator_status(operator_id: str, body: StatusUpdateRequest, admin_auth: Dict[str, Any] = Depends(require_admin_permission("operators.manage"))):
     target_status = body.status.upper()
     if target_status not in ("APPROVED", "SUBMITTED", "SUSPENDED", "REJECTED"):
         raise HTTPException(status_code=422, detail="Operator status must be APPROVED, SUBMITTED, SUSPENDED, or REJECTED")
@@ -307,7 +307,7 @@ async def update_operator_status(operator_id: str, body: StatusUpdateRequest):
             raise HTTPException(status_code=404, detail="Operator not found")
         c.execute("UPDATE operators SET status=? WHERE id=?", (target_status, operator_id))
 
-    log_security_event("OPERATOR_STATUS_CHANGED", "admin", "ADMIN", "SUCCESS", f"Operator {operator_id} status set to {target_status}", target_resource_id=operator_id)
+    log_security_event("OPERATOR_STATUS_CHANGED", str(admin_auth.get("sub") or admin_auth.get("user_id") or "unknown"), str(admin_auth.get("role") or "ADMIN"), "SUCCESS", f"Operator {operator_id} status set to {target_status}", target_resource_id=operator_id)
     return {"status": "SUCCESS", "operator_id": operator_id, "new_status": target_status}
 
 @router.get("/security-logs", dependencies=[Depends(require_admin_permission("system.alerts.read"))])
