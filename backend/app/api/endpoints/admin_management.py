@@ -28,6 +28,12 @@ class OperatorCreateRequest(BaseModel):
     contact_email: str = Field(..., min_length=5, max_length=254)
     password: str = Field(..., min_length=10, max_length=256)
 
+class OperatorUpdateRequest(BaseModel):
+    business_name: str = Field(..., min_length=2, max_length=160)
+    category: str = Field(..., min_length=2, max_length=80)
+    contact_name: str = Field(..., min_length=2, max_length=120)
+    contact_email: str = Field(..., min_length=5, max_length=254)
+
 def _staff_actor_id(actor: Dict[str, Any]) -> str:
     actor_id = actor.get("sub") or actor.get("user_id")
     if not actor_id:
@@ -143,6 +149,28 @@ async def create_operator(body: OperatorCreateRequest, actor: Dict[str, Any] = D
     log_security_event("ADMIN_OPERATOR_CREATED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
         f"Created operator {operator_id}", target_resource_id=operator_id)
     return {"status":"SUBMITTED","operator_id":operator_id,"business_name":body.business_name.strip(),"contact_email":email,"created_at":now}
+
+@router.put("/operators/{operator_id}")
+async def update_operator(operator_id: str, body: OperatorUpdateRequest, actor: Dict[str, Any] = Depends(require_admin_key)):
+    actor_id = _require_operator_manager(actor)
+    email = body.contact_email.strip().lower()
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+        raise HTTPException(status_code=422, detail="Enter a valid operator email")
+    with connect() as c:
+        row = c.execute("SELECT id FROM operators WHERE id=?", (operator_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Operator not found")
+        duplicate = c.execute("SELECT id FROM operators WHERE LOWER(contact_email)=? AND id<>?", (email, operator_id)).fetchone()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Another operator already uses this email")
+        c.execute("""UPDATE operators
+            SET business_name=?, category=?, contact_name=?, contact_email=?
+            WHERE id=?""",
+            (body.business_name.strip(), body.category.strip(), body.contact_name.strip(), email, operator_id))
+    log_security_event("ADMIN_OPERATOR_UPDATED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
+        f"Updated operator profile {operator_id}", target_resource_id=operator_id)
+    return {"status":"SUCCESS","operator_id":operator_id,"business_name":body.business_name.strip(),
+        "category":body.category.strip(),"contact_name":body.contact_name.strip(),"contact_email":email}
 
 @router.post("/operators/{operator_id}/remove")
 async def remove_operator(operator_id: str, actor: Dict[str, Any] = Depends(require_admin_key)):
