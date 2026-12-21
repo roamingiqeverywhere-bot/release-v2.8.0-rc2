@@ -64,6 +64,7 @@ test("admin package catalogue explains the publishing workflow and keeps the pac
   assert.match(page, /data-admin-tab="customers"/);
   assert.match(page, /data-admin-tab="operators"/);
   assert.equal(page.includes('data-admin-tab="payments"'), false);
+  assert.equal(page.includes('id="admin-payments"'), false);
   assert.equal(page.includes('data-admin-tab="ads"'), false);
 });
 
@@ -74,4 +75,10 @@ test("footer legal links resolve to the published policy pages", () => {
   assert.match(page, /href="\/terms\//);
   assert.equal(page.includes('href="#privacy"'), false);
   assert.equal(page.includes('href="#terms"'), false);
+});
+
+
+test("website admin does not expose payment-ledger UI handlers", () => {
+  assert.equal(source.includes("async function loadAdminPayments("), false);
+  assert.equal(source.includes("/payments/financial-ledger"), false);
 });
