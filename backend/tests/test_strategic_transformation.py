@@ -87,7 +87,12 @@ class TestStrategicProductTransformation(unittest.IsolatedAsyncioTestCase):
             duration_days=3,
             duration_nights=2,
             inclusions=["All Meals", "Houseboat Stay"],
-            departure_dates=["2026-12-10", "2026-12-24"]
+            departure_dates=["2026-12-10", "2026-12-24"],
+            itinerary=[
+                {"day": 1, "title": "Arrival and houseboat check-in", "activities": ["Backwater cruise"]},
+                {"day": 2, "title": "Village exploration", "activities": ["Local village visit"]},
+                {"day": 3, "title": "Departure", "activities": ["Breakfast and checkout"]},
+            ]
         )
         created = await create_package(req, current_user=admin_ctx)
         self.assertEqual(created["status"], "SUCCESS")
