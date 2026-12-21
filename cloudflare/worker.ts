@@ -224,7 +224,8 @@ export default {
     sanitizedHeaders.set("X-Verified-Environment", runtimeEnv);
     const targetUrl = `${upstreamBase}${path}${url.search}`;
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 20000);
+    // Allow cold starts and transient Cloud Run startup latency before returning a gateway timeout.
+    const timeoutId = setTimeout(() => controller.abort(), 45000);
     try {
       const hasBody = request.method !== "GET" && request.method !== "HEAD" && request.body !== null;
       const upstreamInit: RequestInit & { duplex?: "half" } = {
@@ -255,7 +256,7 @@ export default {
             worker_status: "online",
             upstream_status: "timeout",
             status: "GATEWAY_TIMEOUT",
-            detail: "Upstream FastAPI server timed out after 20s.",
+            detail: "Upstream FastAPI server timed out after 45s.",
             path,
             environment: runtimeEnv,
           },
