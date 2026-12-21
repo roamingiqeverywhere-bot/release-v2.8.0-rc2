@@ -1104,10 +1104,13 @@ CREATE INDEX IF NOT EXISTS idx_paypur_transactions_txn_id ON paypur_transactions
 ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS paypur_order_id VARCHAR(128) DEFAULT '';
 ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS paypur_txn_id VARCHAR(128) DEFAULT '';
 
-
-
-
-
-
-
-
+-- Individual permissions granted to normal admin staff accounts.
+CREATE TABLE IF NOT EXISTS admin_permission_grants (
+    staff_user_id VARCHAR(64) NOT NULL,
+    permission_key VARCHAR(128) NOT NULL,
+    granted_by VARCHAR(64) NOT NULL,
+    granted_at DOUBLE PRECISION NOT NULL,
+    updated_at DOUBLE PRECISION NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (staff_user_id, permission_key)
+);
