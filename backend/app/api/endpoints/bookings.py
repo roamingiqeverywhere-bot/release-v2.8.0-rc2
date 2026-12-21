@@ -31,6 +31,7 @@ from ...core.auth import (
     check_operator_ownership,
     log_security_event_strict
 )
+from ...core.admin_permissions import assert_admin_actor_permission
 from ...services.firestore_sync import firestore_sync
 
 router = APIRouter(prefix="/bookings", tags=["Bookings & Transactions"])
@@ -291,6 +292,8 @@ async def list_bookings(
     role = current_user.get("role")
     user_id = current_user.get("user_id")
     operator_id = current_user.get("operator_id")
+    if role in ("ADMIN", "SUPERADMIN"):
+        assert_admin_actor_permission(current_user, "bookings.read")
     safe_limit = max(1, min(limit, 250))
     safe_offset = max(0, offset)
 
@@ -662,8 +665,8 @@ async def update_booking_status(
         current_status = str(b.get("status") or "").strip().upper()
 
         if role in ("ADMIN", "SUPERADMIN"):
-            # Admin can transition operational statuses (excluding direct PAID bypass above)
-            pass
+            # Re-check the live database role and the individually granted booking permission.
+            assert_admin_actor_permission(current_user, "bookings.manage")
         elif role == "OPERATOR":
             # Operator can only transition bookings assigned to them
             if b["operator_id"] != operator_id:
