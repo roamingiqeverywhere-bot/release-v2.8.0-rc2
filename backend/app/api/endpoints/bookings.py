@@ -29,7 +29,7 @@ from ...core.auth import (
     get_current_user,
     check_owner_or_admin,
     check_operator_ownership,
-    log_security_event
+    log_security_event_strict
 )
 from ...services.firestore_sync import firestore_sync
 
@@ -404,7 +404,7 @@ async def create_booking(
             if not booking_operator_id and str(pkg["operator_name"] or "").strip().casefold() == "roamingiq official":
                 booking_operator_id = "platform_roamingiq"
             if not booking_operator_id:
-                log_security_event(
+                log_security_event_strict(
                     "BOOKING_OWNER_UNRESOLVED",
                     user_id,
                     current_user.get("role", "CUSTOMER"),
@@ -415,7 +415,7 @@ async def create_booking(
                 raise HTTPException(status_code=409, detail="This package is not assigned to an operator and cannot be booked.")
             requested_operator_id = str(body.operator_id or "").strip()
             if requested_operator_id and requested_operator_id != booking_operator_id:
-                log_security_event(
+                log_security_event_strict(
                     "BOOKING_OPERATOR_MISMATCH",
                     user_id,
                     current_user.get("role", "CUSTOMER"),
@@ -465,7 +465,7 @@ async def create_booking(
             # a client-supplied operator assignment as the booking owner.
             booking_operator_id = str(act["operator_id"] or "").strip()
             if not booking_operator_id:
-                log_security_event(
+                log_security_event_strict(
                     "BOOKING_UNASSIGNED_INVENTORY_REJECTED",
                     user_id,
                     current_user.get("role", "CUSTOMER"),
@@ -480,7 +480,7 @@ async def create_booking(
 
             requested_operator_id = str(body.operator_id or "").strip()
             if requested_operator_id and requested_operator_id != booking_operator_id:
-                log_security_event(
+                log_security_event_strict(
                     "BOOKING_OPERATOR_MISMATCH",
                     user_id,
                     current_user.get("role", "CUSTOMER"),
@@ -533,7 +533,7 @@ async def create_booking(
             WHERE user_id=? AND item_id=? AND sub_item_id=? AND date=? AND status NOT IN ('CANCELLED', 'REJECTED')
             """, (user_id, body.item_id, body.sub_item_id, body.date)).fetchone()
             if duplicate:
-                log_security_event("BOOKING_DUPLICATE_REJECTED", user_id, current_user.get("role", "CUSTOMER"), "REJECTED", f"Duplicate booking prevented for seat/room {body.sub_item_id}")
+                log_security_event_strict("BOOKING_DUPLICATE_REJECTED", user_id, current_user.get("role", "CUSTOMER"), "REJECTED", f"Duplicate booking prevented for seat/room {body.sub_item_id}")
                 raise HTTPException(status_code=409, detail="A booking for this item and date already exists for your account.")
 
         booking_id = f"RIQ{int(time.time() * 1000) % 10000000:07d}"
@@ -553,7 +553,7 @@ async def create_booking(
             quote.get("checkout_date", "") if quote else ""
         ))
 
-    log_security_event("BOOKING_CREATED", user_id, current_user.get("role", "CUSTOMER"), "SUCCESS", f"Booking {booking_id} created for {body.item_title}", target_resource_id=booking_id)
+    log_security_event_strict("BOOKING_CREATED", user_id, current_user.get("role", "CUSTOMER"), "SUCCESS", f"Booking {booking_id} created for {body.item_title}", target_resource_id=booking_id)
 
     # The primary booking transaction has already committed. Firestore is a
     # secondary sync target and must never turn a successfully-created booking
@@ -611,11 +611,11 @@ async def get_booking_details(
         pass
     elif role == "OPERATOR":
         if b["operator_id"] != operator_id:
-            log_security_event("BOOKING_ACCESS_DENIED", user_id, "OPERATOR", "FORBIDDEN", f"Operator '{operator_id}' attempted to access booking '{booking_id}' belonging to operator '{b['operator_id']}'", target_resource_id=booking_id)
+            log_security_event_strict("BOOKING_ACCESS_DENIED", user_id, "OPERATOR", "FORBIDDEN", f"Operator '{operator_id}' attempted to access booking '{booking_id}' belonging to operator '{b['operator_id']}'", target_resource_id=booking_id)
             raise HTTPException(status_code=403, detail="Access denied: You are not authorized to view this booking")
     else:
         if b["user_id"] != user_id:
-            log_security_event("BOOKING_ACCESS_DENIED", user_id, "CUSTOMER", "FORBIDDEN", f"User '{user_id}' attempted to access booking '{booking_id}' belonging to user '{b['user_id']}'", target_resource_id=booking_id)
+            log_security_event_strict("BOOKING_ACCESS_DENIED", user_id, "CUSTOMER", "FORBIDDEN", f"User '{user_id}' attempted to access booking '{booking_id}' belonging to user '{b['user_id']}'", target_resource_id=booking_id)
             raise HTTPException(status_code=403, detail="Access denied: You do not own this booking")
 
     return b
@@ -637,7 +637,7 @@ async def update_booking_status(
 
     # 0. No client or manual status endpoint call may mark a booking PAID directly.
     if target_status == "PAID":
-        log_security_event(
+        log_security_event_strict(
             "STATUS_UPDATE_DENIED",
             user_id,
             role or "UNKNOWN",
@@ -717,7 +717,7 @@ async def update_booking_status(
                 _release_non_package_inventory(c, b)
 
     if denied_audit is not None:
-        log_security_event(
+        log_security_event_strict(
             denied_audit[0],
             denied_audit[1],
             denied_audit[2],
@@ -732,7 +732,7 @@ async def update_booking_status(
         )
         raise HTTPException(status_code=403, detail=detail)
 
-    log_security_event("BOOKING_STATUS_UPDATED", user_id, role, "SUCCESS", f"Booking {booking_id} status changed from {b['status']} to {target_status}", target_resource_id=booking_id)
+    log_security_event_strict("BOOKING_STATUS_UPDATED", user_id, role, "SUCCESS", f"Booking {booking_id} status changed from {b['status']} to {target_status}", target_resource_id=booking_id)
     
     if firestore_sync.enabled:
         await firestore_sync.sync_booking({
