@@ -10,13 +10,14 @@ from datetime import date
 from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
-from ...core.auth import require_admin_key, log_security_event_strict
+from ...core.auth import log_security_event_strict
+from ...core.admin_permissions import require_admin_permission
 from ...core.db import connect, connect_write_tx
 
 router = APIRouter(
     prefix="/admin/package-operations",
     tags=["Admin Holiday Package Operations"],
-    dependencies=[Depends(require_admin_key)],
+    dependencies=[Depends(require_admin_permission("catalog.manage"))],
 )
 
 SERVICE_TYPES = {"BUS", "TRAIN", "FLIGHT", "STAY", "LOCAL_TRANSPORT", "ACTIVITY", "EVENT"}
@@ -121,7 +122,7 @@ async def list_package_services(package_id: str, departure_date: str):
 
 
 @router.post("/packages/{package_id}/services")
-async def create_package_service(package_id: str, payload: Dict[str, Any], admin: Dict[str, Any] = Depends(require_admin_key)):
+async def create_package_service(package_id: str, payload: Dict[str, Any], admin: Dict[str, Any] = Depends(require_admin_permission("catalog.manage"))):
     departure = _valid_date(str(payload.get("departure_date") or ""), "departure_date")
     service_fields = {key: value for key, value in payload.items() if key != "departure_date"}
     data = _service_payload(service_fields)
@@ -150,7 +151,7 @@ async def create_package_service(package_id: str, payload: Dict[str, Any], admin
 
 
 @router.patch("/services/{service_id}")
-async def update_package_service(service_id: str, payload: Dict[str, Any], admin: Dict[str, Any] = Depends(require_admin_key)):
+async def update_package_service(service_id: str, payload: Dict[str, Any], admin: Dict[str, Any] = Depends(require_admin_permission("catalog.manage"))):
     data = _service_payload(payload, partial=True)
     if not data:
         raise HTTPException(status_code=422, detail="At least one supported field is required")
@@ -191,7 +192,7 @@ async def get_booking_config(package_id: str):
 
 
 @router.put("/packages/{package_id}/booking-config")
-async def update_booking_config(package_id: str, payload: Dict[str, Any], admin: Dict[str, Any] = Depends(require_admin_key)):
+async def update_booking_config(package_id: str, payload: Dict[str, Any], admin: Dict[str, Any] = Depends(require_admin_permission("catalog.manage"))):
     allowed = {"booking_method", "customer_booking_enabled", "payment_enabled", "minimum_confirmed_services", "customer_terms"}
     if set(payload) - allowed:
         raise HTTPException(status_code=422, detail="Unsupported booking configuration field")
@@ -279,7 +280,7 @@ async def get_package_readiness(package_id: str):
 
 
 # Operator-facing service fulfilment API. The admin-only router above remains
-# protected by require_admin_key; this separate router uses operator JWT claims.
+# protected by catalog.manage permission; this separate router uses operator JWT claims.
 from ...core.auth import require_operator_role
 
 operator_router = APIRouter(
