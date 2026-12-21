@@ -27,6 +27,7 @@ except ImportError:
 
 from ...core.db import connect
 from ...core.auth import get_current_user, check_owner_or_admin, require_admin_key, HTTPException, log_security_event_strict
+from ...core.admin_permissions import assert_admin_actor_permission
 from ...core.cache import cache
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
@@ -313,6 +314,10 @@ async def get_package_manage_detail(
             raise HTTPException(status_code=404, detail="Package not found")
         package = dict(row)
         is_admin = role in ("ADMIN", "SUPERADMIN")
+        if is_admin:
+            assert_admin_actor_permission(current_user, "catalog.read")
+    if is_admin:
+        assert_admin_actor_permission(current_user, "catalog.manage")
         is_owner = role == "OPERATOR" and str(package.get("operator_id") or "") == operator_id
         if not is_admin and not is_owner:
             raise HTTPException(status_code=403, detail="Only the package owner or an administrator can view this draft")
@@ -437,6 +442,8 @@ async def duplicate_package(package_id: str, current_user: dict = Depends(get_cu
     """Admin or owning Package Provider duplicates an existing package."""
     role = (current_user.get("role") or "").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
+    if is_admin:
+        assert_admin_actor_permission(current_user, "catalog.manage")
     op_id = current_user.get("operator_id") or current_user.get("id") or ""
     op_type = current_user.get("operator_type") or ""
     op_name = current_user.get("business_name") or current_user.get("full_name") or "RoamingIQ Partner"
@@ -486,6 +493,8 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
     """Admin or owning Package Provider updates an existing package."""
     role = (current_user.get("role") or "").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
+    if is_admin:
+        assert_admin_actor_permission(current_user, "catalog.manage")
     op_id = current_user.get("operator_id") or current_user.get("id") or ""
     op_type = current_user.get("operator_type") or ""
 
@@ -603,6 +612,8 @@ async def delete_package(package_id: str, current_user: dict = Depends(get_curre
     """Admin or owning Package Provider archives a package (soft delete to preserve references)."""
     role = (current_user.get("role") or "").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
+    if is_admin:
+        assert_admin_actor_permission(current_user, "catalog.manage")
     op_id = current_user.get("operator_id") or current_user.get("id") or ""
     op_type = current_user.get("operator_type") or ""
 
@@ -664,6 +675,7 @@ MAHARASHTRA_PACKAGE_STARTERS = [
 @router.post("/admin/seed-maharashtra-starters", dependencies=[Depends(require_admin_key)])
 async def seed_maharashtra_package_starters(current_user: dict = Depends(get_current_user)):
     """Idempotently add draft package blueprints for admin completion."""
+    assert_admin_actor_permission(current_user, "catalog.manage")
     now = time.time()
     created, existing = [], []
     with connect() as c:
