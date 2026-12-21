@@ -1004,14 +1004,14 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
             # 1. Explicit migrations 001..006 apply cleanly and idempotently
             self.assertEqual(migration_runner.run_migration(validate_only=True), 0)
             discovered = [v for v, _ in migration_runner.discover_migration_files()]
-            self.assertEqual(discovered, ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015"])
+            self.assertEqual(discovered, ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016"])
             self.assertEqual(migration_runner.run_migration(apply=True), 0)
 
             # Verify Migration 005 objects & PK registry
             self.assertEqual(_TABLE_PRIMARY_KEYS.get("payment_orders"), ["order_id"])
             with connect() as c:
                 applied = migration_runner.get_applied_migrations(c)
-                self.assertEqual(list(applied.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015"])
+                self.assertEqual(list(applied.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016"])
 
             # Clear SQL log BEFORE running request paths
             sql_log.clear()
