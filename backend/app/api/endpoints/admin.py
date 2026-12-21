@@ -42,7 +42,7 @@ from typing import Dict, Any, Optional, List
 from ...core.config import settings
 from ...core.cache import cache
 from ...core.rate_limiter import rate_limiter
-from ...core.auth import require_admin_key, log_security_event, hash_password, resolve_operator_type
+from ...core.auth import require_admin_key, log_security_event_strict, hash_password, resolve_operator_type
 from ...core.admin_permissions import require_admin_permission, require_superadmin
 from ...core.db import connect, connect_write_tx, lock_row_clause, get_database_status, is_database_ready
 from ...services.firestore_sync import firestore_sync
@@ -138,7 +138,7 @@ async def update_user_status(user_id: str, body: StatusUpdateRequest, admin_auth
             raise HTTPException(status_code=404, detail="User not found")
         c.execute("UPDATE users SET status=? WHERE id=?", (target_status, user_id))
 
-    log_security_event("USER_STATUS_CHANGED", str(admin_auth.get("sub") or admin_auth.get("user_id") or "unknown"), str(admin_auth.get("role") or "ADMIN"), "SUCCESS", f"User {user_id} status changed to {target_status}", target_resource_id=user_id)
+    log_security_event_strict("USER_STATUS_CHANGED", str(admin_auth.get("sub") or admin_auth.get("user_id") or "unknown"), str(admin_auth.get("role") or "ADMIN"), "SUCCESS", f"User {user_id} status changed to {target_status}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "new_status": target_status}
 
 @router.post("/users/{user_id}/verify", dependencies=[Depends(require_admin_permission("users.manage"))])
@@ -154,7 +154,7 @@ async def admin_toggle_user_verify(
         current_verified = int(user["is_verified"] or 0)
         new_verified = 0 if current_verified == 1 else 1
         c.execute("UPDATE users SET is_verified=? WHERE id=?", (new_verified, user_id))
-    log_security_event("USER_VERIFIED_TOGGLED", actor_id, "ADMIN", "SUCCESS", f"User {user_id} is_verified set to {new_verified}", target_resource_id=user_id)
+    log_security_event_strict("USER_VERIFIED_TOGGLED", actor_id, "ADMIN", "SUCCESS", f"User {user_id} is_verified set to {new_verified}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "is_verified": bool(new_verified)}
 
 @router.post("/users/{user_id}/allot-coins", dependencies=[Depends(require_admin_permission("users.manage"))])
@@ -192,7 +192,7 @@ async def admin_allot_coins(
             VALUES (?, ?, 0.0, ?, ?, 'ADMIN_COIN_ALLOTMENT', ?, ?, ?)
         """, (tx_id, user_id, delta, action_type, f"Admin coin adjustment: {reason}", actor_id, now))
 
-    log_security_event("ADMIN_COINS_ALLOTTED", actor_id, "ADMIN", "SUCCESS", f"Allotted {delta:+d} coins to {user_id}: {reason}", target_resource_id=user_id)
+    log_security_event_strict("ADMIN_COINS_ALLOTTED", actor_id, "ADMIN", "SUCCESS", f"Allotted {delta:+d} coins to {user_id}: {reason}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "previous_coins": cur_coins, "new_coins": new_coins, "delta": delta}
 
 @router.post("/users/{user_id}/allot-wallet", dependencies=[Depends(require_admin_permission("users.manage"))])
@@ -230,7 +230,7 @@ async def admin_allot_wallet(
             VALUES (?, ?, ?, 0, ?, 'ADMIN_PROMO_CREDIT', ?, ?, ?)
         """, (tx_id, user_id, amount, action_type, f"Admin wallet adjustment: {reason}", actor_id, now))
 
-    log_security_event("ADMIN_WALLET_ALLOTTED", actor_id, "ADMIN", "SUCCESS", f"Allotted Rs.{amount:+.2f} to {user_id}: {reason}", target_resource_id=user_id)
+    log_security_event_strict("ADMIN_WALLET_ALLOTTED", actor_id, "ADMIN", "SUCCESS", f"Allotted Rs.{amount:+.2f} to {user_id}: {reason}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "previous_balance_inr": cur_bal, "new_balance_inr": new_bal, "delta_inr": amount}
 
 @router.get("/operators", dependencies=[Depends(require_admin_permission("operators.read"))])
@@ -283,7 +283,7 @@ async def admin_create_operator(
             now,
         ))
 
-    log_security_event("ADMIN_CREATED_OPERATOR", actor_id, "ADMIN", "SUCCESS", f"Created APPROVED operator {op_id} ({op_type}) for {email}", target_resource_id=op_id)
+    log_security_event_strict("ADMIN_CREATED_OPERATOR", actor_id, "ADMIN", "SUCCESS", f"Created APPROVED operator {op_id} ({op_type}) for {email}", target_resource_id=op_id)
     return {
         "status": "APPROVED",
         "operator_id": op_id,
@@ -307,7 +307,7 @@ async def update_operator_status(operator_id: str, body: StatusUpdateRequest, ad
             raise HTTPException(status_code=404, detail="Operator not found")
         c.execute("UPDATE operators SET status=? WHERE id=?", (target_status, operator_id))
 
-    log_security_event("OPERATOR_STATUS_CHANGED", str(admin_auth.get("sub") or admin_auth.get("user_id") or "unknown"), str(admin_auth.get("role") or "ADMIN"), "SUCCESS", f"Operator {operator_id} status set to {target_status}", target_resource_id=operator_id)
+    log_security_event_strict("OPERATOR_STATUS_CHANGED", str(admin_auth.get("sub") or admin_auth.get("user_id") or "unknown"), str(admin_auth.get("role") or "ADMIN"), "SUCCESS", f"Operator {operator_id} status set to {target_status}", target_resource_id=operator_id)
     return {"status": "SUCCESS", "operator_id": operator_id, "new_status": target_status}
 
 @router.get("/security-logs", dependencies=[Depends(require_admin_permission("system.alerts.read"))])
@@ -649,7 +649,7 @@ async def update_membership_plan_endpoint(
             d["features"] = []
         d["is_active"] = bool(d.get("is_active", 1))
 
-    log_security_event("MEMBERSHIP_PLAN_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Updated membership plan {plan_id}", target_resource_id=plan_id)
+    log_security_event_strict("MEMBERSHIP_PLAN_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Updated membership plan {plan_id}", target_resource_id=plan_id)
     return {"status": "SUCCESS", "plan": d}
 
 
@@ -743,7 +743,7 @@ async def moderate_community_post(
         except Exception:
             pass
 
-    log_security_event(
+    log_security_event_strict(
         "COMMUNITY_POST_MODERATED",
         actor_id,
         "ADMIN",
@@ -781,7 +781,7 @@ async def broadcast_admin_notification(
             category=body.category or "SYSTEM",
         )
         count += 1
-    log_security_event("ADMIN_NOTIFICATION_BROADCAST", actor_id, "ADMIN", "SUCCESS", f"Broadcast '{body.title}' to {count} users")
+    log_security_event_strict("ADMIN_NOTIFICATION_BROADCAST", actor_id, "ADMIN", "SUCCESS", f"Broadcast '{body.title}' to {count} users")
     return {"status": "SUCCESS", "dispatched_count": count}
 
 
@@ -815,7 +815,7 @@ async def reset_ai_usage_endpoint(admin_auth: Dict[str, Any] = Depends(require_a
     rate_limiter.reset()
     with connect() as c:
         c.execute("DELETE FROM request_windows")
-    log_security_event("AI_QUOTA_RESET", actor_id, "ADMIN", "SUCCESS", "AI rate limiter and request windows reset")
+    log_security_event_strict("AI_QUOTA_RESET", actor_id, "ADMIN", "SUCCESS", "AI rate limiter and request windows reset")
     return {"status": "SUCCESS", "message": "AI request quotas reset"}
 
 
@@ -869,7 +869,7 @@ async def update_platform_settings(
             "INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
             ("global", json.dumps(payload), now),
         )
-    log_security_event(
+    log_security_event_strict(
         "PLATFORM_SETTINGS_UPDATED",
         actor_id,
         "ADMIN",
@@ -920,7 +920,7 @@ async def update_service_availability(body: ServiceAvailabilityRequest, admin_au
                   ("service_availability", json.dumps(services), time.time()))
     cache.clear()
     actor_id = admin_auth.get("sub") or "admin"
-    log_security_event("SERVICE_AVAILABILITY_UPDATED", actor_id, "ADMIN", "SUCCESS", "Updated shared marketplace service availability")
+    log_security_event_strict("SERVICE_AVAILABILITY_UPDATED", actor_id, "ADMIN", "SUCCESS", "Updated shared marketplace service availability")
     return {"status": "SUCCESS", "services": services}
 
 class FreeItinerariesUpdateRequest(BaseModel):
@@ -947,7 +947,7 @@ async def update_free_itineraries(
             "INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp) VALUES (?, ?, 'FREE_ITINERARIES_UPDATED', ?, ?)",
             (f"mal_{uuid.uuid4().hex[:10]}", actor_id, f"Updated free itinerary count to {len(clean_ids)}/50", now),
         )
-    log_security_event("FREE_ITINERARIES_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Set {len(clean_ids)} free itineraries")
+    log_security_event_strict("FREE_ITINERARIES_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Set {len(clean_ids)} free itineraries")
     return {"status": "SUCCESS", "destination_ids": clean_ids, "count": len(clean_ids)}
 
 
@@ -1017,7 +1017,7 @@ async def admin_grant_membership(
             "INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp) VALUES (?, ?, 'MEMBERSHIP_PROMO_GRANTED', ?, ?)",
             (f"mal_{uuid.uuid4().hex[:10]}", actor_id, f"Granted {pid} to {uid}: {body.reason}", now),
         )
-    log_security_event("ADMIN_MEMBERSHIP_GRANTED", actor_id, "ADMIN", "SUCCESS", f"Granted {pid} to {uid}", target_resource_id=uid)
+    log_security_event_strict("ADMIN_MEMBERSHIP_GRANTED", actor_id, "ADMIN", "SUCCESS", f"Granted {pid} to {uid}", target_resource_id=uid)
     return {"status": "SUCCESS", "user_id": uid, "plan_id": pid, "expires_at": expires_at}
 
 
@@ -1041,7 +1041,7 @@ async def admin_cancel_membership(
             "INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp) VALUES (?, ?, 'MEMBERSHIP_CANCELLED', ?, ?)",
             (f"mal_{uuid.uuid4().hex[:10]}", actor_id, f"Cancelled membership for {uid}: {body.reason}", now),
         )
-    log_security_event("ADMIN_MEMBERSHIP_CANCELLED", actor_id, "ADMIN", "SUCCESS", f"Cancelled membership for {uid}", target_resource_id=uid)
+    log_security_event_strict("ADMIN_MEMBERSHIP_CANCELLED", actor_id, "ADMIN", "SUCCESS", f"Cancelled membership for {uid}", target_resource_id=uid)
     return {"status": "SUCCESS", "user_id": uid, "new_status": "CANCELLED"}
 
 
@@ -1083,7 +1083,7 @@ async def admin_adjust_credits(
             "INSERT INTO membership_audit_logs (id, actor_id, action, details, timestamp) VALUES (?, ?, 'TRIP_CREDITS_ADJUSTED', ?, ?)",
             (f"mal_{uuid.uuid4().hex[:10]}", actor_id, f"Adjusted credits ({body.adjustment:+d}) for {uid}: {reason}", now),
         )
-    log_security_event("ADMIN_CREDITS_ADJUSTED", actor_id, "ADMIN", "SUCCESS", f"Adjusted credits {body.adjustment} for {uid}", target_resource_id=uid)
+    log_security_event_strict("ADMIN_CREDITS_ADJUSTED", actor_id, "ADMIN", "SUCCESS", f"Adjusted credits {body.adjustment} for {uid}", target_resource_id=uid)
     return {
         "status": "SUCCESS",
         "user_id": uid,
@@ -1246,7 +1246,7 @@ async def update_admin_branding(
             ("app_branding", json.dumps(merged, ensure_ascii=False), now),
         )
     cache.clear()
-    log_security_event("APP_BRANDING_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Updated branding for {merged.get('brand_name')}")
+    log_security_event_strict("APP_BRANDING_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Updated branding for {merged.get('brand_name')}")
     return {"status": "SUCCESS", "branding": merged}
 
 
@@ -1272,7 +1272,7 @@ async def approve_or_reject_operator_stay(
             (approval_status, pub_status, now, stay_id),
         )
     cache.clear()
-    log_security_event("STAY_APPROVAL_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Stay {stay_id} -> {approval_status}/{pub_status}", target_resource_id=stay_id)
+    log_security_event_strict("STAY_APPROVAL_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Stay {stay_id} -> {approval_status}/{pub_status}", target_resource_id=stay_id)
     return {"status": "SUCCESS", "stay_id": stay_id, "approval_status": approval_status, "publication_status": pub_status}
 
 
@@ -1298,7 +1298,7 @@ async def approve_or_reject_operator_bus_schedule(
             (decision, verification_status, is_active, now, schedule_id),
         )
     cache.clear()
-    log_security_event("BUS_SCHEDULE_APPROVAL_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Schedule {schedule_id} -> {decision}", target_resource_id=schedule_id)
+    log_security_event_strict("BUS_SCHEDULE_APPROVAL_UPDATED", actor_id, "ADMIN", "SUCCESS", f"Schedule {schedule_id} -> {decision}", target_resource_id=schedule_id)
     return {"status": "SUCCESS", "schedule_id": schedule_id, "approval_status": decision, "is_active": bool(is_active)}
 
 
@@ -1451,7 +1451,7 @@ async def resolve_system_alert(
             raise HTTPException(status_code=404, detail="System alert not found")
         c.execute("UPDATE system_alerts SET status='RESOLVED', resolved_at=?, resolved_by=? WHERE id=?", (now, admin_id, alert_id))
         updated = dict(c.execute("SELECT * FROM system_alerts WHERE id=?", (alert_id,)).fetchone())
-    log_security_event("SYSTEM_ALERT_RESOLVED", admin_id, "ADMIN", "SUCCESS", f"Resolved alert {alert_id}", target_resource_id=alert_id)
+    log_security_event_strict("SYSTEM_ALERT_RESOLVED", admin_id, "ADMIN", "SUCCESS", f"Resolved alert {alert_id}", target_resource_id=alert_id)
     return {"status": "SUCCESS", "alert": updated}
 
 
