@@ -100,20 +100,29 @@ async def get_user_activity(user_id: str, actor: Dict[str, Any] = Depends(requir
     _staff_actor_id(actor)
     with connect() as c:
         user = c.execute("SELECT id, full_name, email, role, status, created_at FROM users WHERE id=?", (user_id,)).fetchone()
+        account_kind = "USER"
         if user is None:
-            raise HTTPException(status_code=404, detail="Platform user not found")
+            user = c.execute("""SELECT id, business_name AS full_name, contact_email AS email,
+                'OPERATOR' AS role, status, created_at FROM operators WHERE id=?""", (user_id,)).fetchone()
+            account_kind = "OPERATOR"
+        if user is None:
+            raise HTTPException(status_code=404, detail="Platform account not found")
         audit = c.execute("""SELECT timestamp, event_type, actor_role, status, details, target_resource_id
             FROM security_audit_logs WHERE user_id=? OR target_resource_id=?
             ORDER BY timestamp DESC LIMIT 250""", (user_id, user_id)).fetchall()
-        bookings = c.execute("""SELECT id, reference_number, item_title, category, status, date, created_at
-            FROM bookings WHERE user_id=? ORDER BY created_at DESC LIMIT 250""", (user_id,)).fetchall()
+        if account_kind == "OPERATOR":
+            bookings = c.execute("""SELECT id, reference_number, item_title, category, status, date, created_at
+                FROM bookings WHERE operator_id=? ORDER BY created_at DESC LIMIT 250""", (user_id,)).fetchall()
+        else:
+            bookings = c.execute("""SELECT id, reference_number, item_title, category, status, date, created_at
+                FROM bookings WHERE user_id=? ORDER BY created_at DESC LIMIT 250""", (user_id,)).fetchall()
     events = [{"activity_type":"AUDIT_EVENT", **dict(r)} for r in audit]
     events.extend([{"activity_type":"BOOKING", "timestamp":r["created_at"], "event_type":"BOOKING_"+str(r["status"] or "UPDATED"),
-        "actor_role":"CUSTOMER", "status":r["status"], "details":f'{r["item_title"]} ({r["category"]}) · Ref {r["reference_number"]}',
+        "actor_role":account_kind, "status":r["status"], "details":f'{r["item_title"]} ({r["category"]}) · Ref {r["reference_number"]}',
         "target_resource_id":r["id"]} for r in bookings])
     events.sort(key=lambda x: float(x.get("timestamp") or 0), reverse=True)
     return {"user":dict(user),"activities":events[:400],"activity_sources":["security_audit_logs","bookings"],
-        "note":"This timeline includes recorded authentication/security events and booking events. It does not claim to capture every in-app screen interaction."}
+        "account_kind":account_kind,"note":"This timeline includes recorded authentication/security events and booking events. It does not claim to capture every in-app screen interaction."}
 
 @router.post("/operators")
 async def create_operator(body: OperatorCreateRequest, actor: Dict[str, Any] = Depends(require_admin_key)):
