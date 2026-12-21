@@ -26,7 +26,7 @@ except ImportError:
             return self.__dict__
 
 from ...core.db import connect
-from ...core.auth import get_current_user, HTTPException
+from ...core.auth import get_current_user, HTTPException, log_security_event_strict
 
 router = APIRouter(prefix="/community", tags=["Travel Community Social Media"])
 
@@ -171,12 +171,14 @@ async def create_post(req: PostCreateRequest, current_user: dict = Depends(get_c
             json.dumps(req.hashtags), now
         ))
 
-        return {
-            "status": "SUCCESS",
-            "post_id": post_id,
-            "is_verified_traveller": is_verified,
-            "message": "Post published to RoamingIQ Community"
-        }
+    log_security_event_strict("CUSTOMER_COMMUNITY_POST_CREATED", str(uid or "unknown"),
+        str(current_user.get("role") or "CUSTOMER"), "SUCCESS", f"Created community post {post_id}", target_resource_id=post_id)
+    return {
+        "status": "SUCCESS",
+        "post_id": post_id,
+        "is_verified_traveller": is_verified,
+        "message": "Post published to RoamingIQ Community"
+    }
 
 @router.post("/posts/{post_id}/like", dependencies=[Depends(get_current_user)])
 async def toggle_like(post_id: str, current_user: dict = Depends(get_current_user)):
@@ -227,19 +229,21 @@ async def add_comment(post_id: str, req: CommentCreateRequest, current_user: dic
 
         c.execute("UPDATE community_posts SET comments_count = comments_count + 1 WHERE id = ?", (post_id,))
 
-        return {
-            "status": "SUCCESS",
-            "comment": {
-                "id": comm_id,
-                "post_id": post_id,
-                "user_id": uid,
-                "author_name": uname,
-                "author_avatar": avatar,
-                "is_verified_traveller": is_verified,
-                "comment_text": req.comment_text,
-                "created_at": now
-            }
+    log_security_event_strict("CUSTOMER_COMMUNITY_COMMENT_CREATED", str(uid or "unknown"),
+        str(current_user.get("role") or "CUSTOMER"), "SUCCESS", f"Commented on post {post_id}", target_resource_id=comm_id)
+    return {
+        "status": "SUCCESS",
+        "comment": {
+            "id": comm_id,
+            "post_id": post_id,
+            "user_id": uid,
+            "author_name": uname,
+            "author_avatar": avatar,
+            "is_verified_traveller": is_verified,
+            "comment_text": req.comment_text,
+            "created_at": now
         }
+    }
 
 @router.delete("/posts/{post_id}", dependencies=[Depends(get_current_user)])
 async def delete_post(post_id: str, current_user: dict = Depends(get_current_user)):
@@ -254,10 +258,11 @@ async def delete_post(post_id: str, current_user: dict = Depends(get_current_use
         if post["user_id"] != uid and not is_admin:
             raise HTTPException(status_code=403, detail="You can only delete your own posts")
 
-        c.execute("DELETE FROM community_posts WHERE id = ?", (post_id,))
-        c.execute("DELETE FROM post_likes WHERE post_id = ?", (post_id,))
-        c.execute("DELETE FROM post_comments WHERE post_id = ?", (post_id,))
-        return {"status": "SUCCESS", "message": "Post deleted"}
+        c.execute("UPDATE community_posts SET status='REMOVED' WHERE id = ?", (post_id,))
+        # Retain post, likes and comments for moderation/audit history.
+    log_security_event_strict("COMMUNITY_POST_REMOVED", str(uid or "unknown"),
+        str(current_user.get("role") or "CUSTOMER"), "SUCCESS", f"Removed community post {post_id}; content retained", target_resource_id=post_id)
+    return {"status": "SUCCESS", "message": "Post removed"}
 
 @router.post("/follow/{target_user_id}", dependencies=[Depends(get_current_user)])
 async def toggle_follow(target_user_id: str, current_user: dict = Depends(get_current_user)):
