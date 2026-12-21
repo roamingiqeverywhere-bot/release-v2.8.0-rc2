@@ -21,6 +21,8 @@ class TestPublicStayApprovalAndAdminAccess(unittest.IsolatedAsyncioTestCase):
         settings.ENVIRONMENT = "preview"
         init_db()
         with connect() as c:
+            # init_db seeds catalogue fixtures; this test needs an isolated stay set.
+            c.execute("DELETE FROM stays")
             for stay_id, status, approval in (
                 ("stay_public_approved", "PUBLISHED", "APPROVED"),
                 ("stay_public_pending", "PUBLISHED", "PENDING_APPROVAL"),
