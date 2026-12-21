@@ -171,7 +171,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(pending_login.exception.status_code, 403)
 
         # Admin approves operator, then operator login works
-        approved = await update_operator_status(op_id, StatusUpdateRequest(status="APPROVED", reason="KYC verified"))
+        approved = await update_operator_status(op_id, StatusUpdateRequest(status="APPROVED", reason="KYC verified"), admin_auth=self.admin_ctx)
         self.assertEqual(approved["new_status"], "APPROVED")
 
         login_ok = await login_operator(
