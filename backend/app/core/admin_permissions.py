@@ -16,6 +16,43 @@ def _actor_id(auth: Dict[str, Any]) -> str:
         raise HTTPException(status_code=403, detail="An individually authenticated staff account is required")
     return str(actor)
 
+def assert_admin_actor_permission(actor: Dict[str, Any], permission: str) -> bool:
+    """Verify a staff actor's live database role/status and permission grant."""
+    role_claim = str(actor.get("role") or "").strip().upper()
+    if role_claim not in ("ADMIN", "SUPERADMIN"):
+        return False
+    actor_id = _actor_id(actor)
+    try:
+        from .db import connect
+        with connect() as c:
+            staff = c.execute("SELECT role, status FROM users WHERE id=?", (actor_id,)).fetchone()
+            if staff is None:
+                allowed = False
+                db_role = "UNKNOWN"
+            else:
+                db_role = str(staff["role"] or "").strip().upper()
+                active = str(staff["status"] or "ACTIVE").strip().upper() == "ACTIVE"
+                if db_role == "SUPERADMIN":
+                    allowed = active
+                elif db_role == "ADMIN" and active:
+                    allowed = has_admin_permission(db_role, permission)
+                    if not allowed:
+                        grant = c.execute(
+                            "SELECT 1 FROM admin_permission_grants WHERE staff_user_id=? AND permission_key=? AND is_active=1",
+                            (actor_id, permission),
+                        ).fetchone()
+                        allowed = bool(grant)
+                else:
+                    allowed = False
+    except Exception as exc:
+        log_security_event("ADMIN_PERMISSION_LOOKUP_FAILED", actor_id, role_claim, "ERROR", f"Permission lookup failed: {permission}")
+        raise HTTPException(status_code=503, detail="Staff authorization is temporarily unavailable") from exc
+    if not allowed:
+        log_security_event("ADMIN_PERMISSION_DENIED", actor_id, db_role, "FORBIDDEN", f"Permission denied: {permission}")
+        raise HTTPException(status_code=403, detail="Insufficient administrator permission")
+    return True
+
+
 def require_superadmin():
     async def guard(admin_auth: Dict[str, Any] = Depends(require_admin_key)):
         actor_id = _actor_id(admin_auth)
