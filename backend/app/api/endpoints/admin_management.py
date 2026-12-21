@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from ...core.db import connect
-from ...core.auth import require_admin_key, hash_password, log_security_event
+from ...core.auth import require_admin_key, hash_password, log_security_event_strict
 from ...core.admin_permissions import require_admin_permission
 from ...core.admin_rbac import has_admin_permission
 from ...core.admin_permissions import require_superadmin
@@ -81,7 +81,7 @@ async def create_admin(body: CreateAdminRequest, actor: Dict[str, Any] = Depends
             (id,email,password_hash,salt,full_name,phone,role,status,created_at)
             VALUES (?,?,?,?,?,'','ADMIN','ACTIVE',?)""",
             (user_id, email, password_hash, salt, body.full_name.strip(), now))
-    log_security_event("ADMIN_STAFF_CREATED", actor.get("sub"), "SUPERADMIN", "SUCCESS",
+    log_security_event_strict("ADMIN_STAFF_CREATED", actor.get("sub"), "SUPERADMIN", "SUCCESS",
         f"Created ADMIN staff account {user_id}", target_resource_id=user_id)
     return {"status":"SUCCESS","staff_user_id":user_id,"email":email,"full_name":body.full_name.strip(),"role":"ADMIN","account_status":"ACTIVE","created_at":now}
 
@@ -98,7 +98,7 @@ async def update_staff_status(staff_user_id: str, body: StaffStatusRequest, acto
         if row is None or str(row["role"] or "").upper() != "ADMIN":
             raise HTTPException(status_code=404, detail="Normal admin account not found")
         c.execute("UPDATE users SET status=? WHERE id=?", (status, staff_user_id))
-    log_security_event("ADMIN_STAFF_STATUS_CHANGED", actor_id, "SUPERADMIN", "SUCCESS",
+    log_security_event_strict("ADMIN_STAFF_STATUS_CHANGED", actor_id, "SUPERADMIN", "SUCCESS",
         f"Staff account {staff_user_id} status changed to {status}", target_resource_id=staff_user_id)
     return {"status":"SUCCESS","staff_user_id":staff_user_id,"account_status":status}
 
@@ -147,7 +147,7 @@ async def create_operator(body: OperatorCreateRequest, actor: Dict[str, Any] = D
             (id,business_name,category,contact_name,contact_email,password_hash,salt,status,created_at)
             VALUES (?,?,?,?,?,?,?,'SUBMITTED',?)""",
             (operator_id, body.business_name.strip(), body.category.strip(), body.contact_name.strip(), email, password_hash, salt, now))
-    log_security_event("ADMIN_OPERATOR_CREATED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
+    log_security_event_strict("ADMIN_OPERATOR_CREATED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
         f"Created operator {operator_id}", target_resource_id=operator_id)
     return {"status":"SUBMITTED","operator_id":operator_id,"business_name":body.business_name.strip(),"contact_email":email,"created_at":now}
 
@@ -168,7 +168,7 @@ async def update_operator(operator_id: str, body: OperatorUpdateRequest, actor: 
             SET business_name=?, category=?, contact_name=?, contact_email=?
             WHERE id=?""",
             (body.business_name.strip(), body.category.strip(), body.contact_name.strip(), email, operator_id))
-    log_security_event("ADMIN_OPERATOR_UPDATED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
+    log_security_event_strict("ADMIN_OPERATOR_UPDATED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
         f"Updated operator profile {operator_id}", target_resource_id=operator_id)
     return {"status":"SUCCESS","operator_id":operator_id,"business_name":body.business_name.strip(),
         "category":body.category.strip(),"contact_name":body.contact_name.strip(),"contact_email":email}
@@ -182,6 +182,6 @@ async def remove_operator(operator_id: str, actor: Dict[str, Any] = Depends(requ
             raise HTTPException(status_code=404, detail="Operator not found")
         # Preserve bookings and audit history: removal is a reversible suspension, not a destructive DELETE.
         c.execute("UPDATE operators SET status='SUSPENDED' WHERE id=?", (operator_id,))
-    log_security_event("ADMIN_OPERATOR_REMOVED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
+    log_security_event_strict("ADMIN_OPERATOR_REMOVED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
         f"Operator {operator_id} deactivated (records retained)", target_resource_id=operator_id)
     return {"status":"SUCCESS","operator_id":operator_id,"account_status":"SUSPENDED","records_retained":True}
