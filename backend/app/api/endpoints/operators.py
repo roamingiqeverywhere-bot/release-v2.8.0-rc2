@@ -387,7 +387,7 @@ async def list_stays(
     authorization: Optional[str] = Header(default=None),
 ):
     if include_pending:
-        if not authorization or not authorization.startswith("Bearer "):
+        if not isinstance(authorization, str) or not authorization.startswith("Bearer "):
             raise HTTPException(status_code=403, detail="Administrator authentication is required to view unpublished stays.")
         viewer = await get_current_user(authorization=authorization)
         viewer_id = str(viewer.get("user_id") or "").strip()
