@@ -697,7 +697,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
                 self.assertEqual(rc_again, 0)
                 with connect() as c:
                     applied = c.execute("SELECT COUNT(*) AS n FROM schema_migrations").fetchone()["n"]
-                self.assertEqual(applied, 15)
+                self.assertEqual(applied, 16)
             finally:
                 settings.DATABASE_PATH = orig
 
