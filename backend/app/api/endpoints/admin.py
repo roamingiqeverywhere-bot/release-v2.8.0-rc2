@@ -850,7 +850,6 @@ class ServiceAvailabilityRequest(BaseModel):
 
 DEFAULT_SERVICE_AVAILABILITY = {
     "group": True, "packages": True, "activities": True,
-    "bus": False, "stays": False, "trains": False, "flights": False,
 }
 
 @router.get("/services/public")

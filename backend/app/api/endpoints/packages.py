@@ -30,6 +30,20 @@ from ...core.auth import get_current_user, check_owner_or_admin, require_admin_k
 from ...core.cache import cache
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
+
+def _service_is_enabled(c, service_key: str, default: bool = True) -> bool:
+    """Read shared catalogue visibility; missing settings preserve legacy availability."""
+    row = c.execute("SELECT value_json FROM platform_settings WHERE key='service_availability'").fetchone()
+    if not row or not row["value_json"]:
+        return default
+    try:
+        settings = json.loads(row["value_json"])
+        if isinstance(settings, dict) and service_key in settings:
+            return bool(settings[service_key])
+    except (TypeError, ValueError):
+        pass
+    return default
+
 def _package_booking_state(c, package_id: str, departures):
     """Package departures are bookable from the published package itself.
 
@@ -131,6 +145,8 @@ async def list_packages(
     limit = max(1, min(int(limit or 100), 500))
     offset = max(0, int(offset or 0))
     with connect() as c:
+        if not include_all_status and not _service_is_enabled(c, "packages"):
+            return {"packages": [], "total": 0}
         query = "SELECT * FROM packages WHERE 1=1"
         params = []
 
@@ -234,6 +250,8 @@ async def list_packages(
 async def get_package_detail(package_id: str):
     """Retrieve full package details with itinerary and active departures."""
     with connect() as c:
+        if not _service_is_enabled(c, "packages"):
+            raise HTTPException(status_code=404, detail="Published package not found")
         row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
         if not row or str(row["status"] or "").upper() != "PUBLISHED":
             raise HTTPException(status_code=404, detail="Published package not found")
