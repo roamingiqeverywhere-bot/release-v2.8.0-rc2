@@ -47,7 +47,7 @@ test("package publishing blocks incomplete customer-facing content but permits d
   assert.notEqual(start, -1, "package editor save handler must exist");
   const end = source.indexOf("\nasync function loadAdminBookings", start);
   const body = source.slice(start, end);
-  assert.match(body, /status\\|\\|""\\)\\.toUpperCase\\(\\)===\"PUBLISHED\"/);
+  assert.match(body, /status\|\|""\)\.toUpperCase\(\)==="PUBLISHED"/);
   assert.match(body, /cover_image_url/);
   assert.match(body, /b\.highlights\.length/);
   assert.match(body, /b\.itinerary\.length/);
