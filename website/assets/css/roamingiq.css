@@ -135,3 +135,14 @@
 .package-readiness-steps b{display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:#eaf1e9;color:#365d49;font-size:.65rem}
 #packageEditForm .form-text{line-height:1.55}
 @media(max-width:575.98px){.package-readiness-panel{gap:11px;padding:14px}.package-readiness-icon{flex-basis:34px;width:34px;height:34px}.package-readiness-steps{display:grid;grid-template-columns:1fr 1fr}.package-readiness-steps span{white-space:normal;align-items:flex-start;border-radius:10px}}
+
+
+/* Guided package itinerary editor: make package authoring simple on desktop and mobile. */
+.package-itinerary-builder{display:grid;gap:12px}
+.package-builder-day{padding:14px;border:1px solid #e8e2d8;border-radius:13px;background:#fffdf9}
+.package-builder-day-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.package-builder-day-head strong{color:#b96a21;font:800 .82rem Manrope,sans-serif;letter-spacing:.04em;text-transform:uppercase}
+.package-builder-day .form-label{color:#53656a;font-weight:700}
+.package-builder-day textarea{resize:vertical}
+#packageEditModal details summary{color:#53656a;cursor:pointer}
+@media(max-width:575.98px){.package-builder-day{padding:11px}.package-builder-day-head .btn{padding:5px 9px;font-size:.72rem}}
