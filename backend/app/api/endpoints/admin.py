@@ -704,7 +704,8 @@ async def moderate_community_post(
             detail="Action must be APPROVE, HIDE, DELETE, DISMISS_REPORT, or WARN",
         )
 
-    actor_id = admin_auth.get("sub") or admin_auth.get("user_id") or "admin"
+    actor_id = admin_auth.get("sub") or admin_auth.get("user_id") or "unknown"
+    actor_role = str(admin_auth.get("role") or "ADMIN").upper()
     post_author_id = ""
     with connect() as c:
         post = c.execute("SELECT id, user_id, status FROM community_posts WHERE id=?", (post_id,)).fetchone()
@@ -725,10 +726,9 @@ async def moderate_community_post(
             c.execute("UPDATE community_posts SET status='HIDDEN', is_reported=0 WHERE id=?", (post_id,))
             c.execute("UPDATE content_reports SET status='ACTIONED' WHERE target_id=?", (post_id,))
         else:
-            new_status = "DELETED"
-            c.execute("DELETE FROM community_posts WHERE id=?", (post_id,))
-            c.execute("DELETE FROM post_likes WHERE post_id=?", (post_id,))
-            c.execute("DELETE FROM post_comments WHERE post_id=?", (post_id,))
+            # Preserve post and discussion history; hide it from public feeds instead of hard-deleting.
+            new_status = "REMOVED"
+            c.execute("UPDATE community_posts SET status='REMOVED', is_reported=0 WHERE id=?", (post_id,))
             c.execute("UPDATE content_reports SET status='ACTIONED' WHERE target_id=?", (post_id,))
 
     if action == "WARN" and post_author_id:
@@ -746,7 +746,7 @@ async def moderate_community_post(
     log_security_event_strict(
         "COMMUNITY_POST_MODERATED",
         actor_id,
-        "ADMIN",
+        actor_role,
         "SUCCESS",
         f"Post {post_id} moderated with action {action} (reason={body.reason or ''})",
         target_resource_id=post_id,
