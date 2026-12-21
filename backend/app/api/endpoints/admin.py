@@ -43,6 +43,7 @@ from ...core.config import settings
 from ...core.cache import cache
 from ...core.rate_limiter import rate_limiter
 from ...core.auth import require_admin_key, log_security_event, hash_password, resolve_operator_type
+from ...core.admin_permissions import require_admin_permission, require_superadmin
 from ...core.db import connect, connect_write_tx, lock_row_clause, get_database_status, is_database_ready
 from ...services.firestore_sync import firestore_sync
 
@@ -87,7 +88,7 @@ async def get_admin_status(
         "rate_limit_per_minute": settings.RATE_LIMIT_PER_MINUTE
     }
 
-@router.get("/bookings", dependencies=[Depends(require_admin_key)])
+@router.get("/bookings", dependencies=[Depends(require_admin_permission("bookings.read"))])
 async def list_admin_bookings(limit: int = 100, offset: int = 0):
     safe_limit = max(1, min(limit, 500))
     safe_offset = max(0, offset)
@@ -98,7 +99,7 @@ async def list_admin_bookings(limit: int = 100, offset: int = 0):
         ).fetchall()
     return [dict(r) for r in rows]
 
-@router.get("/users", dependencies=[Depends(require_admin_key)])
+@router.get("/users", dependencies=[Depends(require_admin_permission("users.read"))])
 async def list_users():
     """Return platform accounts without assuming optional columns were migrated."""
     with connect() as c:
@@ -125,7 +126,7 @@ async def list_users():
         user["trips_count"] = trip_counts.get(str(user.get("id") or ""), 0)
     return users
 
-@router.post("/users/{user_id}/status", dependencies=[Depends(require_admin_key)])
+@router.post("/users/{user_id}/status", dependencies=[Depends(require_admin_permission("users.manage"))])
 async def update_user_status(user_id: str, body: StatusUpdateRequest):
     target_status = body.status.upper()
     if target_status not in ("ACTIVE", "SUSPENDED"):
@@ -140,7 +141,7 @@ async def update_user_status(user_id: str, body: StatusUpdateRequest):
     log_security_event("USER_STATUS_CHANGED", "admin", "ADMIN", "SUCCESS", f"User {user_id} status changed to {target_status}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "new_status": target_status}
 
-@router.post("/users/{user_id}/verify", dependencies=[Depends(require_admin_key)])
+@router.post("/users/{user_id}/verify", dependencies=[Depends(require_admin_permission("users.manage"))])
 async def admin_toggle_user_verify(
     user_id: str,
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -156,7 +157,7 @@ async def admin_toggle_user_verify(
     log_security_event("USER_VERIFIED_TOGGLED", actor_id, "ADMIN", "SUCCESS", f"User {user_id} is_verified set to {new_verified}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "is_verified": bool(new_verified)}
 
-@router.post("/users/{user_id}/allot-coins", dependencies=[Depends(require_admin_key)])
+@router.post("/users/{user_id}/allot-coins", dependencies=[Depends(require_admin_permission("users.manage"))])
 async def admin_allot_coins(
     user_id: str,
     body: AdminAllotCoinsRequest,
@@ -194,7 +195,7 @@ async def admin_allot_coins(
     log_security_event("ADMIN_COINS_ALLOTTED", actor_id, "ADMIN", "SUCCESS", f"Allotted {delta:+d} coins to {user_id}: {reason}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "previous_coins": cur_coins, "new_coins": new_coins, "delta": delta}
 
-@router.post("/users/{user_id}/allot-wallet", dependencies=[Depends(require_admin_key)])
+@router.post("/users/{user_id}/allot-wallet", dependencies=[Depends(require_admin_permission("users.manage"))])
 async def admin_allot_wallet(
     user_id: str,
     body: AdminAllotWalletRequest,
@@ -232,7 +233,7 @@ async def admin_allot_wallet(
     log_security_event("ADMIN_WALLET_ALLOTTED", actor_id, "ADMIN", "SUCCESS", f"Allotted Rs.{amount:+.2f} to {user_id}: {reason}", target_resource_id=user_id)
     return {"status": "SUCCESS", "user_id": user_id, "previous_balance_inr": cur_bal, "new_balance_inr": new_bal, "delta_inr": amount}
 
-@router.get("/operators", dependencies=[Depends(require_admin_key)])
+@router.get("/operators", dependencies=[Depends(require_admin_permission("operators.read"))])
 async def list_operators():
     with connect() as c:
         rows = c.execute("SELECT * FROM operators ORDER BY created_at DESC").fetchall()
@@ -243,7 +244,7 @@ async def list_operators():
         result.append(item)
     return result
 
-@router.post("/operators", dependencies=[Depends(require_admin_key)])
+@router.post("/operators", dependencies=[Depends(require_admin_permission("operators.manage"))])
 async def admin_create_operator(
     body: AdminCreateOperatorRequest,
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -294,7 +295,7 @@ async def admin_create_operator(
         "created_at": now,
     }
 
-@router.post("/operators/{operator_id}/status", dependencies=[Depends(require_admin_key)])
+@router.post("/operators/{operator_id}/status", dependencies=[Depends(require_admin_permission("operators.manage"))])
 async def update_operator_status(operator_id: str, body: StatusUpdateRequest):
     target_status = body.status.upper()
     if target_status not in ("APPROVED", "SUBMITTED", "SUSPENDED", "REJECTED"):
@@ -309,13 +310,13 @@ async def update_operator_status(operator_id: str, body: StatusUpdateRequest):
     log_security_event("OPERATOR_STATUS_CHANGED", "admin", "ADMIN", "SUCCESS", f"Operator {operator_id} status set to {target_status}", target_resource_id=operator_id)
     return {"status": "SUCCESS", "operator_id": operator_id, "new_status": target_status}
 
-@router.get("/security-logs", dependencies=[Depends(require_admin_key)])
+@router.get("/security-logs", dependencies=[Depends(require_admin_permission("system.alerts.read"))])
 async def get_security_audit_logs():
     with connect() as c:
         rows = c.execute("SELECT * FROM security_audit_logs ORDER BY id DESC LIMIT 200").fetchall()
     return [dict(r) for r in rows]
 
-@router.get("/reports", dependencies=[Depends(require_admin_key)])
+@router.get("/reports", dependencies=[Depends(require_admin_permission("reports.financial.read"))])
 async def get_business_reports(
     start_date: Optional[float] = None,
     end_date: Optional[float] = None,
@@ -490,7 +491,7 @@ async def get_business_reports(
     }
 
 
-@router.get("/reports/export", dependencies=[Depends(require_admin_key)])
+@router.get("/reports/export", dependencies=[Depends(require_admin_permission("reports.financial.read"))])
 async def export_business_reports(
     format: str = "csv",
     start_date: Optional[float] = None,
@@ -556,7 +557,7 @@ class BroadcastNotificationRequest(BaseModel):
     target_user_id: Optional[str] = None
 
 
-@router.get("/membership-stats", dependencies=[Depends(require_admin_key)])
+@router.get("/membership-stats", dependencies=[Depends(require_admin_permission("reports.operational.read"))])
 async def get_admin_membership_stats():
     now = time.time()
     with connect() as c:
@@ -603,7 +604,7 @@ async def get_admin_membership_stats():
     }
 
 
-@router.put("/membership-plans/{plan_id}", dependencies=[Depends(require_admin_key)])
+@router.put("/membership-plans/{plan_id}", dependencies=[Depends(require_admin_permission("catalog.manage"))])
 async def update_membership_plan_endpoint(
     plan_id: str,
     body: MembershipPlanUpdateRequest,
@@ -652,7 +653,7 @@ async def update_membership_plan_endpoint(
     return {"status": "SUCCESS", "plan": d}
 
 
-@router.get("/community/reports", dependencies=[Depends(require_admin_key)])
+@router.get("/community/reports", dependencies=[Depends(require_admin_permission("community.read"))])
 async def list_community_moderation_queue():
     with connect() as c:
         report_rows = c.execute("SELECT * FROM content_reports ORDER BY created_at DESC LIMIT 200").fetchall()
@@ -685,7 +686,7 @@ async def list_community_moderation_queue():
     }
 
 
-@router.post("/community/posts/{post_id}/moderate", dependencies=[Depends(require_admin_key)])
+@router.post("/community/posts/{post_id}/moderate", dependencies=[Depends(require_admin_permission("community.moderate"))])
 async def moderate_community_post(
     post_id: str,
     body: CommunityModerationRequest,
@@ -753,7 +754,7 @@ async def moderate_community_post(
     return {"status": "SUCCESS", "post_id": post_id, "action": action, "new_status": new_status}
 
 
-@router.post("/notifications/broadcast", dependencies=[Depends(require_admin_key)])
+@router.post("/notifications/broadcast", dependencies=[Depends(require_admin_permission("notifications.manage"))])
 async def broadcast_admin_notification(
     body: BroadcastNotificationRequest,
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -784,7 +785,7 @@ async def broadcast_admin_notification(
     return {"status": "SUCCESS", "dispatched_count": count}
 
 
-@router.get("/usage", dependencies=[Depends(require_admin_key)])
+@router.get("/usage", dependencies=[Depends(require_admin_permission("admin.dashboard.read"))])
 async def admin_usage():
     with connect() as c:
         total = c.execute("SELECT COUNT(*) n FROM usage_events").fetchone()["n"]
@@ -799,7 +800,7 @@ async def admin_usage():
         "recent": [dict(x) for x in rows]
     }
 
-@router.post("/cache/clear", dependencies=[Depends(require_admin_key)])
+@router.post("/cache/clear", dependencies=[Depends(require_admin_permission("system.settings.manage"))])
 async def clear_cache_endpoint():
     with connect() as c:
         c.execute("DELETE FROM research_cache")
@@ -808,7 +809,7 @@ async def clear_cache_endpoint():
     return {"ok": True, "status": "SUCCESS", "message": "Research cache cleared", "cleared_entries": cleared}
 
 
-@router.post("/usage/reset", dependencies=[Depends(require_admin_key)])
+@router.post("/usage/reset", dependencies=[Depends(require_admin_permission("system.settings.manage"))])
 async def reset_ai_usage_endpoint(admin_auth: Dict[str, Any] = Depends(require_admin_key)):
     actor_id = admin_auth.get("sub") or "admin"
     rate_limiter.reset()
@@ -825,7 +826,7 @@ class PlatformSettingsRequest(BaseModel):
     service_fee_percentage: float = 0.0
 
 
-@router.get("/settings", dependencies=[Depends(require_admin_key)])
+@router.get("/settings", dependencies=[Depends(require_admin_permission("system.settings.manage"))])
 async def get_platform_settings():
     defaults = {
         "commission_rate": 10,
@@ -845,7 +846,7 @@ async def get_platform_settings():
     return {"status": "SUCCESS", "settings": defaults}
 
 
-@router.put("/settings", dependencies=[Depends(require_admin_key)])
+@router.put("/settings", dependencies=[Depends(require_admin_permission("system.settings.manage"))])
 async def update_platform_settings(
     body: PlatformSettingsRequest,
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -899,7 +900,7 @@ async def get_public_service_availability():
             pass
     return {"status": "SUCCESS", "services": services}
 
-@router.put("/services", dependencies=[Depends(require_admin_key)])
+@router.put("/services", dependencies=[Depends(require_admin_permission("catalog.manage"))])
 async def update_service_availability(body: ServiceAvailabilityRequest, admin_auth: Dict[str, Any] = Depends(require_admin_key)):
     unknown = set(body.services) - set(DEFAULT_SERVICE_AVAILABILITY)
     if unknown:
@@ -926,7 +927,7 @@ class FreeItinerariesUpdateRequest(BaseModel):
     destination_ids: List[str]
 
 
-@router.put("/free-itineraries", dependencies=[Depends(require_admin_key)])
+@router.put("/free-itineraries", dependencies=[Depends(require_admin_permission("catalog.manage"))])
 async def update_free_itineraries(
     body: FreeItinerariesUpdateRequest,
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -950,7 +951,7 @@ async def update_free_itineraries(
     return {"status": "SUCCESS", "destination_ids": clean_ids, "count": len(clean_ids)}
 
 
-@router.get("/payments/upi/config", dependencies=[Depends(require_admin_key)])
+@router.get("/payments/upi/config", dependencies=[Depends(require_superadmin())])
 async def get_admin_upi_configuration_alias():
     return {
         "gateway_retired": True,
@@ -962,7 +963,7 @@ async def get_admin_upi_configuration_alias():
     }
 
 
-@router.post("/payments/upi/config", dependencies=[Depends(require_admin_key)])
+@router.post("/payments/upi/config", dependencies=[Depends(require_superadmin())])
 async def post_admin_upi_configuration_alias(
     body: Dict[str, Any],
     authorization: Optional[str] = Header(default=None),
@@ -979,7 +980,7 @@ class AdminGrantMembershipRequest(BaseModel):
     reason: str = "Promotional grant"
 
 
-@router.post("/memberships/grant", dependencies=[Depends(require_admin_key)])
+@router.post("/memberships/grant", dependencies=[Depends(require_admin_permission("memberships.manage"))])
 async def admin_grant_membership(
     body: AdminGrantMembershipRequest,
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -1024,7 +1025,7 @@ class AdminCancelMembershipRequest(BaseModel):
     reason: str = "Admin manual cancellation"
 
 
-@router.post("/memberships/{user_id}/cancel", dependencies=[Depends(require_admin_key)])
+@router.post("/memberships/{user_id}/cancel", dependencies=[Depends(require_admin_permission("memberships.manage"))])
 async def admin_cancel_membership(
     user_id: str,
     body: AdminCancelMembershipRequest,
@@ -1050,7 +1051,7 @@ class AdminCreditAdjustRequest(BaseModel):
     reason: str
 
 
-@router.post("/credits/adjust", dependencies=[Depends(require_admin_key)])
+@router.post("/credits/adjust", dependencies=[Depends(require_superadmin())])
 async def admin_adjust_credits(
     body: AdminCreditAdjustRequest,
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -1092,7 +1093,7 @@ async def admin_adjust_credits(
     }
 
 
-@router.get("/credits/ledger", dependencies=[Depends(require_admin_key)])
+@router.get("/credits/ledger", dependencies=[Depends(require_superadmin())])
 async def get_admin_credits_ledger(
     user_id: Optional[str] = None,
     limit: int = 100,
@@ -1221,12 +1222,12 @@ async def get_public_branding():
     return {"status": "SUCCESS", "branding": _load_branding_from_db()}
 
 
-@router.get("/branding", dependencies=[Depends(require_admin_key)])
+@router.get("/branding", dependencies=[Depends(require_admin_permission("admin.dashboard.read"))])
 async def get_admin_branding():
     return {"status": "SUCCESS", "branding": _load_branding_from_db()}
 
 
-@router.put("/branding", dependencies=[Depends(require_admin_key)])
+@router.put("/branding", dependencies=[Depends(require_admin_permission("system.settings.manage"))])
 async def update_admin_branding(
     payload: Dict[str, Any],
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -1249,7 +1250,7 @@ async def update_admin_branding(
     return {"status": "SUCCESS", "branding": merged}
 
 
-@router.post("/stays/{stay_id}/approval", dependencies=[Depends(require_admin_key)])
+@router.post("/stays/{stay_id}/approval", dependencies=[Depends(require_admin_permission("inventory.manage"))])
 async def approve_or_reject_operator_stay(
     stay_id: str,
     payload: Dict[str, Any],
@@ -1275,7 +1276,7 @@ async def approve_or_reject_operator_stay(
     return {"status": "SUCCESS", "stay_id": stay_id, "approval_status": approval_status, "publication_status": pub_status}
 
 
-@router.post("/buses/{schedule_id}/approval", dependencies=[Depends(require_admin_key)])
+@router.post("/buses/{schedule_id}/approval", dependencies=[Depends(require_admin_permission("inventory.manage"))])
 async def approve_or_reject_operator_bus_schedule(
     schedule_id: str,
     payload: Dict[str, Any],
@@ -1301,7 +1302,7 @@ async def approve_or_reject_operator_bus_schedule(
     return {"status": "SUCCESS", "schedule_id": schedule_id, "approval_status": decision, "is_active": bool(is_active)}
 
 
-@router.get("/monitoring/summary", dependencies=[Depends(require_admin_key)])
+@router.get("/monitoring/summary", dependencies=[Depends(require_admin_permission("reports.operational.read"))])
 async def admin_monitoring_summary():
     start_t = time.time()
     db_ready = is_database_ready()
@@ -1342,7 +1343,7 @@ async def admin_monitoring_summary():
     }
 
 
-@router.get("/intelligence/analytics", dependencies=[Depends(require_admin_key)])
+@router.get("/intelligence/analytics", dependencies=[Depends(require_admin_permission("reports.operational.read"))])
 async def admin_business_intelligence(
     start_date: Optional[float] = Query(None),
     end_date: Optional[float] = Query(None),
@@ -1427,7 +1428,7 @@ async def admin_business_intelligence(
     }
 
 
-@router.get("/alerts", dependencies=[Depends(require_admin_key)])
+@router.get("/alerts", dependencies=[Depends(require_admin_permission("system.alerts.read"))])
 async def list_system_alerts(status: Optional[str] = None):
     with connect() as c:
         if status and status.strip().upper() != "ALL":
@@ -1437,7 +1438,7 @@ async def list_system_alerts(status: Optional[str] = None):
     return {"status": "SUCCESS", "alerts": [dict(r) for r in rows]}
 
 
-@router.post("/alerts/{alert_id}/resolve", dependencies=[Depends(require_admin_key)])
+@router.post("/alerts/{alert_id}/resolve", dependencies=[Depends(require_admin_permission("system.alerts.manage"))])
 async def resolve_system_alert(
     alert_id: str,
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
@@ -1461,7 +1462,7 @@ def _sanitize_csv_field(val: Any) -> str:
     return s
 
 
-@router.get("/reports/csv/export", dependencies=[Depends(require_admin_key)])
+@router.get("/reports/csv/export", dependencies=[Depends(require_admin_permission("reports.financial.read"))])
 async def export_csv_report(
     report_type: str = Query("bookings", regex="^(bookings|payments|revenue|customers|operators|packages)$"),
     start_date: Optional[float] = Query(None),
