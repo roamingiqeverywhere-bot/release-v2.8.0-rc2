@@ -30,6 +30,20 @@ from ...core.cache import cache
 
 router = APIRouter(prefix="/activities", tags=["Activities & Experiences"])
 
+def _service_is_enabled(c, service_key: str, default: bool = True) -> bool:
+    """Read shared catalogue visibility; missing settings preserve legacy availability."""
+    row = c.execute("SELECT value_json FROM platform_settings WHERE key='service_availability'").fetchone()
+    if not row or not row["value_json"]:
+        return default
+    try:
+        settings = json.loads(row["value_json"])
+        if isinstance(settings, dict) and service_key in settings:
+            return bool(settings[service_key])
+    except (TypeError, ValueError):
+        pass
+    return default
+
+
 class ActivityCreateRequest(BaseModel):
     title: str
     category: str
@@ -97,6 +111,8 @@ async def list_activities(
     limit = max(1, min(int(limit or 100), 500))
     offset = max(0, int(offset or 0))
     with connect() as c:
+        if not include_all_status and not _service_is_enabled(c, "activities"):
+            return {"activities": [], "total": 0}
         query = "SELECT * FROM activities WHERE 1=1"
         if not include_all_status:
             query += " AND status = 'PUBLISHED'"
@@ -158,6 +174,8 @@ async def list_activities(
 async def get_activity(activity_id: str):
     """Get single activity details."""
     with connect() as c:
+        if not _service_is_enabled(c, "activities"):
+            raise HTTPException(status_code=404, detail="Activity not found")
         row = c.execute("SELECT * FROM activities WHERE id = ?", (activity_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Activity not found")
