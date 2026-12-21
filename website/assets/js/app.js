@@ -262,8 +262,19 @@ async function savePackage(e){
  ["is_featured","is_trending","is_recommended"].forEach(k=>b[k]=f.elements[k].checked);
  const lines=k=>String(f.elements[k]?.value||"").split("\n").map(x=>x.trim()).filter(Boolean);
  b.highlights=lines("highlights_text");b.gallery=lines("gallery_text");b.inclusions=lines("inclusions_text");b.exclusions=lines("exclusions_text");b.terms=lines("terms_text");
- try{b.itinerary=JSON.parse(f.elements.itinerary_json?.value||"[]");if(!Array.isArray(b.itinerary))throw new Error("Itinerary must be a JSON array of day objects.")}catch(err){$("#packageEditStatus").textContent="Itinerary format: "+err.message;$("#packageEditStatus").className="small text-danger";return}
+ try{b.itinerary=JSON.parse(f.elements.itinerary_json?.value||"[]");if(!Array.isArray(b.itinerary))throw new Error("Itinerary must be a JSON array of day objects.");if(b.itinerary.some(day=>!day||typeof day!=="object"||Array.isArray(day)))throw new Error("Each itinerary entry must be a day object.")}catch(err){$("#packageEditStatus").textContent="Itinerary format: "+err.message;$("#packageEditStatus").className="small text-danger";return}
  b.departure_dates=String(f.elements.departure_dates?.value||"").split(",").map(x=>x.trim()).filter(Boolean);
+ const invalidDates=b.departure_dates.filter(value=>!/^\d{4}-\d{2}-\d{2}$/.test(value)||Number.isNaN(Date.parse(value+"T00:00:00"))||new Date(value+"T00:00:00").toISOString().slice(0,10)!==value);
+ if(invalidDates.length){$("#packageEditStatus").textContent="Use real departure dates in YYYY-MM-DD format. Check: "+invalidDates.join(", ");$("#packageEditStatus").className="small text-danger";return}
+ if(String(b.status||"").toUpperCase()==="PUBLISHED"){
+  const missing=[];
+  if(!String(b.cover_image_url||"").trim())missing.push("a cover image URL");
+  if(!b.highlights.length)missing.push("at least one trip highlight");
+  if(!b.itinerary.length)missing.push("a day-wise itinerary");
+  if(!b.inclusions.length)missing.push("the inclusions list");
+  if(!b.departure_dates.length)missing.push("at least one departure date");
+  if(missing.length){$("#packageEditStatus").textContent="Before publishing, add "+missing.join(", ")+". You can save this package as DRAFT meanwhile.";$("#packageEditStatus").className="small text-danger";return}
+ }
  try{await api("/packages"+(id?"/"+encodeURIComponent(id):""),{method:id?"PUT":"POST",body:JSON.stringify(b)});$("#packageEditStatus").textContent="Package saved. Refreshing package catalogue…";$("#packageEditStatus").className="small text-success";await loadAdminPackages();await loadPackages();modal("packageEditModal").hide();toast("Package saved successfully.")}catch(err){$("#packageEditStatus").textContent=err.message;$("#packageEditStatus").className="small text-danger"}
 }
 async function loadAdminBookings(){try{const d=await api("/admin/bookings?limit=250");const rows=Array.isArray(d)?d:[];const statuses=["REQUESTED","PENDING_OPERATOR_CONFIRMATION","ACCEPTED","PAYMENT_PENDING","CONFIRMED","REJECTED","CANCELLED","REFUND_PENDING","REFUNDED"];$("#adminBookings").innerHTML=rows.map(b=>'<tr><td>'+esc(b.reference_number||b.id)+'</td><td>'+esc(b.guest_name||b.user_id)+'</td><td>'+esc(b.item_title)+'</td><td>'+money(b.amount_paid_inr)+'</td><td><span class="admin-table-status '+(b.status==="CONFIRMED"||b.status==="PAID"?"":"pending")+'">'+esc(b.status)+'</span></td><td>'+esc(b.date||"")+"</td><td><select class=\"form-select form-select-sm\" data-booking-status=\""+esc(b.id)+"\"><option value=\"\">Update…</option>"+statuses.map(x=>"<option value=\""+x+"\" "+(x===b.status?"selected":"")+">"+x+"</option>").join("")+"</select></td></tr>").join("")||'<tr><td colspan="7">No bookings found.</td></tr>'}catch(e){$("#adminBookings").innerHTML='<tr><td colspan="7" class="text-danger">'+esc(e.message)+'</td></tr>'}}
