@@ -7,8 +7,8 @@ from typing import Any, Dict, FrozenSet
 
 ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
     "SUPERADMIN": frozenset({"*"}),
-    # ADMIN is intentionally unprivileged until individual grants are stored and assigned.
-    "ADMIN": frozenset(),
+    # Normal admins receive operator management by default; additional capabilities remain grant-controlled.
+    "ADMIN": frozenset({"admin.dashboard.read", "operators.read", "operators.manage"}),
     "FINANCE": frozenset({
         "admin.dashboard.read",
         "bookings.read",
