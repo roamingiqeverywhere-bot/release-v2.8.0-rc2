@@ -385,24 +385,33 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
     now = time.time()
 
     with connect() as c:
-        c.execute("""
-        INSERT INTO packages (
-            id, title, destination, category, description, highlights_json,
-            cover_image_url, gallery_json, price_inr, discounted_price_inr,
-            duration_days, duration_nights, inclusions_json, exclusions_json,
-            terms_json, cancellation_policy, itinerary_json, min_group_size,
-            max_group_size, booked_count, is_featured, is_trending, is_recommended,
-            status, booking_deadline_days, operator_id, operator_name, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            pkg_id, req.title, req.destination, req.category, req.description,
-            json.dumps(req.highlights), req.cover_image_url, json.dumps(req.gallery),
-            req.price_inr, req.discounted_price_inr or 0, req.duration_days, req.duration_nights,
-            json.dumps(req.inclusions), json.dumps(req.exclusions), json.dumps(req.terms),
-            req.cancellation_policy, json.dumps(req.itinerary), req.min_group_size,
-            req.max_group_size, int(req.is_featured), int(req.is_trending), int(req.is_recommended),
-            package_status, req.booking_deadline_days, target_op_id, target_op_name, now, now
-        ))
+        package_columns = {str(row["name"]) for row in c.execute("PRAGMA table_info(packages)").fetchall()}
+        package_values = {
+            "id": pkg_id, "title": req.title, "destination": req.destination,
+            "category": req.category, "description": req.description,
+            "highlights_json": json.dumps(req.highlights), "cover_image_url": req.cover_image_url,
+            "gallery_json": json.dumps(req.gallery), "price_inr": req.price_inr,
+            "discounted_price_inr": req.discounted_price_inr or 0,
+            "duration_days": req.duration_days, "duration_nights": req.duration_nights,
+            "inclusions_json": json.dumps(req.inclusions), "exclusions_json": json.dumps(req.exclusions),
+            "terms_json": json.dumps(req.terms), "cancellation_policy": req.cancellation_policy,
+            "itinerary_json": json.dumps(req.itinerary), "min_group_size": req.min_group_size,
+            "max_group_size": req.max_group_size, "booked_count": 0,
+            "is_featured": int(req.is_featured), "is_trending": int(req.is_trending),
+            "is_recommended": int(req.is_recommended), "status": package_status,
+            "booking_deadline_days": req.booking_deadline_days,
+            "created_at": now, "updated_at": now,
+        }
+        if "operator_id" in package_columns:
+            package_values["operator_id"] = target_op_id
+        if "operator_name" in package_columns:
+            package_values["operator_name"] = target_op_name
+        insert_columns = [name for name in package_values if name in package_columns]
+        placeholders = ", ".join(["?"] * len(insert_columns))
+        c.execute(
+            f"INSERT INTO packages ({', '.join(insert_columns)}) VALUES ({placeholders})",
+            [package_values[name] for name in insert_columns],
+        )
 
         # Insert departures if provided
         for d in req.departure_dates:
@@ -542,9 +551,10 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
             updates.append("status = 'DRAFT'")
         if req.booking_deadline_days is not None:
             updates.append("booking_deadline_days = ?"); params.append(req.booking_deadline_days)
-        if is_admin and req.operator_id is not None:
+        package_columns = {str(item["name"]) for item in c.execute("PRAGMA table_info(packages)").fetchall()}
+        if is_admin and req.operator_id is not None and "operator_id" in package_columns:
             updates.append("operator_id = ?"); params.append(req.operator_id.strip())
-        if is_admin and req.operator_name is not None:
+        if is_admin and req.operator_name is not None and "operator_name" in package_columns:
             updates.append("operator_name = ?"); params.append(req.operator_name.strip())
 
         updates.append("updated_at = ?")
