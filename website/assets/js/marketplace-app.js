@@ -2,7 +2,7 @@
 "use strict";
 const CFG=window.ROAMINGIQ_CONFIG||{},API=(CFG.apiBase||"/api/v1").replace(/\/$/,"");
 let publicServiceAvailability={group:true,packages:true};
-async function refreshPublicServiceAvailability(){try{const response=await api("/admin/services/public",{auth:false});if(!response.ok)throw Error("Service status unavailable");const data=await response.json();publicServiceAvailability={...publicServiceAvailability,...(data.services||{})}}catch(error){console.warn("RoamingIQ service controls could not be loaded",error.message)}}
+async function refreshPublicServiceAvailability(){try{const data=await api("/admin/services/public",{auth:false});publicServiceAvailability={...publicServiceAvailability,...(data.services||{})}}catch(error){console.warn("RoamingIQ service controls could not be loaded",error.message)}}
 const state={token:"",user:null,adminToken:"",branding:{},packages:[],adminPackages:[],bookings:[],users:[],operators:[],settings:{},authMode:"login",adsAccepted:false};
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
