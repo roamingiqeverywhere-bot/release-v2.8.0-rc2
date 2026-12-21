@@ -183,7 +183,7 @@ class TestAdminOperatorAuthRepair(unittest.TestCase):
         token = active_login["token"]
 
         # Suspend the admin account
-        asyncio.run(update_user_status(admin_id, StatusUpdateRequest(status="SUSPENDED", reason="Security review")))
+        asyncio.run(update_user_status(admin_id, StatusUpdateRequest(status="SUSPENDED", reason="Security review"), admin_auth=asyncio.run(require_admin_key(authorization=f"Bearer {token}"))))
 
         # Subsequent login attempt must fail with HTTP 403
         with self.assertRaises(HTTPException) as login_ctx:
@@ -238,7 +238,7 @@ class TestAdminOperatorAuthRepair(unittest.TestCase):
         self.assertTrue(any(o["id"] == op_id and o["status"] == "SUBMITTED" for o in ops_list))
 
         approve_res = asyncio.run(
-            update_operator_status(op_id, StatusUpdateRequest(status="APPROVED", reason="KYC verified"))
+            update_operator_status(op_id, StatusUpdateRequest(status="APPROVED", reason="KYC verified"), admin_auth=asyncio.run(require_admin_key(authorization=admin_bearer)))
         )
         self.assertEqual(approve_res["status"], "SUCCESS")
         self.assertEqual(approve_res["new_status"], "APPROVED")
