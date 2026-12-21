@@ -19,7 +19,7 @@ except ImportError:
 from ...core.db import connect
 from ...core.admin_permissions import require_superadmin
 from ...core.admin_rbac import ASSIGNABLE_ADMIN_PERMISSIONS
-from ...core.auth import log_security_event
+from ...core.auth import log_security_event_strict
 
 router = APIRouter(prefix="/admin/rbac", tags=["Admin RBAC"])
 
@@ -61,7 +61,7 @@ async def grant_permission(body: PermissionGrantRequest, actor: Dict[str, Any] =
               granted_by=excluded.granted_by, granted_at=excluded.granted_at,
               updated_at=excluded.updated_at, is_active=1""",
             (staff_user_id, permission_key, actor["user_id"], now, now))
-    log_security_event("ADMIN_PERMISSION_GRANTED", actor["user_id"], "SUPERADMIN", "SUCCESS",
+    log_security_event_strict("ADMIN_PERMISSION_GRANTED", actor["user_id"], "SUPERADMIN", "SUCCESS",
         f"Granted {permission_key} to staff {staff_user_id}", target_resource_id=staff_user_id)
     return {"status":"SUCCESS","staff_user_id":staff_user_id,"permission_key":permission_key,"is_active":True}
 
@@ -77,6 +77,6 @@ async def revoke_permission(body: PermissionGrantRequest, actor: Dict[str, Any] 
             WHERE staff_user_id=? AND permission_key=? AND is_active=1""",
             (now, staff_user_id, permission_key))
         changed = getattr(result, "rowcount", 0)
-    log_security_event("ADMIN_PERMISSION_REVOKED", actor["user_id"], "SUPERADMIN", "SUCCESS",
+    log_security_event_strict("ADMIN_PERMISSION_REVOKED", actor["user_id"], "SUPERADMIN", "SUCCESS",
         f"Revoked {permission_key} from staff {staff_user_id}", target_resource_id=staff_user_id)
     return {"status":"SUCCESS","staff_user_id":staff_user_id,"permission_key":permission_key,"revoked":bool(changed)}
