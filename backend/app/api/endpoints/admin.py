@@ -365,11 +365,18 @@ async def get_business_reports(
             tuple(booking_params),
         )
 
-        revenue_row = c.execute(
-            f"SELECT SUM(amount_paid_inr) s FROM bookings WHERE status IN ('CONFIRMED', 'PAID'){bw_and}",
-            tuple(booking_params),
-        ).fetchone()
-        gross_gmv = int(revenue_row["s"]) if revenue_row and revenue_row["s"] else 0
+        try:
+            booking_columns = {str(r["name"]) for r in c.execute("PRAGMA table_info(bookings)").fetchall()}
+            if {"amount_paid_inr", "status", "created_at"}.issubset(booking_columns):
+                revenue_row = c.execute(
+                    f"SELECT SUM(amount_paid_inr) s FROM bookings WHERE status IN ('CONFIRMED', 'PAID'){bw_and}",
+                    tuple(booking_params),
+                ).fetchone()
+                gross_gmv = int(revenue_row["s"]) if revenue_row and revenue_row["s"] else 0
+            else:
+                gross_gmv = 0
+        except Exception:
+            gross_gmv = 0
 
         ledger_where = []
         ledger_params: List[Any] = []
