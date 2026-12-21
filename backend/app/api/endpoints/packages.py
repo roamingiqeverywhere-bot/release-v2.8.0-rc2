@@ -196,16 +196,28 @@ async def list_packages(
         params.extend([limit, offset])
         rows = c.execute(query, params).fetchall()
 
+        # Fetch departures for the complete page in one query. The former
+        # per-package query caused an N+1 round-trip pattern on the admin inventory
+        # screen and could exceed the edge gateway's upstream request deadline.
+        package_ids = [str(dict(row)["id"]) for row in rows]
+        departures_by_package = {package_id: [] for package_id in package_ids}
+        if package_ids:
+            placeholders = ", ".join(["?"] * len(package_ids))
+            departure_rows = c.execute(
+                "SELECT package_id, departure_date, available_slots, total_capacity, status "
+                f"FROM package_departures WHERE package_id IN ({placeholders}) "
+                "ORDER BY package_id ASC, departure_date ASC",
+                package_ids,
+            ).fetchall()
+            for departure in departure_rows:
+                item = dict(departure)
+                departures_by_package.setdefault(str(item["package_id"]), []).append(item)
+
         result = []
         for r in rows:
             pkg_dict = dict(r)
             pkg_id = pkg_dict["id"]
-            
-            # Attach departures
-            deps = c.execute(
-                "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
-                (pkg_id,)
-            ).fetchall()
+            deps = departures_by_package.get(str(pkg_id), [])
             booking_state = _package_booking_state(c, pkg_id, deps)
 
             result.append({
