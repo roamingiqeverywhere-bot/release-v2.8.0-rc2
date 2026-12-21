@@ -76,3 +76,42 @@
 #trips .trip-filter{flex-wrap:wrap;align-items:center}
 #trips .trip-filter select{flex:1 1 170px;min-width:170px;max-width:100%}
 @media(max-width:575.98px){#trips .trip-filter{width:100%}#trips .trip-filter select{flex:1 1 100%;width:100%;min-width:0}}
+
+
+/* Package detail: editorial layout with clear trip information and enquiry path. */
+#bookingModal .modal-dialog{max-width:920px}
+#bookingModal .modal-body{padding:clamp(16px,3vw,28px)}
+#bookingSummary{color:#243941}
+.package-detail-hero{display:grid;grid-template-columns:minmax(180px,.78fr) minmax(0,1.22fr);gap:20px;align-items:stretch}
+.package-detail-cover{min-height:230px;overflow:hidden;border-radius:18px;background:#f2ede5}
+.package-detail-cover img{width:100%;height:100%;min-height:230px;object-fit:cover}
+.package-detail-overview{padding:4px 0}
+.package-detail-kicker{color:#b96a21;font-size:.68rem;font-weight:800;letter-spacing:.11em;text-transform:uppercase}
+.package-detail-overview h5{margin:8px 0;font:800 clamp(1.2rem,2.5vw,1.75rem)/1.2 Manrope,sans-serif;color:#20343e}
+.package-detail-overview>p{color:#68777b;font-size:.9rem;line-height:1.65}
+.package-detail-price{margin:12px 0;color:#20343e;font:800 1.55rem Manrope,sans-serif}
+.package-detail-price small{font:600 .75rem 'DM Sans',sans-serif;color:#788489}
+.package-detail-facts{display:flex;flex-wrap:wrap;gap:9px}
+.package-detail-facts span{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border-radius:9px;background:#f7f4ee;color:#52636a;font-size:.72rem}
+.package-detail-facts i{color:#c87525}
+.package-detail-gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0}
+.package-detail-gallery img{width:100%;height:105px;object-fit:cover;border-radius:11px;background:#f1eee8}
+.package-detail-section{margin-top:20px;padding-top:17px;border-top:1px solid #eee9e1}
+.package-detail-section h6{margin:0 0 12px;color:#20343e;font:800 .94rem Manrope,sans-serif}
+.package-detail-columns{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.package-detail-list{padding-left:1.1rem;margin:0;color:#65747a;font-size:.82rem;line-height:1.7}
+.package-detail-list li{padding-left:3px;margin:3px 0}
+.package-highlight-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.package-highlight-grid span{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:10px;background:#fff7ed;color:#465960;font-size:.78rem}
+.package-highlight-grid i{color:#bf7025}
+.package-itinerary{display:grid;gap:10px}
+.package-itinerary-day{display:grid;grid-template-columns:58px minmax(0,1fr);gap:12px;padding:13px;border:1px solid #eee9e1;border-radius:12px;background:#fff}
+.package-day-number{padding-top:2px;color:#b96a21;font-size:.61rem;font-weight:900;letter-spacing:.06em}
+.package-itinerary-day strong{color:#2a4048;font-size:.86rem}
+.package-itinerary-day p{margin:5px 0;color:#69777c;font-size:.78rem;line-height:1.55}
+.package-faq{padding:11px 0;border-bottom:1px solid #eee9e1}
+.package-faq summary{color:#30464e;font-size:.82rem;font-weight:700;cursor:pointer}
+.package-faq p{margin:8px 0 0;color:#6b797e;font-size:.78rem;line-height:1.6}
+.package-request-note{display:flex;gap:10px;margin-top:20px;padding:13px;border-radius:12px;background:#edf5ef;color:#486653;font-size:.76rem;line-height:1.55}
+.package-request-note i{font-size:1rem}
+@media(max-width:575.98px){#bookingModal .modal-dialog{margin:0;min-height:100%}#bookingModal .modal-content{min-height:100vh;border-radius:0}.package-detail-hero{grid-template-columns:1fr;gap:12px}.package-detail-cover,.package-detail-cover img{height:190px;min-height:190px}.package-detail-gallery{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.package-detail-gallery img{height:82px}.package-detail-columns{grid-template-columns:1fr;gap:0}.package-highlight-grid{grid-template-columns:1fr}.package-detail-facts{gap:6px}.package-detail-facts span{font-size:.68rem}.package-itinerary-day{grid-template-columns:48px minmax(0,1fr);gap:8px}}
