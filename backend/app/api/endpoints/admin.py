@@ -127,7 +127,7 @@ async def list_users():
     return users
 
 @router.post("/users/{user_id}/status", dependencies=[Depends(require_admin_permission("users.manage"))])
-async def update_user_status(user_id: str, body: StatusUpdateRequest, admin_auth: Dict[str, Any] = Depends(require_admin_permission("users.manage"))):
+async def update_user_status(user_id: str, body: StatusUpdateRequest, admin_auth: Dict[str, Any] = Depends(require_admin_key)):
     target_status = body.status.upper()
     if target_status not in ("ACTIVE", "SUSPENDED"):
         raise HTTPException(status_code=422, detail="User status must be ACTIVE or SUSPENDED")
@@ -296,7 +296,7 @@ async def admin_create_operator(
     }
 
 @router.post("/operators/{operator_id}/status", dependencies=[Depends(require_admin_permission("operators.manage"))])
-async def update_operator_status(operator_id: str, body: StatusUpdateRequest, admin_auth: Dict[str, Any] = Depends(require_admin_permission("operators.manage"))):
+async def update_operator_status(operator_id: str, body: StatusUpdateRequest, admin_auth: Dict[str, Any] = Depends(require_admin_key)):
     target_status = body.status.upper()
     if target_status not in ("APPROVED", "SUBMITTED", "SUSPENDED", "REJECTED"):
         raise HTTPException(status_code=422, detail="Operator status must be APPROVED, SUBMITTED, SUSPENDED, or REJECTED")
