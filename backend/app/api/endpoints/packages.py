@@ -26,7 +26,7 @@ except ImportError:
             return self.__dict__
 
 from ...core.db import connect
-from ...core.auth import get_current_user, check_owner_or_admin, require_admin_key, HTTPException
+from ...core.auth import get_current_user, check_owner_or_admin, require_admin_key, HTTPException, log_security_event_strict
 from ...core.cache import cache
 
 router = APIRouter(prefix="/packages", tags=["Travel Packages Management"])
@@ -422,13 +422,15 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
             """, (dep_id, pkg_id, d, req.max_group_size, req.max_group_size))
 
         cache.clear()
-        return {
-            "status": "SUCCESS",
-            "package_id": pkg_id,
-            "operator_id": target_op_id,
-            "operator_name": target_op_name,
-            "message": "Package created successfully"
-        }
+    log_security_event_strict("PACKAGE_CREATED", str(current_user.get("user_id") or current_user.get("sub") or op_id or "unknown"),
+        role or "OPERATOR", "SUCCESS", f"Created package {pkg_id} with status {package_status}", target_resource_id=pkg_id)
+    return {
+        "status": "SUCCESS",
+        "package_id": pkg_id,
+        "operator_id": target_op_id,
+        "operator_name": target_op_name,
+        "message": "Package created successfully"
+    }
 
 @router.post("/{package_id}/duplicate", dependencies=[Depends(get_current_user)])
 async def duplicate_package(package_id: str, current_user: dict = Depends(get_current_user)):
@@ -475,7 +477,9 @@ async def duplicate_package(package_id: str, current_user: dict = Depends(get_cu
             orig["booking_deadline_days"], target_op_id or "", target_op_name or "", now, now
         ))
 
-        return {"status": "SUCCESS", "new_package_id": new_id, "title": new_title}
+    log_security_event_strict("PACKAGE_DUPLICATED", str(current_user.get("user_id") or current_user.get("sub") or op_id or "unknown"),
+        role or "OPERATOR", "SUCCESS", f"Duplicated package {package_id} as {new_id}", target_resource_id=new_id)
+    return {"status": "SUCCESS", "new_package_id": new_id, "title": new_title}
 
 @router.put("/{package_id}", dependencies=[Depends(get_current_user)])
 async def update_package(package_id: str, req: PackageUpdateRequest, current_user: dict = Depends(get_current_user)):
@@ -590,7 +594,9 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                 )
         cache.clear()
 
-        return {"status": "SUCCESS", "message": "Package updated successfully"}
+    log_security_event_strict("PACKAGE_UPDATED", str(current_user.get("user_id") or current_user.get("sub") or op_id or "unknown"),
+        role or "OPERATOR", "SUCCESS", f"Updated package {package_id}", target_resource_id=package_id)
+    return {"status": "SUCCESS", "message": "Package updated successfully"}
 
 @router.delete("/{package_id}", dependencies=[Depends(get_current_user)])
 async def delete_package(package_id: str, current_user: dict = Depends(get_current_user)):
@@ -612,7 +618,10 @@ async def delete_package(package_id: str, current_user: dict = Depends(get_curre
 
         c.execute("UPDATE packages SET status = 'ARCHIVED', updated_at = ? WHERE id = ?", (time.time(), package_id))
         cache.clear()
-        return {"status": "SUCCESS", "message": "Package archived"}
+
+    log_security_event_strict("PACKAGE_ARCHIVED", str(current_user.get("user_id") or current_user.get("sub") or op_id or "unknown"),
+        role or "OPERATOR", "SUCCESS", f"Archived package {package_id}; record retained", target_resource_id=package_id)
+    return {"status": "SUCCESS", "message": "Package archived"}
 
 
 # Reusable Maharashtra package blueprints. These are created as DRAFT records
