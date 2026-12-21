@@ -338,10 +338,21 @@ async def get_business_reports(
     bw_only = (" WHERE " + " AND ".join(booking_where)) if booking_where else ""
 
     def _safe_count(c, sql: str, params: tuple = ()) -> int:
+        # A failed optional-table query aborts the active PostgreSQL transaction.
+        # Isolate each defensive report query so one missing legacy table cannot
+        # poison every subsequent metric query on the same connection.
+        savepoint = "admin_report_count_guard"
         try:
+            c.execute(f"SAVEPOINT {savepoint}")
             row = c.execute(sql, params).fetchone()
+            c.execute(f"RELEASE SAVEPOINT {savepoint}")
             return int(row[0] or 0) if row else 0
         except Exception:
+            try:
+                c.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                c.execute(f"RELEASE SAVEPOINT {savepoint}")
+            except Exception:
+                pass
             return 0
 
     with connect() as c:
@@ -422,21 +433,27 @@ async def get_business_reports(
         open_support = _safe_count(c, "SELECT COUNT(*) n FROM support_threads WHERE status IN ('OPEN', 'IN_PROGRESS')")
         pending_reports = _safe_count(c, "SELECT COUNT(*) n FROM content_reports WHERE status='PENDING'")
 
-        try:
-            status_breakdown = c.execute(
-                f"SELECT status, COUNT(*) count FROM bookings{bw_only} GROUP BY status",
-                tuple(booking_params),
-            ).fetchall()
-        except Exception:
-            status_breakdown = []
-
-        try:
-            recent_rows = c.execute(
-                "SELECT id, timestamp, event_type, user_id, actor_role, status, details FROM security_audit_logs ORDER BY id DESC LIMIT 15"
-            ).fetchall()
-            recent_activities = [dict(r) for r in recent_rows]
-        except Exception:
-            recent_activities = []
+        status_breakdown = []
+        recent_activities = []
+        # Keep optional reporting queries isolated on PostgreSQL as well.
+        for query_name, query_sql, query_params in (
+            ("admin_report_status_breakdown", f"SELECT status, COUNT(*) AS count FROM bookings{bw_only} GROUP BY status", tuple(booking_params)),
+            ("admin_report_recent_activity", "SELECT id, timestamp, event_type, user_id, actor_role, status, details FROM security_audit_logs ORDER BY id DESC LIMIT 15", ()),
+        ):
+            try:
+                c.execute(f"SAVEPOINT {query_name}")
+                result_rows = c.execute(query_sql, query_params).fetchall()
+                c.execute(f"RELEASE SAVEPOINT {query_name}")
+                if query_name == "admin_report_status_breakdown":
+                    status_breakdown = result_rows
+                else:
+                    recent_activities = [dict(r) for r in result_rows]
+            except Exception:
+                try:
+                    c.execute(f"ROLLBACK TO SAVEPOINT {query_name}")
+                    c.execute(f"RELEASE SAVEPOINT {query_name}")
+                except Exception:
+                    pass
 
     pending_approvals_total = pending_ops + pending_upi + pending_stays + pending_transport + pending_media
 
