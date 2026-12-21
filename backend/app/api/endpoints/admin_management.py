@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from ...core.db import connect
 from ...core.auth import require_admin_key, hash_password, log_security_event
+from ...core.admin_rbac import has_admin_permission
 from ...core.admin_permissions import require_superadmin
 
 router = APIRouter(prefix="/admin/management", tags=["Admin User and Staff Management"])
@@ -46,7 +47,7 @@ def _require_operator_manager(actor: Dict[str, Any]) -> str:
             raise HTTPException(status_code=403, detail="Administrator access required")
         grant = c.execute("""SELECT 1 FROM admin_permission_grants
             WHERE staff_user_id=? AND permission_key='operators.manage' AND is_active=1""", (actor_id,)).fetchone()
-        if not grant:
+        if not grant and not has_admin_permission(role, "operators.manage"):
             raise HTTPException(status_code=403, detail="The operators.manage permission is required")
     return actor_id
 
