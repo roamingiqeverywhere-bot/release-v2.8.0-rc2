@@ -66,3 +66,12 @@ test("admin package catalogue explains the publishing workflow and keeps the pac
   assert.equal(page.includes('data-admin-tab="payments"'), false);
   assert.equal(page.includes('data-admin-tab="ads"'), false);
 });
+
+
+test("footer legal links resolve to the published policy pages", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(page, /href="\/privacy\//);
+  assert.match(page, /href="\/terms\//);
+  assert.equal(page.includes('href="#privacy"'), false);
+  assert.equal(page.includes('href="#terms"'), false);
+});
