@@ -66,4 +66,5 @@ ASSIGNABLE_ADMIN_PERMISSIONS = frozenset({
     "refunds.manage", "reports.financial.read", "reports.operational.read", "catalog.read",
     "catalog.manage", "media.read", "media.manage", "community.read", "community.moderate",
     "inventory.read", "inventory.manage", "support.read", "support.manage", "system.alerts.read",
+    "system.alerts.manage", "system.settings.manage", "notifications.manage", "memberships.manage",
 })
