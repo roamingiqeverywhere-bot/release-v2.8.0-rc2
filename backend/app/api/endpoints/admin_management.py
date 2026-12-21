@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from ...core.db import connect
 from ...core.auth import require_admin_key, hash_password, log_security_event
+from ...core.admin_permissions import require_admin_permission
 from ...core.admin_rbac import has_admin_permission
 from ...core.admin_permissions import require_superadmin
 
@@ -102,7 +103,7 @@ async def update_staff_status(staff_user_id: str, body: StaffStatusRequest, acto
     return {"status":"SUCCESS","staff_user_id":staff_user_id,"account_status":status}
 
 @router.get("/users/{user_id}/activity")
-async def get_user_activity(user_id: str, actor: Dict[str, Any] = Depends(require_admin_key)):
+async def get_user_activity(user_id: str, actor: Dict[str, Any] = Depends(require_admin_permission("users.read"))):
     _staff_actor_id(actor)
     with connect() as c:
         user = c.execute("SELECT id, full_name, email, role, status, created_at FROM users WHERE id=?", (user_id,)).fetchone()
