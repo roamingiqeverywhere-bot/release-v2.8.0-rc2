@@ -1144,6 +1144,7 @@ DEFAULT_BRANDING_CONFIG: Dict[str, Any] = {
     "website_activities_enabled": True,
     "website_ai_search_enabled": True,
     "website_search_enabled": True,
+    "website_section_visibility": {"how_it_works": True, "experiences": True, "explore": True, "partners": True, "app": True, "contact": True},
     "website_bus_enabled": False,
     "website_stays_enabled": False,
     "website_train_enabled": False,
