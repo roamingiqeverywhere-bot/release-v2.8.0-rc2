@@ -1,6 +1,6 @@
 /* Runtime configuration.
- * Pages branch/commit previews must never call the production API gateway.
- * Until a separate non-production API origin is provisioned, preview API calls fail closed.
+ * Preview pages may read only public published catalogue data from the existing
+ * RoamingIQ API. All authenticated and write operations remain blocked in preview.
  */
 (function () {
   "use strict";
@@ -14,7 +14,6 @@
     brandName: "RoamingIQ"
   }, supplied, {
     previewMode: isPagesPreview,
-    previewApiConfigured: false,
-    ...(isPagesPreview ? { apiBase: "" } : {})
+    previewApiConfigured: isPagesPreview
   });
 })();
