@@ -845,6 +845,51 @@ async def update_platform_settings(
     return {"status": "SUCCESS", "settings": payload, "message": "Platform policy settings saved"}
 
 
+class ServiceAvailabilityRequest(BaseModel):
+    services: Dict[str, bool]
+
+DEFAULT_SERVICE_AVAILABILITY = {
+    "group": True, "packages": True, "activities": True,
+    "bus": False, "stays": False, "trains": False, "flights": False,
+}
+
+@router.get("/services/public")
+async def get_public_service_availability():
+    with connect() as c:
+        row = c.execute("SELECT value_json FROM platform_settings WHERE key='service_availability'").fetchone()
+    services = dict(DEFAULT_SERVICE_AVAILABILITY)
+    if row and row["value_json"]:
+        try:
+            stored = json.loads(row["value_json"])
+            if isinstance(stored, dict):
+                services.update({key: bool(stored[key]) for key in DEFAULT_SERVICE_AVAILABILITY if key in stored})
+        except (TypeError, ValueError):
+            pass
+    return {"status": "SUCCESS", "services": services}
+
+@router.put("/services", dependencies=[Depends(require_admin_key)])
+async def update_service_availability(body: ServiceAvailabilityRequest, admin_auth: Dict[str, Any] = Depends(require_admin_key)):
+    unknown = set(body.services) - set(DEFAULT_SERVICE_AVAILABILITY)
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"Unsupported services: {', '.join(sorted(unknown))}")
+    with connect() as c:
+        row = c.execute("SELECT value_json FROM platform_settings WHERE key='service_availability'").fetchone()
+        services = dict(DEFAULT_SERVICE_AVAILABILITY)
+        if row and row["value_json"]:
+            try:
+                stored = json.loads(row["value_json"])
+                if isinstance(stored, dict):
+                    services.update({key: bool(stored[key]) for key in DEFAULT_SERVICE_AVAILABILITY if key in stored})
+            except (TypeError, ValueError):
+                pass
+        services.update({key: bool(value) for key, value in body.services.items()})
+        c.execute("INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+                  ("service_availability", json.dumps(services), time.time()))
+    cache.clear()
+    actor_id = admin_auth.get("sub") or "admin"
+    log_security_event("SERVICE_AVAILABILITY_UPDATED", actor_id, "ADMIN", "SUCCESS", "Updated shared marketplace service availability")
+    return {"status": "SUCCESS", "services": services}
+
 class FreeItinerariesUpdateRequest(BaseModel):
     destination_ids: List[str]
 
