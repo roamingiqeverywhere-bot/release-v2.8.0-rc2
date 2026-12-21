@@ -35,6 +35,7 @@ _TABLE_PRIMARY_KEYS: Dict[str, List[str]] = {
     "request_windows": ["client_key"],
     "trip_requests": ["id"],
     "users": ["id"],
+    "admin_permission_grants": ["staff_user_id", "permission_key"],
     "operators": ["id"],
     "bookings": ["id"],
     "security_audit_logs": ["id"],
@@ -993,6 +994,16 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
             ip_address TEXT,
             status TEXT NOT NULL, -- SUCCESS, FORBIDDEN, REJECTED, UNAUTHORIZED
             details TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS admin_permission_grants (
+            staff_user_id TEXT NOT NULL,
+            permission_key TEXT NOT NULL,
+            granted_by TEXT NOT NULL,
+            granted_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            PRIMARY KEY (staff_user_id, permission_key)
         );
 
         CREATE TABLE IF NOT EXISTS password_resets (
