@@ -69,7 +69,7 @@ class AdminCreateOperatorRequest(BaseModel):
     password: str
     operator_type: Optional[str] = ""
 
-@router.get("/status")
+@router.get("/status", dependencies=[Depends(require_admin_permission("admin.dashboard.read"))])
 async def get_admin_status(
     admin_auth: Dict[str, Any] = Depends(require_admin_key)
 ):
