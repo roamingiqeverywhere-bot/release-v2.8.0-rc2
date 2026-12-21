@@ -154,7 +154,7 @@ async def create_operator(body: OperatorCreateRequest, actor: Dict[str, Any] = D
 async def update_operator(operator_id: str, body: OperatorUpdateRequest, actor: Dict[str, Any] = Depends(require_admin_key)):
     actor_id = _require_operator_manager(actor)
     email = body.contact_email.strip().lower()
-    if not re.match(r"^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", email):
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         raise HTTPException(status_code=422, detail="Enter a valid operator email")
     with connect() as c:
         row = c.execute("SELECT id FROM operators WHERE id=?", (operator_id,)).fetchone()
