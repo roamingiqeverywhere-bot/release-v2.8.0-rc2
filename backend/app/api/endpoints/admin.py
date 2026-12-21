@@ -103,7 +103,7 @@ async def list_admin_bookings(limit: int = 100, offset: int = 0):
 async def list_users():
     """Return platform accounts without assuming optional columns were migrated."""
     with connect() as c:
-        users = [dict(r) for r in c.execute("SELECT * FROM users ORDER BY created_at DESC").fetchall()]
+        users = [dict(r) for r in c.execute("""SELECT id, email, full_name, phone, role, status, created_at FROM users ORDER BY created_at DESC""").fetchall()]
         wallet_columns = {str(r["name"]) for r in c.execute("PRAGMA table_info(user_wallets)").fetchall()}
         wallets = {}
         if "user_id" in wallet_columns:
@@ -236,7 +236,7 @@ async def admin_allot_wallet(
 @router.get("/operators", dependencies=[Depends(require_admin_permission("operators.read"))])
 async def list_operators():
     with connect() as c:
-        rows = c.execute("SELECT * FROM operators ORDER BY created_at DESC").fetchall()
+        rows = c.execute("""SELECT id, business_name, category, operator_type, contact_name, contact_email, status, created_at FROM operators ORDER BY created_at DESC""").fetchall()
     result = []
     for row in rows:
         item = dict(row)
