@@ -319,7 +319,7 @@ async function loadAdminSubscriptions(){
   const data=await api("/admin/membership-stats");
   const controlsReady=Number(data.membership_admin_control_version||0)>=2;
   state.membershipAdminControlsReady=controlsReady;
-  $("#membershipGrantForm")?.classList.toggle("d-none",!controlsReady);
+  $("#membershipGrantCard")?.classList.toggle("d-none",!controlsReady);
   if(!controlsReady&&$("#adminMembershipStatus"))$("#adminMembershipStatus").textContent="Subscription grants and cancellations will activate after the backend release. Plan editing and existing subscription review are available now.";
   const returnedPlans=data.plans||[];
   const plansById=Object.fromEntries(DEFAULT_ITINERARY_PLANS.map(p=>[p.plan_id,p]));
