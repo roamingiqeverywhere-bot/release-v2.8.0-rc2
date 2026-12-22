@@ -410,6 +410,60 @@ def _membership_expiry_timestamp(
     return renewal_base + duration_seconds
 
 
+def has_active_itinerary_subscription(user_id: str, now: Optional[float] = None) -> bool:
+    """Return whether a user has a currently valid itinerary pass.
+
+    Prefer the expiry-aware subscription row. Fall back to legacy entitlements so
+    existing customers keep only the remaining duration they originally purchased.
+    """
+    uid = str(user_id or "").strip()
+    if not uid:
+        return False
+    current_time = float(now if now is not None else time.time())
+    legacy_durations = {"plan_lifetime": 36500}
+    with connect() as c:
+        subscription = c.execute(
+            "SELECT status, expires_at FROM user_subscriptions WHERE user_id=?",
+            (uid,),
+        ).fetchone()
+        if subscription:
+            sub = dict(subscription)
+            try:
+                if str(sub.get("status") or "").upper() == "ACTIVE" and float(sub.get("expires_at") or 0) > current_time:
+                    return True
+            except (TypeError, ValueError):
+                pass
+
+        entitlements = c.execute(
+            """
+            SELECT plan_id, granted_at
+            FROM membership_entitlements
+            WHERE user_id=? AND UPPER(status)='ACTIVE'
+            ORDER BY granted_at DESC
+            """,
+            (uid,),
+        ).fetchall()
+        for row in entitlements:
+            entitlement = dict(row)
+            plan_id = str(entitlement.get("plan_id") or "").strip()
+            plan_row = c.execute(
+                "SELECT duration_days FROM membership_plans WHERE plan_id=?",
+                (plan_id,),
+            ).fetchone()
+            fallback_plan = MEMBERSHIP_PLANS.get(plan_id, {})
+            duration_days = int(
+                (plan_row["duration_days"] if plan_row else fallback_plan.get("duration_days"))
+                or legacy_durations.get(plan_id, 0)
+            )
+            try:
+                granted_at = float(entitlement.get("granted_at") or 0)
+            except (TypeError, ValueError):
+                granted_at = 0.0
+            if duration_days > 0 and granted_at + duration_days * 86400 > current_time:
+                return True
+    return False
+
+
 def _record_paid_settlement_in_tx(
     c,
     booking: Dict[str, Any],
