@@ -350,11 +350,23 @@ async def initiate_paypur_payment(
                     authoritative_amount = base_amt
             elif category == "MEMBERSHIP" and (body.plan_id or bk_dict.get("sub_item_id") or bk_dict.get("item_id")):
                 pid = body.plan_id or bk_dict.get("sub_item_id") or bk_dict.get("item_id")
-                plan = MEMBERSHIP_PLANS.get(pid)
-                if plan:
-                    authoritative_amount = float(plan["price_inr"])
+                plan_row = c.execute(
+                    "SELECT price_inr, title, is_active FROM membership_plans WHERE plan_id=?",
+                    (pid,),
+                ).fetchone()
+                if plan_row:
+                    plan_data = dict(plan_row)
+                    if not bool(plan_data.get("is_active", 1)):
+                        raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
+                    authoritative_amount = float(plan_data.get("price_inr") or 0)
+                    item_title = plan_data.get("title") or item_title
                 else:
-                    authoritative_amount = base_amt
+                    plan = MEMBERSHIP_PLANS.get(pid)
+                    if plan:
+                        authoritative_amount = float(plan["price_inr"])
+                        item_title = plan["title"]
+                    else:
+                        authoritative_amount = base_amt
             else:
                 authoritative_amount = base_amt
         else:
