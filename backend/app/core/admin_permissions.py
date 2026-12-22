@@ -91,7 +91,9 @@ def require_admin_permission(permission: str):
             raise HTTPException(status_code=403, detail="Staff account is not registered")
         role = str(staff["role"] or "").strip().upper()
         status = str(staff["status"] or "ACTIVE").strip().upper()
-        allowed = bool(grant) if role == "ADMIN" else has_admin_permission(role, permission)
+        # Honor the centralized role defaults first; explicit grants extend ADMIN access.
+        # SUPERADMIN remains governed by the wildcard role policy.
+        allowed = has_admin_permission(role, permission) or (role == "ADMIN" and bool(grant))
         if status != "ACTIVE" or not allowed:
             log_security_event("ADMIN_PERMISSION_DENIED", actor_id, role, "FORBIDDEN", f"Permission denied: {permission}")
             raise HTTPException(status_code=403, detail="Insufficient administrator permission")
