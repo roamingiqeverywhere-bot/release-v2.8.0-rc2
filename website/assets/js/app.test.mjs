@@ -93,5 +93,5 @@ test("customer package and itinerary pass checkout use the verified PayPur flow"
   assert.match(source, /async function startMembershipCheckout\(/);
   const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   assert.match(page, /id="itinerary-plans"/);
-  assert.match(page, /data-membership-plan/);
+  assert.match(source, /data-membership-plan=/);
 });
