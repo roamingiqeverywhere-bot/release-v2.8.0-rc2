@@ -606,6 +606,10 @@ async def get_my_memberships(current_user: Dict[str, Any] = Depends(get_current_
             "SELECT * FROM membership_entitlements WHERE user_id=? ORDER BY granted_at DESC",
             (user_id,),
         ).fetchall()
+        subscription_row = c.execute(
+            "SELECT * FROM user_subscriptions WHERE user_id=?",
+            (user_id,),
+        ).fetchone()
         pending_rows = c.execute(
             """
             SELECT b.id AS booking_id, b.item_id AS plan_id, b.item_title, b.amount_paid_inr,
@@ -622,6 +626,7 @@ async def get_my_memberships(current_user: Dict[str, Any] = Depends(get_current_
         "status": "SUCCESS",
         "user_id": user_id,
         "active_entitlements": [dict(r) for r in ent_rows],
+        "current_subscription": dict(subscription_row) if subscription_row else None,
         "membership_orders": [dict(r) for r in pending_rows],
     }
 
