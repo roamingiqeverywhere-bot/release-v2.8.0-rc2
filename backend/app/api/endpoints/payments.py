@@ -46,30 +46,43 @@ from ...services.firestore_sync import firestore_sync
 
 router = APIRouter(prefix="/payments", tags=["Payments & Webhooks"])
 
+# Subscription access is time-based; legacy trip-credit allowances are disabled.
 MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
+    "plan_daily": {
+        "plan_id": "plan_daily",
+        "title": "Daily Itinerary Pass",
+        "price_inr": 99,
+        "duration_days": 1,
+        "credits": 0,
+        "description": "Access RoamingIQ itinerary search and custom trip request support for one day.",
+        "features": ["Itinerary search", "Custom trip request support"],
+    },
     "plan_monthly": {
         "plan_id": "plan_monthly",
-        "title": "Monthly Explorer Plan",
-        "price_inr": 499,
+        "title": "Monthly Itinerary Pass",
+        "price_inr": 999,
         "duration_days": 30,
-        "credits": 3,
-        "description": "Unlock curated itineraries, member discounts, and 3 priority trip credits for 30 days.",
+        "credits": 0,
+        "description": "Access RoamingIQ itinerary search and custom trip request support for 30 days.",
+        "features": ["Itinerary search", "Custom trip request support"],
     },
     "plan_six_month": {
         "plan_id": "plan_six_month",
-        "title": "6-Month Explorer Plan",
-        "price_inr": 1999,
-        "duration_days": 180,
-        "credits": 12,
-        "description": "Half-year adventure pass with priority concierge, festival deals, and 12 trip credits.",
-    },
-    "plan_lifetime": {
-        "plan_id": "plan_lifetime",
-        "title": "Lifetime RoamingIQ VIP",
+        "title": "6-Month Itinerary Pass",
         "price_inr": 4999,
-        "duration_days": 36500,
-        "credits": 999,
-        "description": "Lifetime unlimited AI itinerary concierge, offline guides, and VIP group-trip access.",
+        "duration_days": 180,
+        "credits": 0,
+        "description": "Access RoamingIQ itinerary search and custom trip request support for 180 days.",
+        "features": ["Itinerary search", "Custom trip request support"],
+    },
+    "plan_yearly": {
+        "plan_id": "plan_yearly",
+        "title": "1-Year Itinerary Pass",
+        "price_inr": 10999,
+        "duration_days": 365,
+        "credits": 0,
+        "description": "Access RoamingIQ itinerary search and custom trip request support for 365 days.",
+        "features": ["Itinerary search", "Custom trip request support"],
     },
 }
 
@@ -381,6 +394,22 @@ async def _require_verified_admin_jwt(
     return merged
 
 
+def _membership_expiry_timestamp(
+    existing_status: Optional[str],
+    existing_expires_at: Optional[float],
+    duration_days: int,
+    now: float,
+) -> float:
+    """Extend an active subscription, or start a fresh term when expired/cancelled."""
+    duration_seconds = max(1, int(duration_days)) * 86400
+    try:
+        current_expiry = float(existing_expires_at or 0)
+    except (TypeError, ValueError):
+        current_expiry = 0.0
+    renewal_base = current_expiry if str(existing_status or "").upper() == "ACTIVE" and current_expiry > now else now
+    return renewal_base + duration_seconds
+
+
 def _record_paid_settlement_in_tx(
     c,
     booking: Dict[str, Any],
@@ -467,6 +496,41 @@ def _record_paid_settlement_in_tx(
             ))
             existing_ent = c.execute("SELECT * FROM membership_entitlements WHERE id=?", (ent_id,)).fetchone()
         entitlement_dict = dict(existing_ent) if existing_ent else None
+        if cat == "MEMBERSHIP":
+            plan_id = str(booking.get("item_id") or "").strip()
+            plan_row = c.execute(
+                "SELECT duration_days FROM membership_plans WHERE plan_id=?",
+                (plan_id,),
+            ).fetchone()
+            fallback_plan = MEMBERSHIP_PLANS.get(plan_id, {})
+            duration_days = int(
+                (plan_row["duration_days"] if plan_row else fallback_plan.get("duration_days")) or 0
+            )
+            if duration_days < 1:
+                raise ValueError(f"Membership plan '{plan_id}' has no valid subscription duration.")
+            existing_subscription = c.execute(
+                "SELECT status, expires_at FROM user_subscriptions WHERE user_id=?",
+                (booking["user_id"],),
+            ).fetchone()
+            existing_subscription = dict(existing_subscription) if existing_subscription else {}
+            expires_at = _membership_expiry_timestamp(
+                existing_subscription.get("status"),
+                existing_subscription.get("expires_at"),
+                duration_days,
+                now,
+            )
+            c.execute(
+                """
+                INSERT INTO user_subscriptions (user_id, plan_id, status, expires_at, created_at)
+                VALUES (?, ?, 'ACTIVE', ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    plan_id=excluded.plan_id,
+                    status='ACTIVE',
+                    expires_at=excluded.expires_at,
+                    created_at=excluded.created_at
+                """,
+                (booking["user_id"], plan_id, expires_at, now),
+            )
         if cat == "ITINERARY" and booking.get("item_id"):
             c.execute(
                 "INSERT OR IGNORE INTO user_unlocks (user_id, destination_id, unlocked_at) VALUES (?, ?, ?)",
