@@ -6,3 +6,7 @@ ALTER TABLE payment_gateway_settings
 
 ALTER TABLE payment_gateway_settings
     ADD COLUMN IF NOT EXISTS paypur_base_url TEXT;
+
+-- Mark admin-saved plan rows as part of the new time-based itinerary catalogue.
+ALTER TABLE membership_plans
+    ADD COLUMN IF NOT EXISTS catalog_version INTEGER DEFAULT 2;
