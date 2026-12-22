@@ -624,30 +624,26 @@ async def credentials_status():
 @router.get("/memberships/plans")
 async def list_membership_plans():
     """Returns authoritative server-side RoamingIQ membership plans and pricing from the database."""
+    plans_by_id = {plan_id: dict(plan) for plan_id, plan in MEMBERSHIP_PLANS.items()}
     try:
         with connect() as c:
-            rows = c.execute("SELECT * FROM membership_plans WHERE is_active=1 ORDER BY price_inr ASC").fetchall()
-            if rows:
-                plans = []
-                for r in rows:
-                    d = dict(r)
-                    try:
-                        d["features"] = json.loads(d.pop("features_json", "[]") or "[]")
-                    except Exception:
-                        d["features"] = []
-                    d["is_active"] = bool(d.get("is_active", 1))
-                    plans.append(d)
-                return {
-                    "status": "SUCCESS",
-                    "catalog_version": 2,
-                    "plans": plans,
-                }
+            rows = c.execute("SELECT * FROM membership_plans ORDER BY price_inr ASC").fetchall()
+            for r in rows:
+                d = dict(r)
+                try:
+                    d["features"] = json.loads(d.pop("features_json", "[]") or "[]")
+                except Exception:
+                    d["features"] = []
+                d["is_active"] = bool(d.get("is_active", 1))
+                plans_by_id[str(d.get("plan_id") or "")] = d
     except Exception:
         pass
+    active_plans = [plan for plan in plans_by_id.values() if plan.get("is_active", True)]
+    active_plans.sort(key=lambda plan: int(plan.get("price_inr") or 0))
     return {
         "status": "SUCCESS",
         "catalog_version": 2,
-        "plans": list(MEMBERSHIP_PLANS.values()),
+        "plans": active_plans,
     }
 
 
