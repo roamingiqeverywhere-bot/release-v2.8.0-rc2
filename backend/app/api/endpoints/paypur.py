@@ -58,6 +58,7 @@ from .bookings import (
     expire_stale_package_reservations_once,
 )
 from .payments import (
+    MEMBERSHIP_PLANS as DEFAULT_MEMBERSHIP_PLANS,
     TERMINAL_NON_PAYABLE_STATES as NON_PAYABLE_BOOKING_STATUSES,
     WEBHOOK_STATUS_FAILED,
     WEBHOOK_STATUS_PROCESSED,
@@ -72,9 +73,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["PayPur UPI Gateway"])
 
 MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
-    "plan_monthly": {"price_inr": 499, "title": "Monthly Explorer Plan"},
-    "plan_six_month": {"price_inr": 1999, "title": "6-Month Explorer Plan"},
-    "plan_lifetime": {"price_inr": 4999, "title": "Lifetime RoamingIQ VIP"},
+    plan_id: {"price_inr": int(plan["price_inr"]), "title": str(plan["title"])}
+    for plan_id, plan in DEFAULT_MEMBERSHIP_PLANS.items()
 }
 
 
