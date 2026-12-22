@@ -63,9 +63,11 @@ test("admin package catalogue explains the publishing workflow and keeps the pac
   assert.match(page, /data-admin-tab="activities"/);
   assert.match(page, /data-admin-tab="customers"/);
   assert.match(page, /data-admin-tab="operators"/);
-  assert.equal(page.includes('data-admin-tab="payments"'), false);
-  assert.equal(page.includes('id="admin-payments"'), false);
-  assert.equal(page.includes('data-admin-tab="ads"'), false);
+  assert.match(page, /data-admin-tab="payments"/);
+  assert.match(page, /id="admin-payments"/);
+  assert.match(page, /data-admin-tab="subscriptions"/);
+  assert.match(page, /id="admin-subscriptions"/);
+  assert.match(page, /data-admin-tab="ads"/);
 });
 
 
@@ -78,7 +80,18 @@ test("footer legal links resolve to the published policy pages", () => {
 });
 
 
-test("website admin does not expose payment-ledger UI handlers", () => {
-  assert.equal(source.includes("async function loadAdminPayments("), false);
+test("website admin exposes protected PayPur transaction and subscription controls without a raw ledger endpoint", () => {
+  assert.equal(source.includes("async function loadAdminPayments("), true);
+  assert.equal(source.includes("/admin/payments/paypur/transactions"), true);
+  assert.equal(source.includes("/admin/payments/paypur/metrics"), true);
+  assert.equal(source.includes("async function loadAdminSubscriptions("), true);
   assert.equal(source.includes("/payments/financial-ledger"), false);
+});
+
+test("customer package and itinerary pass checkout use the verified PayPur flow", () => {
+  assert.match(source, /api\("\/payments\/paypur\/initiate"/);
+  assert.match(source, /async function startMembershipCheckout\(/);
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(page, /id="itinerary-plans"/);
+  assert.match(page, /data-membership-plan/);
 });
