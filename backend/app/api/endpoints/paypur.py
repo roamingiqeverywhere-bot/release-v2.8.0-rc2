@@ -1500,6 +1500,7 @@ async def admin_get_paypur_config(
     raw_key = settings.PAYPUR_API_KEY
     masked_key = f"{raw_key[:4]}****{raw_key[-4:]}" if len(raw_key) > 8 else ("****" if raw_key else "")
     return {
+        "config_control_version": 2,
         "primary_gateway": cfg.get("primary_gateway", "PAYPUR"),
         "paypur_enabled": effective["paypur_enabled"],
         "payu_enabled": False,
