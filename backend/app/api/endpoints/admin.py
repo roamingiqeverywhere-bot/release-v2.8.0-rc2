@@ -1207,7 +1207,7 @@ DEFAULT_BRANDING_CONFIG: Dict[str, Any] = {
     "hero_subtitle": "Published destinations, curated packages, and real-time itineraries.",
     "hero_banner_url": "",
     "home_banners": [],
-    "homepage_sections": ["packages", "activities", "ai_search", "itinerary_plans"],
+    "homepage_sections": ["packages", "activities", "ai_search", "itinerary_plans", "how-it-works", "explore", "contact"],
     "website_packages_enabled": True,
     "website_group_packages_enabled": True,
     "website_activities_enabled": True,
