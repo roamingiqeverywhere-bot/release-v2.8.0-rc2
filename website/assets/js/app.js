@@ -259,10 +259,12 @@ async function loadAdminPayments(){
   api("/admin/payments/paypur/transactions"+query),
   api("/admin/payments/paypur/metrics")
  ]);
- const role=String(state.user?.role||"").toUpperCase(),isSuper=role==="SUPERADMIN",canManage=["ADMIN","SUPERADMIN"].includes(role);
- $("#paypurConfigForm")?.classList.toggle("d-none",!canManage);
+ const role=String(state.user?.role||"").toUpperCase(),isSuper=role==="SUPERADMIN";
  if(configResult.status==="fulfilled"){
   const c=configResult.value;
+  const canManage=["ADMIN","SUPERADMIN"].includes(role)&&Number(c.config_control_version||0)>=2;
+  $("#paypurConfigForm")?.classList.toggle("d-none",!canManage);
+  if(!Number(c.config_control_version||0))$("#adminPayPurConfigStatus").textContent="Gateway enable/disable controls will appear after the backend release. Transaction review and reconciliation are available now.";
   $("#adminPayPurStatus").innerHTML='<span class="admin-table-status">'+(c.paypur_enabled?"Gateway enabled":"Gateway disabled")+'</span> <span class="text-muted ms-2">API key: '+(c.api_key_configured?"configured":"missing")+' · Signing secret: '+(c.signing_secret_configured?"configured":"missing")+'</span>';
   const form=$("#paypurConfigForm");
   if(form){form.elements.paypur_base_url.value=c.paypur_base_url||c.base_url||"";form.elements.paypur_base_url.disabled=!isSuper;form.elements.paypur_enabled.checked=!!c.paypur_enabled}
