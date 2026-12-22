@@ -317,6 +317,10 @@ const DEFAULT_ITINERARY_PLANS=[
 async function loadAdminSubscriptions(){
  try{
   const data=await api("/admin/membership-stats");
+  const controlsReady=Number(data.membership_admin_control_version||0)>=2;
+  state.membershipAdminControlsReady=controlsReady;
+  $("#membershipGrantForm")?.classList.toggle("d-none",!controlsReady);
+  if(!controlsReady&&$("#adminMembershipStatus"))$("#adminMembershipStatus").textContent="Subscription grants and cancellations will activate after the backend release. Plan editing and existing subscription review are available now.";
   const returnedPlans=data.plans||[];
   const plansById=Object.fromEntries(DEFAULT_ITINERARY_PLANS.map(p=>[p.plan_id,p]));
   returnedPlans.forEach(p=>{plansById[p.plan_id]=p});
@@ -325,7 +329,7 @@ async function loadAdminSubscriptions(){
   state.membershipPlans=plans;
   $("#adminMembershipPlans").innerHTML=plans.map(p=>'<tr><td><strong>'+esc(p.title||p.plan_id)+'</strong><small class="d-block text-muted">'+esc(p.plan_id)+'</small></td><td>'+money(p.price_inr||0)+'</td><td>'+Number(p.duration_days||0)+' days</td><td><span class="badge text-bg-light">'+(p.is_active?"Active":"Inactive")+'</span></td><td><button class="btn btn-sm btn-outline-primary" data-edit-membership-plan="'+esc(p.plan_id)+'">Edit</button></td></tr>').join("")||'<tr><td colspan="5" class="text-muted">No itinerary plans configured.</td></tr>';
   $("#membershipGrantPlan").innerHTML=plans.filter(p=>p.is_active!==false).map(p=>'<option value="'+esc(p.plan_id)+'">'+esc(p.title)+' · '+money(p.price_inr||0)+'</option>').join("")||'<option value="">No active plans</option>';
-  $("#adminSubscribers").innerHTML=subs.map(s=>'<tr><td><code>'+esc(s.user_id)+'</code></td><td>'+esc(s.plan_id)+'</td><td><span class="badge text-bg-light">'+esc(s.status||"—")+'</span></td><td class="small">'+(s.expires_at?esc(new Date(Number(s.expires_at)*1000).toLocaleDateString()):"—")+'</td><td>'+((String(s.status||"").toUpperCase()==="ACTIVE")?'<button class="btn btn-sm btn-outline-danger" data-cancel-membership="'+esc(s.user_id)+'">Cancel</button>':"—")+'</td></tr>').join("")||'<tr><td colspan="5" class="text-muted">No customer subscriptions recorded yet.</td></tr>';
+  $("#adminSubscribers").innerHTML=subs.map(s=>'<tr><td><code>'+esc(s.user_id)+'</code></td><td>'+esc(s.plan_id)+'</td><td><span class="badge text-bg-light">'+esc(s.status||"—")+'</span></td><td class="small">'+(s.expires_at?esc(new Date(Number(s.expires_at)*1000).toLocaleDateString()):"—")+'</td><td>'+((String(s.status||"").toUpperCase()==="ACTIVE")?(controlsReady?'<button class="btn btn-sm btn-outline-danger" data-cancel-membership="'+esc(s.user_id)+'">Cancel</button>':"Backend update pending"):"—")+'</td></tr>').join("")||'<tr><td colspan="5" class="text-muted">No customer subscriptions recorded yet.</td></tr>';
   $("#adminMembershipAudit").innerHTML=audit.slice(0,12).map(a=>'<div class="border-bottom py-2"><strong>'+esc(a.action||"Activity")+'</strong><span class="text-muted ms-2">'+esc(a.details||"")+'</span><small class="d-block text-muted">'+(a.timestamp?esc(new Date(Number(a.timestamp)*1000).toLocaleString()):"")+'</small></div>').join("")||"No subscription activity recorded.";
  }catch(err){$("#adminMembershipPlans").innerHTML='<tr><td colspan="5" class="text-danger">'+esc(err.message)+'</td></tr>';$("#adminMembershipStatus")&&($("#adminMembershipStatus").textContent=err.message)}
 }
@@ -343,11 +347,12 @@ async function saveMembershipPlan(e){
  catch(err){$("#membershipPlanStatus").textContent=err.message;$("#membershipPlanStatus").className="small mt-2 text-danger"}
 }
 async function grantMembership(e){
- e.preventDefault();const f=e.currentTarget;
+ e.preventDefault();if(!state.membershipAdminControlsReady){toast("Subscription grant controls will activate after the backend release.","error");return}const f=e.currentTarget;
  try{await api("/admin/memberships/grant",{method:"POST",body:JSON.stringify({user_id:f.elements.user_id.value.trim(),plan_id:f.elements.plan_id.value,reason:f.elements.reason.value.trim()})});$("#membershipGrantStatus").textContent="Subscription access granted.";$("#membershipGrantStatus").className="small mt-2 text-success";f.reset();await loadAdminSubscriptions()}
  catch(err){$("#membershipGrantStatus").textContent=err.message;$("#membershipGrantStatus").className="small mt-2 text-danger"}
 }
 async function cancelMembership(userId){
+ if(!state.membershipAdminControlsReady){toast("Subscription cancellation controls will activate after the backend release.","error");return}
  if(!confirm("Cancel the active itinerary subscription for this customer?"))return;
  try{await api("/admin/memberships/"+encodeURIComponent(userId)+"/cancel",{method:"POST",body:JSON.stringify({reason:"Cancelled by admin from subscription control centre"})});toast("Subscription cancelled.");await loadAdminSubscriptions()}
  catch(err){toast(err.message,"error")}
