@@ -16,7 +16,7 @@ ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
         "users.read", "users.manage",
         "operators.read", "operators.manage",
         "bookings.read", "bookings.manage",
-        "payments.read", "payments.reconcile",
+        "payments.read", "payments.reconcile", "payments.manage",
         "reports.financial.read", "reports.operational.read",
         "catalog.read", "catalog.manage",
         "media.read", "media.manage",
@@ -81,7 +81,7 @@ def permissions_for_role(role: Any) -> list[str]:
 # Explicit allowlist: wildcard and role-management permissions are never grantable.
 ASSIGNABLE_ADMIN_PERMISSIONS = frozenset({
     "admin.dashboard.read", "users.read", "users.manage", "operators.read", "operators.manage",
-    "bookings.read", "bookings.manage", "payments.read", "payments.reconcile", "refunds.read",
+    "bookings.read", "bookings.manage", "payments.read", "payments.reconcile", "payments.manage", "refunds.read",
     "refunds.manage", "reports.financial.read", "reports.operational.read", "catalog.read",
     "catalog.manage", "media.read", "media.manage", "community.read", "community.moderate",
     "inventory.read", "inventory.manage", "support.read", "support.manage", "system.alerts.read",
