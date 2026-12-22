@@ -166,11 +166,20 @@ function startBooking(id){
  $("#bookingForm [type=submit]").disabled=!available.length;$("#bookingStatus").textContent=available.length?(state.user?"Choose a departure and traveller count to send your request.":"Sign in after reviewing the details to send a booking request."):"Please enquire with RoamingIQ about future departures.";
  $("#bookingStatus").className="small mt-3 "+(available.length?"text-muted":"text-warning");modal("bookingModal").show()
 }
+async function loadPaymentReadiness(){
+ try{
+  const readiness=await api("/payments/credentials-status",{auth:false});
+  state.paymentReadiness=readiness;
+  state.paymentReady=!!readiness.paypur_enabled&&!!readiness.merchant_configured;
+  return state.paymentReady;
+ }catch(err){state.paymentReady=false;state.paymentReadiness=null;return false}
+}
 async function submitBooking(e){
  e.preventDefault();
  const form=e.currentTarget;
  if(form.dataset.submitting==="1")return;
  if(!state.user){authOpen();return}
+ if(!await loadPaymentReadiness()){$("#bookingStatus").textContent="Secure online payments are not configured yet. Please contact RoamingIQ support; no booking or charge has been created.";$("#bookingStatus").className="small mt-3 text-danger";return}
  const f=new FormData(form),p=state.packages.find(x=>String(x.id)===String(f.get("package_id")));
  if(!p)return;
  const count=Math.max(1,Number(f.get("passenger_count")||1)),selectedDate=String(f.get("date")||"");
@@ -347,20 +356,22 @@ async function loadPublicMembershipPlans(){
  const box=$("#itineraryPlanCards");if(!box)return;
  try{
   const data=await api("/payments/memberships/plans",{auth:false});
+  const paymentReady=await loadPaymentReadiness();
   const catalogReady=Number(data.catalog_version||0)>=2;
-  state.membershipCheckoutEnabled=catalogReady;
+  state.membershipCheckoutEnabled=catalogReady&&paymentReady;
   state.publicMembershipPlans=catalogReady?(data.plans||[]):DEFAULT_ITINERARY_PLANS;
   box.innerHTML=state.publicMembershipPlans.filter(p=>p.is_active!==false).map(p=>{
    const days=Number(p.duration_days||0),term=days===1?"1 day":days===30?"30 days":days===180?"6 months":days===365?"1 year":days+" days";
-   return '<div class="col-12 col-sm-6 col-xl-3"><article class="package-card h-100 p-4"><div class="eyebrow">ITINERARY ACCESS</div><h4 class="mt-2">'+esc(p.title||"Itinerary Pass")+'</h4><div class="display-6 fw-bold my-3">'+money(p.price_inr||0)+'</div><div class="small text-muted mb-3">'+esc(term)+'</div><p class="small">'+esc(p.description||"Search itineraries and request custom trip support.")+'</p><button class="btn btn-brand rounded-pill w-100 mt-auto" data-membership-plan="'+esc(p.plan_id)+'" '+(catalogReady?"":"disabled")+'>'+(catalogReady?"Choose plan":"Checkout activation pending")+'</button></article></div>';
+   return '<div class="col-12 col-sm-6 col-xl-3"><article class="package-card h-100 p-4"><div class="eyebrow">ITINERARY ACCESS</div><h4 class="mt-2">'+esc(p.title||"Itinerary Pass")+'</h4><div class="display-6 fw-bold my-3">'+money(p.price_inr||0)+'</div><div class="small text-muted mb-3">'+esc(term)+'</div><p class="small">'+esc(p.description||"Search itineraries and request custom trip support.")+'</p><button class="btn btn-brand rounded-pill w-100 mt-auto" data-membership-plan="'+esc(p.plan_id)+'" '+(catalogReady&&paymentReady?"":"disabled")+'>'+(catalogReady?(paymentReady?"Choose plan":"Payments not configured"):"Checkout activation pending")+'</button></article></div>';
   }).join("")||'<div class="col-12"><div class="alert alert-light">Subscription plans will be available shortly.</div></div>';
-  if(!catalogReady&&$("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent="Your new plans are displayed. Secure subscription checkout will activate when the backend release is deployed.";
+  if($("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent=!catalogReady?"Your new plans are displayed. Secure subscription checkout will activate when the backend release is deployed.":(!paymentReady?"PayPur is not enabled or its merchant credentials are missing. Package and subscription checkout are paused until configuration is verified.":"");
  }catch(err){box.innerHTML='<div class="col-12"><div class="alert alert-warning">Subscription plans are temporarily unavailable: '+esc(err.message)+'</div></div>'}
 }
 async function startMembershipCheckout(planId){
  const plan=(state.publicMembershipPlans||[]).find(p=>String(p.plan_id)===String(planId));
  if(!plan)return;
- if(!state.membershipCheckoutEnabled){const status=$("#itineraryPlanStatus");if(status)status.textContent="Subscription checkout is awaiting the backend release. Package bookings are available separately.";return;}
+ if(!state.membershipCheckoutEnabled){const status=$("#itineraryPlanStatus");if(status)status.textContent="Subscription checkout is unavailable until the backend release and PayPur merchant configuration are verified.";return;}
+ if(!await loadPaymentReadiness()){const status=$("#itineraryPlanStatus");if(status)status.textContent="PayPur is not configured for live payments yet.";return;}
  if(!state.user){authOpen();toast("Sign in or create an account before purchasing an itinerary pass.");return}
  const status=$("#itineraryPlanStatus");if(status)status.textContent="Creating your subscription and preparing secure checkout…";
  try{
