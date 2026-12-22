@@ -294,10 +294,18 @@ async function reconcilePayPur(id,button){
  try{const result=await api("/admin/payments/paypur/"+encodeURIComponent(id)+"/reconcile",{method:"POST"});toast(result.message||result.status||"Reconciliation completed.");await loadAdminPayments();await loadAdminOverview()}
  catch(err){button.disabled=false;button.textContent=old;toast(err.message||"Reconciliation failed.","error")}
 }
+const DEFAULT_ITINERARY_PLANS=[
+ {plan_id:"plan_daily",title:"Daily Itinerary Pass",price_inr:99,duration_days:1,credits:0,description:"Access RoamingIQ itinerary search and custom trip request support for one day.",features:["Itinerary search","Custom trip request support"],is_active:true},
+ {plan_id:"plan_monthly",title:"Monthly Itinerary Pass",price_inr:999,duration_days:30,credits:0,description:"Access RoamingIQ itinerary search and custom trip request support for 30 days.",features:["Itinerary search","Custom trip request support"],is_active:true},
+ {plan_id:"plan_six_month",title:"6-Month Itinerary Pass",price_inr:4999,duration_days:180,credits:0,description:"Access RoamingIQ itinerary search and custom trip request support for 180 days.",features:["Itinerary search","Custom trip request support"],is_active:true},
+ {plan_id:"plan_yearly",title:"1-Year Itinerary Pass",price_inr:10999,duration_days:365,credits:0,description:"Access RoamingIQ itinerary search and custom trip request support for 365 days.",features:["Itinerary search","Custom trip request support"],is_active:true}
+];
 async function loadAdminSubscriptions(){
  try{
   const data=await api("/admin/membership-stats");
-  const plans=data.plans||[],subs=data.subscribers||[],audit=data.audit_logs||[];
+  const returnedPlans=data.plans||[];
+  const plans=returnedPlans.some(p=>["plan_daily","plan_yearly"].includes(String(p.plan_id)))?returnedPlans:DEFAULT_ITINERARY_PLANS;
+  const subs=data.subscribers||[],audit=data.audit_logs||[];
   state.membershipPlans=plans;
   $("#adminMembershipPlans").innerHTML=plans.map(p=>'<tr><td><strong>'+esc(p.title||p.plan_id)+'</strong><small class="d-block text-muted">'+esc(p.plan_id)+'</small></td><td>'+money(p.price_inr||0)+'</td><td>'+Number(p.duration_days||0)+' days</td><td><span class="badge text-bg-light">'+(p.is_active?"Active":"Inactive")+'</span></td><td><button class="btn btn-sm btn-outline-primary" data-edit-membership-plan="'+esc(p.plan_id)+'">Edit</button></td></tr>').join("")||'<tr><td colspan="5" class="text-muted">No itinerary plans configured.</td></tr>';
   $("#membershipGrantPlan").innerHTML=plans.filter(p=>p.is_active!==false).map(p=>'<option value="'+esc(p.plan_id)+'">'+esc(p.title)+' · '+money(p.price_inr||0)+'</option>').join("")||'<option value="">No active plans</option>';
@@ -332,16 +340,20 @@ async function loadPublicMembershipPlans(){
  const box=$("#itineraryPlanCards");if(!box)return;
  try{
   const data=await api("/payments/memberships/plans",{auth:false});
-  state.publicMembershipPlans=data.plans||[];
-  box.innerHTML=state.publicMembershipPlans.map(p=>{
+  const catalogReady=Number(data.catalog_version||0)>=2;
+  state.membershipCheckoutEnabled=catalogReady;
+  state.publicMembershipPlans=catalogReady?(data.plans||[]):DEFAULT_ITINERARY_PLANS;
+  box.innerHTML=state.publicMembershipPlans.filter(p=>p.is_active!==false).map(p=>{
    const days=Number(p.duration_days||0),term=days===1?"1 day":days===30?"30 days":days===180?"6 months":days===365?"1 year":days+" days";
-   return '<div class="col-12 col-sm-6 col-xl-3"><article class="package-card h-100 p-4"><div class="eyebrow">ITINERARY ACCESS</div><h4 class="mt-2">'+esc(p.title||"Itinerary Pass")+'</h4><div class="display-6 fw-bold my-3">'+money(p.price_inr||0)+'</div><div class="small text-muted mb-3">'+esc(term)+'</div><p class="small">'+esc(p.description||"Search itineraries and request custom trip support.")+'</p><button class="btn btn-brand rounded-pill w-100 mt-auto" data-membership-plan="'+esc(p.plan_id)+'">Choose plan</button></article></div>';
+   return '<div class="col-12 col-sm-6 col-xl-3"><article class="package-card h-100 p-4"><div class="eyebrow">ITINERARY ACCESS</div><h4 class="mt-2">'+esc(p.title||"Itinerary Pass")+'</h4><div class="display-6 fw-bold my-3">'+money(p.price_inr||0)+'</div><div class="small text-muted mb-3">'+esc(term)+'</div><p class="small">'+esc(p.description||"Search itineraries and request custom trip support.")+'</p><button class="btn btn-brand rounded-pill w-100 mt-auto" data-membership-plan="'+esc(p.plan_id)+'" '+(catalogReady?"":"disabled")+'>'+(catalogReady?"Choose plan":"Checkout activation pending")+'</button></article></div>';
   }).join("")||'<div class="col-12"><div class="alert alert-light">Subscription plans will be available shortly.</div></div>';
+  if(!catalogReady&&$("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent="Your new plans are displayed. Secure subscription checkout will activate when the backend release is deployed.";
  }catch(err){box.innerHTML='<div class="col-12"><div class="alert alert-warning">Subscription plans are temporarily unavailable: '+esc(err.message)+'</div></div>'}
 }
 async function startMembershipCheckout(planId){
  const plan=(state.publicMembershipPlans||[]).find(p=>String(p.plan_id)===String(planId));
  if(!plan)return;
+ if(!state.membershipCheckoutEnabled){const status=$("#itineraryPlanStatus");if(status)status.textContent="Subscription checkout is awaiting the backend release. Package bookings are available separately.";return;}
  if(!state.user){authOpen();toast("Sign in or create an account before purchasing an itinerary pass.");return}
  const status=$("#itineraryPlanStatus");if(status)status.textContent="Creating your subscription and preparing secure checkout…";
  try{
