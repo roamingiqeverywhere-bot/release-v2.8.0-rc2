@@ -362,9 +362,12 @@ async function loadPublicMembershipPlans(){
  try{
   const data=await api("/payments/memberships/plans",{auth:false});
   const paymentReady=await loadPaymentReadiness();
-  const catalogReady=Number(data.catalog_version||0)>=2;
+  const returnedPlans=data.plans||[],catalogReady=Number(data.catalog_version||0)>=2;
+  const savedCatalog=returnedPlans.some(p=>Number(p.catalog_version||0)>=2);
+  const publicPlansById=Object.fromEntries(DEFAULT_ITINERARY_PLANS.map(p=>[p.plan_id,p]));
+  if(savedCatalog)returnedPlans.forEach(p=>{publicPlansById[p.plan_id]=p});
   state.membershipCheckoutEnabled=catalogReady&&paymentReady;
-  state.publicMembershipPlans=catalogReady?(data.plans||[]):DEFAULT_ITINERARY_PLANS;
+  state.publicMembershipPlans=catalogReady?returnedPlans:(savedCatalog?Object.values(publicPlansById):DEFAULT_ITINERARY_PLANS);
   box.innerHTML=state.publicMembershipPlans.filter(p=>p.is_active!==false).map(p=>{
    const days=Number(p.duration_days||0),term=days===1?"1 day":days===30?"30 days":days===180?"6 months":days===365?"1 year":days+" days";
    return '<div class="col-12 col-sm-6 col-xl-3"><article class="package-card h-100 p-4"><div class="eyebrow">ITINERARY ACCESS</div><h4 class="mt-2">'+esc(p.title||"Itinerary Pass")+'</h4><div class="display-6 fw-bold my-3">'+money(p.price_inr||0)+'</div><div class="small text-muted mb-3">'+esc(term)+'</div><p class="small">'+esc(p.description||"Search itineraries and request custom trip support.")+'</p><button class="btn btn-brand rounded-pill w-100 mt-auto" data-membership-plan="'+esc(p.plan_id)+'" '+(catalogReady&&paymentReady?"":"disabled")+'>'+(catalogReady?(paymentReady?"Choose plan":"Payments not configured"):"Checkout activation pending")+'</button></article></div>';
