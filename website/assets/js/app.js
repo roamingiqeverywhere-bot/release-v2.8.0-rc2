@@ -387,7 +387,7 @@ function updateAdsPreview(b){const enabled=!!b.google_ads_enabled;$("#adsPreview
 async async function saveAds(e){e.preventDefault();const f=e.currentTarget,b={};["google_ads_enabled","google_ads_consent_required"].forEach(k=>b[k]=f.elements[k].checked);["google_ads_client_id","google_ads_slot_home","google_ads_slot_packages","google_ads_slot_content","google_ads_slot_footer"].forEach(k=>b[k]=f.elements[k].value.trim());try{await api("/admin/branding",{method:"PUT",body:JSON.stringify(b)});Object.assign(state.branding,b);updateAdsPreview(state.branding);$("#adsSaveStatus").textContent="Advertising settings saved.";$("#adsSaveStatus").className="small text-success";renderAds()}catch(e){$("#adsSaveStatus").textContent=e.message;$("#adsSaveStatus").className="small text-danger"}}
 function renderAds(){
  const b=state.branding||{},client=String(b.google_ads_client_id||"");
- const consentOk=!b.google_ads_consent_required||state.adsAccepted||localStorage.getItem("ri_ads_consent")==="essential";
+ const consentOk=!b.google_ads_consent_required||state.adsAccepted;
  const validClient=/^ca-pub-\d+$/.test(client),enabled=!!b.google_ads_enabled&&validClient&&consentOk;
  $("[data-ad-slot]").forEach(w=>{
   const slot=b["google_ads_slot_"+w.dataset.adSlot],target=w.querySelector(".ad-slot");
