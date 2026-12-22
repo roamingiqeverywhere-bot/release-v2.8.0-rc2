@@ -639,12 +639,14 @@ async def list_membership_plans():
                     plans.append(d)
                 return {
                     "status": "SUCCESS",
+                    "catalog_version": 2,
                     "plans": plans,
                 }
     except Exception:
         pass
     return {
         "status": "SUCCESS",
+        "catalog_version": 2,
         "plans": list(MEMBERSHIP_PLANS.values()),
     }
 
