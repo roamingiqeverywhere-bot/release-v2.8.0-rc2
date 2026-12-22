@@ -304,7 +304,9 @@ async function loadAdminSubscriptions(){
  try{
   const data=await api("/admin/membership-stats");
   const returnedPlans=data.plans||[];
-  const plans=returnedPlans.some(p=>["plan_daily","plan_yearly"].includes(String(p.plan_id)))?returnedPlans:DEFAULT_ITINERARY_PLANS;
+  const plansById=Object.fromEntries(DEFAULT_ITINERARY_PLANS.map(p=>[p.plan_id,p]));
+  returnedPlans.forEach(p=>{plansById[p.plan_id]=p});
+  const plans=Object.values(plansById);
   const subs=data.subscribers||[],audit=data.audit_logs||[];
   state.membershipPlans=plans;
   $("#adminMembershipPlans").innerHTML=plans.map(p=>'<tr><td><strong>'+esc(p.title||p.plan_id)+'</strong><small class="d-block text-muted">'+esc(p.plan_id)+'</small></td><td>'+money(p.price_inr||0)+'</td><td>'+Number(p.duration_days||0)+' days</td><td><span class="badge text-bg-light">'+(p.is_active?"Active":"Inactive")+'</span></td><td><button class="btn btn-sm btn-outline-primary" data-edit-membership-plan="'+esc(p.plan_id)+'">Edit</button></td></tr>').join("")||'<tr><td colspan="5" class="text-muted">No itinerary plans configured.</td></tr>';
