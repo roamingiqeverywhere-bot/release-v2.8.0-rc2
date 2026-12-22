@@ -95,3 +95,18 @@ test("customer package and itinerary pass checkout use the verified PayPur flow"
   assert.match(page, /id="itinerary-plans"/);
   assert.match(source, /data-membership-plan=/);
 });
+
+test("paid checkout fails closed without PayPur credentials and itinerary requests require a pass", () => {
+  assert.match(source, /async function loadPaymentReadiness\(/);
+  assert.match(source, /\/payments\/credentials-status/);
+  assert.match(source, /if\(!await loadPaymentReadiness\(\)\)/);
+  assert.match(source, /async function ensureItineraryPass\(/);
+  assert.match(source, /if\(!await ensureItineraryPass\(\)\)/);
+});
+
+test("normal admins can access staff account management without exposing superadmin-only RBAC", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(page, /id="adminStaffNav"/);
+  assert.match(source, /\["SUPERADMIN","ADMIN"\]\.includes\(role\)/);
+  assert.match(source, /async function loadAdminRbac/);
+});
