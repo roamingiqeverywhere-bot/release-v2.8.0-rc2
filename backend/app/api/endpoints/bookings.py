@@ -385,9 +385,17 @@ async def create_booking(
                 f"SELECT plan_id, price_inr, is_active FROM membership_plans WHERE plan_id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
-            if not plan or not bool(plan["is_active"]):
-                raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
-            server_amount_inr = int(plan["price_inr"] or 0)
+            if plan:
+                if not bool(plan["is_active"]):
+                    raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
+                server_amount_inr = int(plan["price_inr"] or 0)
+            else:
+                # Use the versioned default catalogue until an admin saves a database override.
+                from .payments import MEMBERSHIP_PLANS as DEFAULT_MEMBERSHIP_PLANS
+                fallback_plan = DEFAULT_MEMBERSHIP_PLANS.get(str(body.item_id or "").strip())
+                if not fallback_plan:
+                    raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
+                server_amount_inr = int(fallback_plan["price_inr"])
             booking_operator_id = "platform_roamingiq"
         elif cat_upper == "PACKAGE":
             pkg = c.execute(
