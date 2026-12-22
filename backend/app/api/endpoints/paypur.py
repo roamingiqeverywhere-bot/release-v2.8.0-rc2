@@ -1530,20 +1530,36 @@ async def admin_update_paypur_config(
     admin_role = str(admin_auth.get("role") or "").strip().upper()
     admin_actor = admin_auth.get("user_id") or admin_auth.get("sub") or "admin"
 
+    current_config = _effective_paypur_config()
     if admin_role != "SUPERADMIN":
-        log_security_event(
-            "ADMIN_PAYPUR_CONFIG_FORBIDDEN",
-            admin_actor,
-            admin_role,
-            "FORBIDDEN",
-            f"Non-superadmin '{admin_actor}' ({admin_role}) attempted to modify PayPur gateway settings",
-        )
+        with connect() as c:
+            payment_manage_grant = c.execute(
+                """
+                SELECT 1 FROM admin_permission_grants
+                WHERE staff_user_id=? AND permission_key='payments.manage' AND is_active=1
+                LIMIT 1
+                """,
+                (admin_actor,),
+            ).fetchone()
+        if not payment_manage_grant:
+            log_security_event(
+                "ADMIN_PAYPUR_CONFIG_FORBIDDEN",
+                admin_actor,
+                admin_role,
+                "FORBIDDEN",
+                f"Admin '{admin_actor}' ({admin_role}) attempted to modify PayPur settings without payments.manage",
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Your admin account does not have permission to manage payment gateway status.",
+            )
+
+    validated_base_url = _validate_paypur_base_url(body.paypur_base_url or current_config["paypur_base_url"])
+    if admin_role != "SUPERADMIN" and validated_base_url != current_config["paypur_base_url"]:
         raise HTTPException(
             status_code=403,
-            detail="Only authorized SUPERADMIN accounts may modify PayPur gateway settings.",
+            detail="Normal admins may enable or disable PayPur but cannot change its gateway URL.",
         )
-
-    validated_base_url = _validate_paypur_base_url(body.paypur_base_url)
     if body.paypur_enabled and (not settings.PAYPUR_API_KEY or not settings.PAYPUR_SIGNING_SECRET):
         raise HTTPException(
             status_code=400,
