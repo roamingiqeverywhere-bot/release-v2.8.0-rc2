@@ -19,6 +19,8 @@ class AdminDefaultOperationalPermissionsTests(unittest.TestCase):
             "support.read",
             "support.manage",
             "memberships.manage",
+            "staff.accounts.read",
+            "staff.accounts.manage",
             "payments.read",
             "payments.reconcile",
             "system.settings.manage",
