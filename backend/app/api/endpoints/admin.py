@@ -611,6 +611,7 @@ async def get_admin_membership_stats():
 
     return {
         "status": "SUCCESS",
+        "membership_admin_control_version": 2,
         "plans": plans,
         "active_subscribers_count": int(active_subs),
         "legacy_active_entitlements_count": int(entitlements_count),
