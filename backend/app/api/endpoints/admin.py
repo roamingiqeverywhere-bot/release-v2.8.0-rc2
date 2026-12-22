@@ -572,13 +572,15 @@ async def get_admin_membership_stats():
             d["is_active"] = bool(d.get("is_active", 1))
             plans.append(d)
 
-        if not plans:
-            # Keep the admin plan editor usable before the first database save.
-            from .payments import MEMBERSHIP_PLANS as DEFAULT_MEMBERSHIP_PLANS
-            plans = [
-                {**dict(plan), "features": list(plan.get("features") or []), "is_active": True}
-                for plan in DEFAULT_MEMBERSHIP_PLANS.values()
-            ]
+        # Merge saved admin overrides over the four default itinerary passes.
+        from .payments import MEMBERSHIP_PLANS as DEFAULT_MEMBERSHIP_PLANS
+        plans_by_id = {
+            plan_id: {**dict(plan), "features": list(plan.get("features") or []), "is_active": True}
+            for plan_id, plan in DEFAULT_MEMBERSHIP_PLANS.items()
+        }
+        for plan in plans:
+            plans_by_id[str(plan.get("plan_id") or "")] = plan
+        plans = list(plans_by_id.values())
 
         active_subs = c.execute(
             "SELECT COUNT(*) n FROM user_subscriptions WHERE status='ACTIVE' AND expires_at > ?",
