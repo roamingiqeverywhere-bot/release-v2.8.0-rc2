@@ -1,4 +1,4 @@
-"""Super-admin staff management and audited platform user activity endpoints."""
+"""Admin staff management and audited platform user activity endpoints."""
 import re
 import time
 import uuid
@@ -10,7 +10,6 @@ from ...core.db import connect
 from ...core.auth import require_admin_key, hash_password, log_security_event_strict
 from ...core.admin_permissions import require_admin_permission
 from ...core.admin_rbac import has_admin_permission
-from ...core.admin_permissions import require_superadmin
 
 router = APIRouter(prefix="/admin/management", tags=["Admin User and Staff Management"])
 
@@ -58,16 +57,22 @@ def _require_operator_manager(actor: Dict[str, Any]) -> str:
             raise HTTPException(status_code=403, detail="The operators.manage permission is required")
     return actor_id
 
-@router.get("/staff")
-async def list_staff(actor: Dict[str, Any] = Depends(require_superadmin())):
+@router.get("/staff", dependencies=[Depends(require_admin_permission("staff.accounts.read"))])
+async def list_staff(actor: Dict[str, Any] = Depends(require_admin_key)):
+    actor_role = str(actor.get("role") or "").upper()
     with connect() as c:
-        rows = c.execute("""SELECT id, full_name, email, role, status, created_at
-            FROM users WHERE UPPER(role) IN ('ADMIN','SUPERADMIN')
-            ORDER BY created_at DESC""").fetchall()
+        if actor_role == "SUPERADMIN":
+            rows = c.execute("""SELECT id, full_name, email, role, status, created_at
+                FROM users WHERE UPPER(role) IN ('ADMIN','SUPERADMIN')
+                ORDER BY created_at DESC""").fetchall()
+        else:
+            rows = c.execute("""SELECT id, full_name, email, role, status, created_at
+                FROM users WHERE UPPER(role)='ADMIN'
+                ORDER BY created_at DESC""").fetchall()
     return {"staff": [dict(r) for r in rows]}
 
-@router.post("/staff")
-async def create_admin(body: CreateAdminRequest, actor: Dict[str, Any] = Depends(require_superadmin())):
+@router.post("/staff", dependencies=[Depends(require_admin_permission("staff.accounts.manage"))])
+async def create_admin(body: CreateAdminRequest, actor: Dict[str, Any] = Depends(require_admin_key)):
     email = body.email.strip().lower()
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         raise HTTPException(status_code=422, detail="Enter a valid email address")
@@ -81,24 +86,24 @@ async def create_admin(body: CreateAdminRequest, actor: Dict[str, Any] = Depends
             (id,email,password_hash,salt,full_name,phone,role,status,created_at)
             VALUES (?,?,?,?,?,'','ADMIN','ACTIVE',?)""",
             (user_id, email, password_hash, salt, body.full_name.strip(), now))
-    log_security_event_strict("ADMIN_STAFF_CREATED", actor.get("sub"), "SUPERADMIN", "SUCCESS",
+    log_security_event_strict("ADMIN_STAFF_CREATED", actor.get("sub"), str(actor.get("role") or "ADMIN"), "SUCCESS",
         f"Created ADMIN staff account {user_id}", target_resource_id=user_id)
     return {"status":"SUCCESS","staff_user_id":user_id,"email":email,"full_name":body.full_name.strip(),"role":"ADMIN","account_status":"ACTIVE","created_at":now}
 
-@router.post("/staff/{staff_user_id}/status")
-async def update_staff_status(staff_user_id: str, body: StaffStatusRequest, actor: Dict[str, Any] = Depends(require_superadmin())):
+@router.post("/staff/{staff_user_id}/status", dependencies=[Depends(require_admin_permission("staff.accounts.manage"))])
+async def update_staff_status(staff_user_id: str, body: StaffStatusRequest, actor: Dict[str, Any] = Depends(require_admin_key)):
     status = body.status.strip().upper()
     if status not in ("ACTIVE", "SUSPENDED"):
         raise HTTPException(status_code=422, detail="Status must be ACTIVE or SUSPENDED")
     actor_id = _staff_actor_id(actor)
     if actor_id == staff_user_id:
-        raise HTTPException(status_code=409, detail="You cannot deactivate your own Super Admin account")
+        raise HTTPException(status_code=409, detail="You cannot deactivate your own admin account")
     with connect() as c:
         row = c.execute("SELECT id, role FROM users WHERE id=?", (staff_user_id,)).fetchone()
         if row is None or str(row["role"] or "").upper() != "ADMIN":
             raise HTTPException(status_code=404, detail="Normal admin account not found")
         c.execute("UPDATE users SET status=? WHERE id=?", (status, staff_user_id))
-    log_security_event_strict("ADMIN_STAFF_STATUS_CHANGED", actor_id, "SUPERADMIN", "SUCCESS",
+    log_security_event_strict("ADMIN_STAFF_STATUS_CHANGED", actor_id, str(actor.get("role") or "ADMIN"), "SUCCESS",
         f"Staff account {staff_user_id} status changed to {status}", target_resource_id=staff_user_id)
     return {"status":"SUCCESS","staff_user_id":staff_user_id,"account_status":status}
 
