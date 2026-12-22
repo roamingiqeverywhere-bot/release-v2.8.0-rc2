@@ -26,6 +26,7 @@ ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
         "system.settings.manage",
         "notifications.manage",
         "memberships.manage",
+        "staff.accounts.read", "staff.accounts.manage",
     }),
     "FINANCE": frozenset({
         "admin.dashboard.read",
@@ -85,4 +86,5 @@ ASSIGNABLE_ADMIN_PERMISSIONS = frozenset({
     "catalog.manage", "media.read", "media.manage", "community.read", "community.moderate",
     "inventory.read", "inventory.manage", "support.read", "support.manage", "system.alerts.read",
     "system.alerts.manage", "system.settings.manage", "notifications.manage", "memberships.manage",
+    "staff.accounts.read", "staff.accounts.manage",
 })
