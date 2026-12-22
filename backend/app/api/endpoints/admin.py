@@ -600,13 +600,21 @@ async def get_admin_membership_stats():
         except Exception:
             free_ids = []
 
+    subscribers = []
+    for row in sub_rows:
+        subscriber = dict(row)
+        if str(subscriber.get("status") or "").upper() == "ACTIVE" and float(subscriber.get("expires_at") or 0) <= now:
+            subscriber["status"] = "EXPIRED"
+        subscribers.append(subscriber)
+
     return {
         "status": "SUCCESS",
         "plans": plans,
-        "active_subscribers_count": max(active_subs, entitlements_count),
+        "active_subscribers_count": int(active_subs),
+        "legacy_active_entitlements_count": int(entitlements_count),
         "total_destination_unlocks": total_unlocks,
         "free_itinerary_ids": free_ids,
-        "subscribers": [dict(r) for r in sub_rows],
+        "subscribers": subscribers,
         "credit_wallets": [dict(r) for r in wallet_rows],
         "audit_logs": [dict(r) for r in audit_rows],
     }
@@ -1003,10 +1011,29 @@ async def admin_grant_membership(
     with connect() as c:
         plan_row = c.execute("SELECT * FROM membership_plans WHERE plan_id=?", (pid,)).fetchone()
         duration_days = int(plan_row["duration_days"]) if plan_row else 30
-        credits = int(plan_row["credits"]) if plan_row else 3
-        expires_at = now + (duration_days * 86400)
+        credits = int(plan_row["credits"]) if plan_row else 0
+        existing_subscription = c.execute(
+            "SELECT status, expires_at FROM user_subscriptions WHERE user_id=?",
+            (uid,),
+        ).fetchone()
+        from .payments import _membership_expiry_timestamp
+        existing_subscription = dict(existing_subscription) if existing_subscription else {}
+        expires_at = _membership_expiry_timestamp(
+            existing_subscription.get("status"),
+            existing_subscription.get("expires_at"),
+            duration_days,
+            now,
+        )
         c.execute(
-            "INSERT OR REPLACE INTO user_subscriptions (user_id, plan_id, status, expires_at, created_at) VALUES (?, ?, 'ACTIVE', ?, ?)",
+            """
+            INSERT INTO user_subscriptions (user_id, plan_id, status, expires_at, created_at)
+            VALUES (?, ?, 'ACTIVE', ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                plan_id=excluded.plan_id,
+                status='ACTIVE',
+                expires_at=excluded.expires_at,
+                created_at=excluded.created_at
+            """,
             (uid, pid, expires_at, now),
         )
         ent_id = f"ent_promo_{uuid.uuid4().hex[:8]}"
