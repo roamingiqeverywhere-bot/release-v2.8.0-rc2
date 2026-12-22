@@ -23,6 +23,7 @@ class AdminDefaultOperationalPermissionsTests(unittest.TestCase):
             "staff.accounts.manage",
             "payments.read",
             "payments.reconcile",
+            "payments.manage",
             "system.settings.manage",
         ):
             with self.subTest(permission=permission):
@@ -30,7 +31,8 @@ class AdminDefaultOperationalPermissionsTests(unittest.TestCase):
 
     def test_normal_admin_does_not_receive_superadmin_wildcard(self):
         self.assertNotIn("*", permissions_for_role("ADMIN"))
-        self.assertFalse(has_admin_permission("ADMIN", "staff.accounts.manage"))
+        self.assertTrue(has_admin_permission("ADMIN", "staff.accounts.manage"))
+        self.assertFalse(has_admin_permission("ADMIN", "superadmin.manage"))
 
     def test_superadmin_and_non_admin_roles_keep_their_boundaries(self):
         self.assertTrue(has_admin_permission("SUPERADMIN", "staff.accounts.manage"))
