@@ -15,6 +15,7 @@ except ImportError:
     def Depends(dependency=None): return dependency
 
 from ...core.auth import HTTPException, get_current_user, log_security_event
+from .payments import has_active_itinerary_subscription
 from ...services.ai_planner_service import (
     AiChatRequest,
     AiItineraryRequest,
@@ -31,6 +32,17 @@ def _require_user_id(current_user: Any) -> str:
     return str(current_user["user_id"]).strip()
 
 
+def _require_itinerary_pass(current_user: Dict[str, Any], user_id: str) -> None:
+    role = str(current_user.get("role") or "CUSTOMER").upper()
+    if role in ("ADMIN", "SUPERADMIN"):
+        return
+    if not has_active_itinerary_subscription(user_id):
+        raise HTTPException(
+            status_code=402,
+            detail="An active RoamingIQ itinerary pass is required. Choose a Daily, Monthly, 6-Month or 1-Year pass to continue.",
+        )
+
+
 @router.post("/itinerary")
 async def generate_ai_itinerary(
     body: AiItineraryRequest,
@@ -42,6 +54,7 @@ async def generate_ai_itinerary(
     30s timeout, and friendly offline rules fallback.
     """
     user_id = _require_user_id(current_user)
+    _require_itinerary_pass(current_user, user_id)
     allowed, daily_limit = ai_planner_service.check_daily_rate_limit(user_id)
     if not allowed:
         log_security_event(
@@ -66,6 +79,7 @@ async def ai_concierge_chat(
 ):
     """Authenticated AI Travel Concierge chat endpoint powered by Gemini with offline fallback."""
     user_id = _require_user_id(current_user)
+    _require_itinerary_pass(current_user, user_id)
     allowed, daily_limit = ai_planner_service.check_daily_rate_limit(user_id)
     if not allowed:
         raise HTTPException(
