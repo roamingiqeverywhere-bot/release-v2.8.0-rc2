@@ -135,4 +135,8 @@ test("normal admins can access staff account management without exposing superad
   assert.match(page, /id="adminStaffNav"/);
   assert.match(source, /\["SUPERADMIN","ADMIN"\]\.includes\(role\)/);
   assert.match(source, /async function loadAdminRbac/);
+  const loadAll = source.slice(source.indexOf("async function loadAdminAll("), source.indexOf("async function ensureItineraryPass"));
+  assert.match(loadAll, /canManageStaff=\["SUPERADMIN","ADMIN"\]\.includes\(role\)/);
+  assert.match(loadAll, /adminStaffNav.*!canManageStaff/);
+  assert.match(loadAll, /adminRbacNav.*!isSuper/);
 });
