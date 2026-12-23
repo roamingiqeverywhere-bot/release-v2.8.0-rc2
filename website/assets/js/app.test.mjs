@@ -121,6 +121,15 @@ test("packages without dates and empty activity catalogues provide support enqui
   assert.match(source, /data-request-activity/);
 });
 
+test("admin package catalogue displays live launch readiness instead of static sample status", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(page, /id="packageReadinessSummary"/);
+  assert.match(source, /async function loadAdminLaunchReadiness\(/);
+  assert.match(source, /Packages with future departures/);
+  assert.match(source, /No published package has a future departure/);
+  assert.match(source, /Online payment is not active/);
+});
+
 test("normal admins can access staff account management without exposing superadmin-only RBAC", () => {
   const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   assert.match(page, /id="adminStaffNav"/);
