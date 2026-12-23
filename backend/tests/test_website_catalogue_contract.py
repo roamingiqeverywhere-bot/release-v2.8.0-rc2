@@ -40,11 +40,11 @@ class WebsiteCatalogueContractTests(unittest.TestCase):
     def test_admin_and_operator_directory_rewrites_do_not_loop(self):
         redirects = (ROOT / "website/_redirects").read_text(encoding="utf-8")
         self.assertIn("/admin /admin/ 301", redirects)
-        self.assertIn("/admin/ /admin/index.html 200", redirects)
         self.assertIn("/operator /operator/ 301", redirects)
-        self.assertIn("/operator/ /operator/index.html 200", redirects)
         self.assertNotIn("/admin/*", redirects)
         self.assertNotIn("/operator/*", redirects)
+        self.assertNotIn("/admin/ /admin/index.html", redirects)
+        self.assertNotIn("/operator/ /operator/index.html", redirects)
 
 
 if __name__ == "__main__":
