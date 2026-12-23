@@ -60,13 +60,16 @@ async def get_admin_razorpay_status():
 
 @router.get("/payments/transactions", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def list_admin_payment_transactions(limit: int = 100, offset: int = 0):
-    """Read-only payment-order history. Never mutates or reconciles historical records."""
+    """Read-only payment history across current and retired gateways; records remain untouched."""
     safe_limit = max(1, min(int(limit or 100), 500))
     safe_offset = max(0, int(offset or 0))
     with connect() as c:
-        rows = c.execute("""SELECT order_id, booking_id, user_id, gateway, amount_inr, currency, status, payment_id, mode, created_at, verified_at FROM payment_orders ORDER BY created_at DESC LIMIT ? OFFSET ?""", (safe_limit, safe_offset)).fetchall()
-    return {"transactions": [dict(row) for row in rows], "limit": safe_limit, "offset": safe_offset, "read_only": True}
-
+        current = c.execute("""SELECT order_id, booking_id, user_id, gateway, amount_inr, currency, status, payment_id, mode, created_at, verified_at FROM payment_orders ORDER BY created_at DESC""").fetchall()
+        legacy_paypur = c.execute("""SELECT order_id, booking_id, user_id, 'PAYPUR' AS gateway, amount_inr, currency, status, txn_id AS payment_id, verification_status AS mode, created_at, verified_at FROM paypur_transactions ORDER BY created_at DESC""").fetchall()
+        legacy_payu = c.execute("""SELECT txnid AS order_id, booking_id, user_id, 'PAYU' AS gateway, amount_inr, currency, status, gateway_reference_id AS payment_id, verification_status AS mode, created_at, verified_at FROM payu_transactions ORDER BY created_at DESC""").fetchall()
+    combined = [dict(row) for row in list(current) + list(legacy_paypur) + list(legacy_payu)]
+    combined.sort(key=lambda row: float(row.get("created_at") or 0), reverse=True)
+    return {"transactions": combined[safe_offset:safe_offset + safe_limit], "total": len(combined), "limit": safe_limit, "offset": safe_offset, "read_only": True}
 
 @router.get("/payments/metrics", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def get_admin_payment_metrics():
@@ -1003,11 +1006,12 @@ async def update_free_itineraries(
 async def get_admin_upi_configuration_alias():
     return {
         "gateway_retired": True,
-        "active_gateway": "PAYPUR",
+        "gateway": "RAZORPAY",
+        "checkout_enabled": False,
         "live_payments_enabled": False,
         "observer_enabled": False,
         "automatic_payment_approval": False,
-        "detail": "Direct UPI configuration has been retired (HTTP 410). Manage PayPur via /api/v1/admin/payments/paypur/config.",
+        "detail": "Direct UPI configuration has been retired (HTTP 410). Razorpay checkout remains disabled until secure order, verification and webhook processing are verified.",
     }
 
 
@@ -1018,7 +1022,7 @@ async def post_admin_upi_configuration_alias(
 ):
     raise HTTPException(
         status_code=410,
-        detail="Legacy Direct UPI configuration has been retired. PayPur is the sole active payment gateway.",
+        detail="Legacy Direct UPI configuration has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.",
     )
 
 
