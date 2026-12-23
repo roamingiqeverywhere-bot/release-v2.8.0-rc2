@@ -300,7 +300,7 @@ async def initiate_paypur_payment(
     authoritative_amount: float = 0.0
     category = (body.category or "").strip().upper()
     item_title = (body.item_title or "RoamingIQ Booking").strip()
-    expired_package_reservation = False
+    expired_inventory_reservation = False
 
     with connect() as c:
         bk = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
@@ -312,13 +312,13 @@ async def initiate_paypur_payment(
             bk_status = str(bk_dict.get("status") or "").strip().upper()
             reservation_expiry = bk_dict.get("reservation_expires_at")
             if (
-                str(bk_dict.get("category") or "").upper() == "PACKAGE"
+                str(bk_dict.get("category") or "").upper() in ("PACKAGE", "ACTIVITY")
                 and bk_status in EXPIRABLE_PACKAGE_BOOKING_STATES
                 and reservation_expiry is not None
                 and float(reservation_expiry) <= time.time()
             ):
-                expired_package_reservation = True
-            if expired_package_reservation:
+                expired_inventory_reservation = True
+            if expired_inventory_reservation:
                 # Exit the read connection before the expiry helper opens its write transaction.
                 pass
             elif bk_status in NON_PAYABLE_BOOKING_STATUSES:
@@ -383,11 +383,11 @@ async def initiate_paypur_payment(
             else:
                 raise HTTPException(status_code=404, detail=f"Booking '{booking_id}' not found.")
 
-    if expired_package_reservation:
+    if expired_inventory_reservation:
         expire_stale_package_reservations_once(now=time.time())
         raise HTTPException(
             status_code=409,
-            detail=f"Booking '{booking_id}' package reservation has expired. Please select an available departure again.",
+            detail=f"Booking '{booking_id}' inventory reservation has expired. Please select an available date again.",
         )
 
     if authoritative_amount <= 0:

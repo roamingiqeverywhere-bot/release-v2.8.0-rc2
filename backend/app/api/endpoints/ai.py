@@ -79,7 +79,6 @@ async def ai_concierge_chat(
 ):
     """Authenticated AI Travel Concierge chat endpoint powered by Gemini with offline fallback."""
     user_id = _require_user_id(current_user)
-    _require_itinerary_pass(current_user, user_id)
     allowed, daily_limit = ai_planner_service.check_daily_rate_limit(user_id)
     if not allowed:
         raise HTTPException(

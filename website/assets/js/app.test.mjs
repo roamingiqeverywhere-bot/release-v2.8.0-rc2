@@ -52,7 +52,8 @@ test("package publishing blocks incomplete customer-facing content but permits d
   assert.match(body, /b\.highlights\.length/);
   assert.match(body, /b\.itinerary\.length/);
   assert.match(body, /b\.inclusions\.length/);
-  assert.match(body, /b\.departure_dates\.length/);
+  assert.match(body, /b\.departure_dates\.some\(value=>value>=localDateKey\(\)\)/);
+  assert.match(body, /at least one future departure date/);
   assert.match(body, /YYYY-MM-DD/);
 });
 
@@ -96,12 +97,76 @@ test("customer package and itinerary pass checkout use the verified PayPur flow"
   assert.match(source, /data-membership-plan=/);
 });
 
-test("paid checkout fails closed without PayPur credentials and itinerary requests require a pass", () => {
+test("online checkout fails closed while unpaid package requests remain available and itinerary search requires a pass", () => {
   assert.match(source, /async function loadPaymentReadiness\(/);
   assert.match(source, /\/payments\/credentials-status/);
-  assert.match(source, /if\(!await loadPaymentReadiness\(\)\)/);
+  const start = source.indexOf("async function submitBooking(");
+  const end = source.indexOf("\nasync function adminLogin", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const paymentReady=await loadPaymentReadiness\(\)/);
+  assert.match(body, /if\(!paymentReady\)[\s\S]*?No payment has been collected/);
   assert.match(source, /async function ensureItineraryPass\(/);
   assert.match(source, /if\(!await ensureItineraryPass\(\)\)/);
+});
+
+test("package booking requests remain available when secure online payments are not configured", () => {
+  const start = source.indexOf("async function submitBooking(");
+  const end = source.indexOf("\nasync function adminLogin", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const paymentReady=await loadPaymentReadiness\(\)/);
+  assert.match(body, /if\(!paymentReady\)[\s\S]*?No payment has been collected/);
+  assert.match(body, /api\("\/payments\/paypur\/initiate"/);
+  assert.match(body, /bookingSubmitted/);
+});
+
+test("packages without dates and empty activity catalogues provide support enquiry paths", () => {
+  assert.match(source, /function requestPackageEnquiry\(/);
+  assert.match(source, /data-package-enquiry=/);
+  assert.match(source, /function requestActivityQuote\(/);
+  assert.match(source, /data-request-activity/);
+});
+
+test("admin package catalogue displays live launch readiness instead of static sample status", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(page, /id="packageReadinessSummary"/);
+  assert.match(source, /async function loadAdminLaunchReadiness\(/);
+  assert.match(source, /Packages bookable by date and owner/);
+  assert.match(source, /Published packages without valid owner/);
+  assert.match(source, /No published package is both assigned to RoamingIQ or an approved operator/);
+  assert.match(source, /Online payment is not active/);
+});
+
+
+test("custom package requests do not invoke itinerary pass checks", () => {
+  const start = source.indexOf("async function openCustomTripRequest(");
+  const end = source.indexOf("\nfunction adminTab(", start);
+  const body = source.slice(start, end);
+  assert.notEqual(start, -1);
+  assert.doesNotMatch(body, /ensureItineraryPass/);
+  assert.match(body, /category.value="CUSTOM_TRIP"/);
+});
+
+test("existing unassigned platform package records default to RoamingIQ Official in the admin editor", () => {
+  const start = source.indexOf("function openPackageEditor(");
+  const end = source.indexOf("\nasync function savePackage(", start);
+  const body = source.slice(start, end);
+  assert.notEqual(start, -1);
+  assert.match(body, /!String\(p\.operator_id\|\|""\)\.trim\(\)/);
+  assert.match(body, /!String\(p\.operator_name\|\|""\)\.trim\(\)/);
+  assert.match(body, /f\.elements\.operator_name\.value="RoamingIQ Official"/);
+});
+
+test("activity details expose booking only for scheduled experiences and use ACTIVITY bookings", () => {
+  const start = source.indexOf("function startActivityBooking(");
+  const end = source.indexOf("\nfunction requestActivityEnquiry(", start);
+  const body = source.slice(start, end);
+  assert.notEqual(start, -1);
+  assert.match(body, /form\.elements\.booking_category\.value="ACTIVITY"/);
+  assert.match(body, /schedules/);
+  assert.match(body, /available_slots/);
+  assert.match(source, /data-book-activity/);
+  assert.match(source, /category,\s*item_title:item\.title/);
+  assert.match(source, /if\(!\["PACKAGE","ACTIVITY"\]\.includes\(category\)\)/);
 });
 
 test("normal admins can access staff account management without exposing superadmin-only RBAC", () => {
@@ -109,4 +174,8 @@ test("normal admins can access staff account management without exposing superad
   assert.match(page, /id="adminStaffNav"/);
   assert.match(source, /\["SUPERADMIN","ADMIN"\]\.includes\(role\)/);
   assert.match(source, /async function loadAdminRbac/);
+  const loadAll = source.slice(source.indexOf("async function loadAdminAll("), source.indexOf("async function ensureItineraryPass"));
+  assert.match(loadAll, /canManageStaff=\["SUPERADMIN","ADMIN"\]\.includes\(role\)/);
+  assert.match(loadAll, /adminStaffNav.*!canManageStaff/);
+  assert.match(loadAll, /adminRbacNav.*!isSuper/);
 });

@@ -54,8 +54,8 @@ MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
         "price_inr": 99,
         "duration_days": 1,
         "credits": 0,
-        "description": "Access RoamingIQ itinerary search and custom trip request support for one day.",
-        "features": ["Itinerary search", "Custom trip request support"],
+        "description": "Access RoamingIQ itinerary search for one day.",
+        "features": ["Itinerary search"],
     },
     "plan_monthly": {
         "plan_id": "plan_monthly",
@@ -63,8 +63,8 @@ MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
         "price_inr": 999,
         "duration_days": 30,
         "credits": 0,
-        "description": "Access RoamingIQ itinerary search and custom trip request support for 30 days.",
-        "features": ["Itinerary search", "Custom trip request support"],
+        "description": "Access RoamingIQ itinerary search for 30 days.",
+        "features": ["Itinerary search"],
     },
     "plan_six_month": {
         "plan_id": "plan_six_month",
@@ -72,8 +72,8 @@ MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
         "price_inr": 4999,
         "duration_days": 180,
         "credits": 0,
-        "description": "Access RoamingIQ itinerary search and custom trip request support for 180 days.",
-        "features": ["Itinerary search", "Custom trip request support"],
+        "description": "Access RoamingIQ itinerary search for 180 days.",
+        "features": ["Itinerary search"],
     },
     "plan_yearly": {
         "plan_id": "plan_yearly",
@@ -81,8 +81,8 @@ MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
         "price_inr": 10999,
         "duration_days": 365,
         "credits": 0,
-        "description": "Access RoamingIQ itinerary search and custom trip request support for 365 days.",
-        "features": ["Itinerary search", "Custom trip request support"],
+        "description": "Access RoamingIQ itinerary search for 365 days.",
+        "features": ["Itinerary search"],
     },
 }
 
@@ -630,6 +630,8 @@ async def list_membership_plans():
             rows = c.execute("SELECT * FROM membership_plans ORDER BY price_inr ASC").fetchall()
             for r in rows:
                 d = dict(r)
+                if int(d.get("catalog_version") or 1) < 2:
+                    continue  # legacy plans remain historical; only explicitly saved new-catalog rows override defaults
                 try:
                     d["features"] = json.loads(d.pop("features_json", "[]") or "[]")
                 except Exception:

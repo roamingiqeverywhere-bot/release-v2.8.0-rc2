@@ -579,7 +579,8 @@ async def get_admin_membership_stats():
             for plan_id, plan in DEFAULT_MEMBERSHIP_PLANS.items()
         }
         for plan in plans:
-            plans_by_id[str(plan.get("plan_id") or "")] = plan
+            if int(plan.get("catalog_version") or 1) >= 2:
+                plans_by_id[str(plan.get("plan_id") or "")] = plan
         plans = list(plans_by_id.values())
 
         active_subs = c.execute(
@@ -637,8 +638,8 @@ async def update_membership_plan_endpoint(
     with connect() as c:
         c.execute("""
             INSERT OR REPLACE INTO membership_plans (
-                plan_id, title, price_inr, duration_days, credits, description, features_json, is_active, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                plan_id, title, price_inr, duration_days, credits, description, features_json, is_active, updated_at, catalog_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 2)
         """, (
             plan_id,
             body.title.strip(),
@@ -1012,9 +1013,20 @@ async def admin_grant_membership(
     actor_id = admin_auth.get("sub") or "admin"
     now = time.time()
     with connect() as c:
-        plan_row = c.execute("SELECT * FROM membership_plans WHERE plan_id=?", (pid,)).fetchone()
-        duration_days = int(plan_row["duration_days"]) if plan_row else 30
-        credits = int(plan_row["credits"]) if plan_row else 0
+        plan_row = c.execute(
+            "SELECT * FROM membership_plans WHERE plan_id=? AND catalog_version>=2",
+            (pid,),
+        ).fetchone()
+        if plan_row:
+            duration_days = int(plan_row["duration_days"])
+            credits = int(plan_row["credits"])
+        else:
+            from .payments import MEMBERSHIP_PLANS as DEFAULT_MEMBERSHIP_PLANS
+            default_plan = DEFAULT_MEMBERSHIP_PLANS.get(pid)
+            if not default_plan:
+                raise HTTPException(status_code=404, detail="Membership plan not found.")
+            duration_days = int(default_plan["duration_days"])
+            credits = int(default_plan.get("credits") or 0)
         existing_subscription = c.execute(
             "SELECT status, expires_at FROM user_subscriptions WHERE user_id=?",
             (uid,),

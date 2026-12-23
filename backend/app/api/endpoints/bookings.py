@@ -1,4 +1,6 @@
 import time
+import json
+from datetime import date as date_type
 import uuid
 from typing import Dict, Any, Optional, List
 try:
@@ -220,9 +222,15 @@ def _release_package_departure_inventory(c, booking: Dict[str, Any]) -> int:
 
 
 def _release_non_package_inventory(c, booking: Dict[str, Any]) -> int:
-    """Restore stay rooms or bus seats once when a pending booking is cancelled/rejected."""
+    """Restore stay rooms, activity slots or bus seats once when a booking is cancelled/rejected."""
     category = str(booking.get("category") or "").upper()
     pax = max(1, int(booking.get("passenger_count") or 1))
+    if category == "ACTIVITY":
+        result = c.execute(
+            "UPDATE activities SET available_slots=COALESCE(available_slots, 0)+?, updated_at=? WHERE id=?",
+            (pax, time.time(), booking.get("item_id") or ""),
+        )
+        return int(result.rowcount or 0)
     if category == "STAY":
         result = c.execute(
             "UPDATE stays SET available_rooms=available_rooms+1, updated_at=? WHERE id=?",
@@ -241,7 +249,7 @@ def _release_non_package_inventory(c, booking: Dict[str, Any]) -> int:
 
 
 def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[str, int]:
-    """Cancel expired unpaid package holds and restore inventory in one transaction."""
+    """Cancel expired unpaid package and activity holds and restore inventory atomically."""
     current_time = float(now if now is not None else time.time())
     placeholders = ",".join("?" for _ in EXPIRABLE_PACKAGE_BOOKING_STATES)
     expired_count = 0
@@ -250,7 +258,7 @@ def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[
         rows = c.execute(
             f"""
             SELECT * FROM bookings
-            WHERE UPPER(COALESCE(category, ''))='PACKAGE'
+            WHERE UPPER(COALESCE(category, '')) IN ('PACKAGE', 'ACTIVITY')
               AND reservation_expires_at IS NOT NULL
               AND reservation_expires_at <= ?
               AND UPPER(COALESCE(status, '')) IN ({placeholders})
@@ -278,7 +286,10 @@ def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[
                 (current_time, current["id"], current["status"], current_time),
             )
             if changed.rowcount == 1:
-                released_count += _release_package_departure_inventory(c, current)
+                if str(current.get("category") or "").upper() == "PACKAGE":
+                    released_count += _release_package_departure_inventory(c, current)
+                else:
+                    released_count += _release_non_package_inventory(c, current)
                 expired_count += 1
     return {"expired_bookings": expired_count, "inventory_rows_restored": released_count}
 
@@ -464,11 +475,31 @@ async def create_booking(
                 raise HTTPException(status_code=409, detail="Not enough seats remain for this departure. Please choose another date or reduce the traveller count.")
         elif cat_upper == "ACTIVITY" and body.item_id:
             act = c.execute(
-                f"SELECT price_inr, discounted_price_inr, operator_id, status FROM activities WHERE id=?{lock_row_clause(c)}",
+                f"SELECT price_inr, discounted_price_inr, operator_id, status, available_slots, schedules_json FROM activities WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
             if not act or str(act["status"] or "").upper() != "PUBLISHED":
                 raise HTTPException(status_code=404, detail="Activity not found or no longer bookable.")
+            try:
+                requested_activity_date = date_type.fromisoformat(str(body.date or "").strip())
+                activity_schedules = json.loads(act["schedules_json"] or "[]")
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Choose a valid published activity date.")
+            scheduled_dates = {
+                str(value or "").strip()[:10]
+                for value in (activity_schedules if isinstance(activity_schedules, list) else [])
+            }
+            if requested_activity_date < date_type.today() or requested_activity_date.isoformat() not in scheduled_dates:
+                raise HTTPException(status_code=409, detail="This activity is not scheduled for the selected date. Choose one of the published dates or request availability.")
+            available_slots = max(0, int(act["available_slots"] or 0))
+            if available_slots < pax:
+                raise HTTPException(status_code=409, detail="Not enough activity places remain. Please reduce the traveller count or request another date.")
+            reserved = c.execute(
+                "UPDATE activities SET available_slots=available_slots-?, updated_at=? WHERE id=? AND available_slots>=?",
+                (pax, time.time(), body.item_id, pax),
+            )
+            if reserved.rowcount != 1:
+                raise HTTPException(status_code=409, detail="Activity availability changed. Please refresh and try again.")
             unit_price = act["discounted_price_inr"] if (act["discounted_price_inr"] or 0) > 0 else act["price_inr"]
             server_amount_inr = int(unit_price or 0) * pax
 

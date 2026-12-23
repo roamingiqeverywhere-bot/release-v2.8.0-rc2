@@ -5,6 +5,8 @@ import time
 import pytest
 
 import backend.app.api.endpoints.bookings as bookings_module
+from backend.app.api.endpoints.activities import ActivityCreateRequest, create_activity
+from backend.app.api.endpoints.bookings import UpdateStatusRequest, update_booking_status
 from backend.app.api.endpoints.bookings import CreateBookingRequest, create_booking
 from backend.app.core.auth import HTTPException
 from backend.app.core.config import settings
@@ -33,6 +35,15 @@ def isolated_db(tmp_path, monkeypatch):
             """,
             ("customer_ownership_test", "ownership@example.test", "hash", "salt",
              "Test Customer", "", "CUSTOMER", "ACTIVE", now),
+        )
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO users (
+                id, email, password_hash, salt, full_name, phone, role, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            ("superadmin_activity_test", "superadmin-activity@example.test", "hash", "salt",
+             "Test Superadmin", "", "SUPERADMIN", "ACTIVE", now),
         )
         conn.execute(
             """
@@ -69,6 +80,10 @@ def isolated_db(tmp_path, monkeypatch):
             ("activity_draft", "Draft Activity", "Adventure", "Goa", "Goa", "2 hours",
              1500, 0, "https://example.test/activity3.jpg", "Draft activity",
              now, "DRAFT", "operator_activity"),
+        )
+        conn.execute(
+            "UPDATE activities SET available_slots=15, schedules_json='[\"2026-12-25\"]' WHERE id IN (?, ?)",
+            ("activity_owned", "activity_unassigned"),
         )
 
     with connect() as conn:
@@ -113,14 +128,14 @@ def isolated_db(tmp_path, monkeypatch):
     set_postgres_connection_factory_for_testing(None)
 
 
-def booking_payload(category="ACTIVITY", item_id="activity_owned", operator_id="", amount=1):
+def booking_payload(category="ACTIVITY", item_id="activity_owned", operator_id="", amount=1, date="2026-12-25"):
     return CreateBookingRequest(
         item_id=item_id,
         item_title="Client supplied title",
         category=category,
         amount_paid_inr=amount,
         operator_id=operator_id,
-        date="2026-12-25",
+        date=date,
         guest_name="Test Customer",
     )
 
@@ -131,6 +146,92 @@ def create_as_customer(payload):
         payload,
         current_user={"user_id": "customer_ownership_test", "role": "CUSTOMER"},
     ))
+
+
+def test_admin_created_activity_is_platform_owned_and_capacity_is_released_on_cancel(isolated_db):
+    import asyncio
+
+    created = asyncio.run(create_activity(
+        ActivityCreateRequest(
+            title="RoamingIQ Test Kayak",
+            category="Water Sports",
+            location="Baga Beach",
+            destination="Goa",
+            duration="2 hours",
+            price_inr=1500,
+            discounted_price_inr=1200,
+            image_url="https://example.test/kayak.jpg",
+            description="Admin-managed introductory kayaking session.",
+            available_slots=2,
+            status="PUBLISHED",
+            schedules=["2027-01-15"],
+        ),
+        current_user={
+            "user_id": "superadmin_activity_test",
+            "email": "superadmin-activity@example.test",
+            "role": "SUPERADMIN",
+        },
+    ))
+    assert created["status"] == "SUCCESS"
+    activity_id = created["activity_id"]
+    with connect() as conn:
+        activity = conn.execute(
+            "SELECT operator_id, available_slots FROM activities WHERE id=?",
+            (activity_id,),
+        ).fetchone()
+    assert activity["operator_id"] == "platform_roamingiq"
+    assert activity["available_slots"] == 2
+
+    result = create_as_customer(booking_payload(
+        category="ACTIVITY",
+        item_id=activity_id,
+        amount=1,
+        date="2027-01-15",
+    ))
+    assert result["status"] == "SUCCESS"
+    assert result["amount_paid_inr"] == 1200
+    with connect() as conn:
+        activity = conn.execute(
+            "SELECT available_slots FROM activities WHERE id=?",
+            (activity_id,),
+        ).fetchone()
+        booking = conn.execute(
+            "SELECT user_id, category, passenger_count, item_id FROM bookings WHERE id=?",
+            (result["booking_id"],),
+        ).fetchone()
+    assert activity["available_slots"] == 1
+    assert booking["category"] == "ACTIVITY"
+    assert booking["user_id"] == "customer_ownership_test"
+
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(CreateBookingRequest(
+            item_id=activity_id,
+            item_title="RoamingIQ Test Kayak",
+            category="ACTIVITY",
+            amount_paid_inr=1,
+            operator_id="",
+            date="2027-01-15",
+            guest_name="Test Customer",
+            passenger_count=2,
+        ))
+    assert exc.value.status_code == 409
+
+    asyncio.run(update_booking_status(
+        booking_id=result["booking_id"],
+        body=UpdateStatusRequest(status="CANCELLED", reason="Test cancellation"),
+        current_user={"user_id": "customer_ownership_test", "role": "CUSTOMER"},
+    ))
+    with connect() as conn:
+        activity = conn.execute(
+            "SELECT available_slots FROM activities WHERE id=?",
+            (activity_id,),
+        ).fetchone()
+        booking = conn.execute(
+            "SELECT status FROM bookings WHERE id=?",
+            (result["booking_id"],),
+        ).fetchone()
+    assert activity["available_slots"] == 2
+    assert booking["status"] == "CANCELLED"
 
 
 def test_activity_booking_uses_inventory_owner_and_server_price(isolated_db):
@@ -200,7 +301,7 @@ def test_membership_booking_uses_platform_owner_and_server_price(isolated_db):
     result = create_as_customer(
         booking_payload(
             category="MEMBERSHIP",
-            item_id="plan_lifetime",
+            item_id="plan_six_month",
             operator_id="operator_attacker",
             amount=1,
         )

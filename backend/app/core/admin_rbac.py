@@ -9,8 +9,8 @@ ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
     "SUPERADMIN": frozenset({"*"}),
     # ADMIN is the day-to-day RoamingIQ operations role. It can manage customer,
     # package, activity, booking, support, payment and subscription workflows.
-    # Creating/removing staff accounts and changing permission grants remain
-    # SUPERADMIN-only through their dedicated management guards.
+    # Day-to-day ADMIN can create/deactivate normal ADMIN staff accounts through
+    # staff.accounts.*. SUPERADMIN-only RBAC screens still control explicit grants.
     "ADMIN": frozenset({
         "admin.dashboard.read",
         "users.read", "users.manage",

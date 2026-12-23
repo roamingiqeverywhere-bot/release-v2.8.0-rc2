@@ -1,6 +1,7 @@
 import os
 import re
 import tempfile
+from datetime import date
 import time
 import unittest
 from pathlib import Path
@@ -14,11 +15,13 @@ from backend.app.api.endpoints.auth import (
     seed_default_accounts,
 )
 from backend.app.api.endpoints.bookings import CreateBookingRequest, create_booking, list_bookings
+from backend.app.api.endpoints.support import SupportThreadCreateRequest, create_support_thread
 from backend.app.api.endpoints.operators import (
     BookingActionRequest,
     HTTPException as OperatorsHTTPException,
     process_booking_action,
 )
+from backend.app.api.endpoints.packages import _has_future_departure_dates
 from backend.app.api.endpoints.payments import (
     MEMBERSHIP_PLANS,
     DirectUpiInitiateRequest,
@@ -113,19 +116,31 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         settings.DATABASE_PATH = cls._orig_db_path
         cls._tmp_dir.cleanup()
 
-    async def test_01_membership_plans_enforce_server_authoritative_pricing(self):
+    def test_package_publication_requires_a_future_departure_date(self):
+        today = date(2026, 12, 23)
+        self.assertTrue(_has_future_departure_dates(["2026-12-23"], today=today))
+        self.assertTrue(_has_future_departure_dates(["2027-01-10"], today=today))
+        self.assertFalse(_has_future_departure_dates(["2026-12-22"], today=today))
+        self.assertFalse(_has_future_departure_dates(["not-a-date"], today=today))
+        self.assertFalse(_has_future_departure_dates([], today=today))
+
+    async def test_02_membership_plans_enforce_server_authoritative_pricing(self):
         plans_resp = await list_membership_plans()
         plans_by_id = {p["plan_id"]: p for p in plans_resp["plans"]}
-        self.assertEqual(plans_by_id["plan_monthly"]["price_inr"], MEMBERSHIP_PLANS["plan_monthly"]["price_inr"])
+        self.assertEqual(set(plans_by_id), {"plan_daily", "plan_monthly", "plan_six_month", "plan_yearly"})
+        self.assertEqual(plans_by_id["plan_monthly"]["price_inr"], 999)
+        self.assertEqual(plans_by_id["plan_daily"]["price_inr"], 99)
+        self.assertEqual(plans_by_id["plan_six_month"]["price_inr"], 4999)
+        self.assertEqual(plans_by_id["plan_yearly"]["price_inr"], 10999)
         self.assertEqual(plans_by_id["plan_six_month"]["price_inr"], MEMBERSHIP_PLANS["plan_six_month"]["price_inr"])
-        self.assertEqual(plans_by_id["plan_lifetime"]["price_inr"], MEMBERSHIP_PLANS["plan_lifetime"]["price_inr"])
+        self.assertEqual(plans_by_id["plan_yearly"]["price_inr"], 10999)
 
         created = await create_booking(
             CreateBookingRequest(
-                item_id="plan_lifetime",
-                item_title="Lifetime RoamingIQ VIP",
+                item_id="plan_daily",
+                item_title="Daily Itinerary Pass",
                 category="MEMBERSHIP",
-                amount_paid_inr=4999,
+                amount_paid_inr=99,
                 operator_id="op_vrl",
                 date="2026-12-30",
                 guest_name="Prod Ready Traveler",
@@ -140,15 +155,37 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
                 DirectUpiInitiateRequest(
                     booking_id=bk_id,
                     amount_inr=1,
-                    plan_id="plan_lifetime",
+                    plan_id="plan_daily",
                     category="MEMBERSHIP",
-                    item_title="Lifetime RoamingIQ VIP",
+                    item_title="Daily Itinerary Pass",
                 ),
                 current_user=self.customer_ctx,
             )
         self.assertEqual(ctx.exception.status_code, 410)
 
-    async def test_02_operator_register_starts_submitted_and_requires_admin_approval(self):
+    async def test_03_custom_package_request_is_available_without_itinerary_pass(self):
+        # A customer with no active itinerary subscription can still contact RoamingIQ
+        # to request a custom package and discuss the final quote.
+        response = await create_support_thread(
+            SupportThreadCreateRequest(
+                subject="Custom package request — Hampi",
+                message="Please prepare a custom Hampi package with transport, stay and activities.",
+                category="CUSTOM_TRIP",
+            ),
+            current_user=self.customer_ctx,
+        )
+        self.assertEqual(response["status"], "SUCCESS")
+        with connect() as c:
+            thread = c.execute(
+                "SELECT user_id, category, subject FROM support_threads WHERE id=?",
+                (response["thread_id"],),
+            ).fetchone()
+        self.assertIsNotNone(thread)
+        self.assertEqual(thread["user_id"], "user_pr_1")
+        self.assertEqual(thread["category"], "CUSTOM_TRIP")
+        self.assertEqual(thread["subject"], "Custom package request — Hampi")
+
+    async def test_04_operator_register_starts_submitted_and_requires_admin_approval(self):
         reg = await register_operator(
             OperatorRegisterRequest(
                 business_name="Konkan Voyagers",
@@ -181,7 +218,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(login_ok["role"], "OPERATOR")
         self.assertTrue(login_ok["token"])
 
-    async def test_03_operator_accept_blocked_while_awaiting_upi_verification(self):
+    async def test_05_operator_accept_blocked_while_awaiting_upi_verification(self):
         created = await create_booking(
             CreateBookingRequest(
                 item_id="pkg_pr_catalog",
@@ -226,7 +263,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(rejected["new_status"], "REJECTED")
 
-    async def test_04_booking_enforces_catalog_price_and_pagination(self):
+    async def test_06_booking_enforces_catalog_price_and_pagination(self):
         # Attempt to tamper price_inr down to 1 INR for 2 travelers on pkg_pr_catalog (discounted 8999)
         created = await create_booking(
             CreateBookingRequest(
@@ -265,7 +302,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(page2), 2)
         self.assertTrue({r["id"] for r in page1}.isdisjoint({r["id"] for r in page2}))
 
-    async def test_05_admin_bookings_enforces_admin_jwt_role(self):
+    async def test_07_admin_bookings_enforces_admin_jwt_role(self):
         # Unauthenticated -> 401/403
         with self.assertRaises(HTTPException) as no_auth:
             await require_admin_key(authorization=None, x_admin_key=None)
@@ -288,7 +325,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(rows, list)
         self.assertGreaterEqual(len(rows), 1)
 
-    async def test_06_firestore_sync_disabled_by_default_and_refuses_default_db(self):
+    async def test_08_firestore_sync_disabled_by_default_and_refuses_default_db(self):
         orig_mirror = settings.FIRESTORE_MIRROR_ENABLED
         orig_db_id = settings.FIRESTORE_DATABASE_ID
         try:
@@ -310,7 +347,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
             settings.FIRESTORE_MIRROR_ENABLED = orig_mirror
             settings.FIRESTORE_DATABASE_ID = orig_db_id
 
-    def test_07_database_status_and_sqlite_postgres_schema_parity(self):
+    def test_09_database_status_and_sqlite_postgres_schema_parity(self):
         status = get_database_status()
         self.assertEqual(status["active_engine"], "sqlite")
         self.assertEqual(status["database_url_configured"], False)
