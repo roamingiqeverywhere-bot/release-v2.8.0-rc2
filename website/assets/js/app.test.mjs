@@ -185,3 +185,14 @@ test("normal admins can access staff account management without exposing superad
   assert.match(loadAll, /adminStaffNav.*!canManageStaff/);
   assert.match(loadAll, /adminRbacNav.*!isSuper/);
 });
+
+
+test("website and Wrangler share the current production API Worker target", () => {
+  const config = readFileSync(new URL("./config.js", import.meta.url), "utf8");
+  const wrangler = readFileSync(new URL("../../../cloudflare/wrangler.toml", import.meta.url), "utf8");
+  assert.match(config, /https:\/\/release-v2-8-0-rc2\.roamingiqindia\.workers\.dev\/api\/v1/);
+  assert.doesNotMatch(config, /roamingiq-worker-gateway\.roamingiqindia\.workers\.dev/);
+  assert.match(wrangler, /^name = "release-v2-8-0-rc2"$/m);
+  assert.match(wrangler, /UPSTREAM_API_BASE = "https:\/\/roamingiq-backend-824410808428\.asia-south1\.run\.app"/);
+  assert.doesNotMatch(wrangler, /name = "roamingiq-worker-gateway"/);
+});
