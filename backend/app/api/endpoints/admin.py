@@ -1259,6 +1259,7 @@ DEFAULT_BRANDING_CONFIG: Dict[str, Any] = {
     "hero_banner_url": "",
     "home_banners": [],
     "homepage_sections": ["packages", "activities", "ai_search", "itinerary_plans", "how-it-works", "explore", "contact"],
+    "website_section_visibility": {"how_it_works": True, "experiences": True, "explore": True, "partners": True, "app": True, "contact": True},
     "website_packages_enabled": True,
     "website_group_packages_enabled": True,
     "website_activities_enabled": True,
