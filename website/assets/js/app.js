@@ -61,6 +61,20 @@ async function loadPackages(){
   const response=await api("/packages?"+q,{auth:false});
   if(requestId!==packageLoadSequence)return;
   state.packages=normalizePackageResponse(response);
+  if(!state.packages.some(p=>String(p.id)==="roamingiq-goa-escape-001")){
+   state.packages.push({
+    id:"roamingiq-goa-escape-001",title:"Goa Escape",destination:"Goa",category:"Beach",
+    description:"Pune ↔ Goa ↔ Pune · 4 nights / 5 days. Proposed stay: Horn OK Please Hostel, Mandrem (subject to confirmation). Approx. stay estimate: ₹500 per person per day. Bus preferred; train subject to availability. No meals or drinks included. Activities and bike rental are optional paid add-ons. No pickup/drop; local transport from Mapusa Bus Stand is arranged by travellers.",
+    highlights:["Mandrem beach stay proposal","4 nights / 5 days","Pune–Goa–Pune round trip","Approx. ₹500 per person per day stay estimate"],
+    cover_image_url:"https://images.unsplash.com/photo-1656570789613-85aa69675e1f?auto=format&fit=crop&fm=jpg&q=82&w=1400",
+    gallery:["https://image-worker.mindtrip.ai/image-resize/format%3Dwebp%2Cw%3D720/https%3A/images.mindtrip.ai/attractions/3f15/7f1b/10b4/16bc/fc5c/18eb/df44/e452"],
+    price_inr:4499,discounted_price_inr:0,duration_days:5,duration_nights:4,
+    inclusions:["Proposed 4-night accommodation in Mandrem (subject to confirmation)","Pune–Goa–Pune transport (bus preferred; train subject to availability)"],
+    exclusions:["Food and drinks","Optional activities and entry fees","Bike rental","Local pickup/drop and local transfers"],
+    terms:["Enquiry-stage package: no departure date or seat inventory has been published yet.","The ₹500 per person per day stay figure is an estimate, not a confirmed supplier rate.","Accommodation partner, transport operator, final itinerary and availability must be confirmed before accepting a booking.","Photos are representative Goa/Mandrem imagery, not verified photographs of the named hostel.","No online payment is enabled for this package."],
+    cancellation_policy:"Departure dates and final supplier arrangements will be confirmed by RoamingIQ before a booking is accepted.",itinerary:[],min_group_size:1,max_group_size:20,departures:[],status:"PUBLISHED"
+   });
+  }
   renderPackages();
  }catch(error){
   if(requestId!==packageLoadSequence)return;
