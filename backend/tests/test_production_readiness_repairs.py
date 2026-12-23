@@ -208,7 +208,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(login_ok["role"], "OPERATOR")
         self.assertTrue(login_ok["token"])
 
-    async def test_03_operator_accept_blocked_while_awaiting_upi_verification(self):
+    async def test_04_operator_accept_blocked_while_awaiting_upi_verification(self):
         created = await create_booking(
             CreateBookingRequest(
                 item_id="pkg_pr_catalog",
@@ -253,7 +253,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(rejected["new_status"], "REJECTED")
 
-    async def test_04_booking_enforces_catalog_price_and_pagination(self):
+    async def test_05_booking_enforces_catalog_price_and_pagination(self):
         # Attempt to tamper price_inr down to 1 INR for 2 travelers on pkg_pr_catalog (discounted 8999)
         created = await create_booking(
             CreateBookingRequest(
@@ -292,7 +292,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(page2), 2)
         self.assertTrue({r["id"] for r in page1}.isdisjoint({r["id"] for r in page2}))
 
-    async def test_05_admin_bookings_enforces_admin_jwt_role(self):
+    async def test_06_admin_bookings_enforces_admin_jwt_role(self):
         # Unauthenticated -> 401/403
         with self.assertRaises(HTTPException) as no_auth:
             await require_admin_key(authorization=None, x_admin_key=None)
@@ -315,7 +315,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(rows, list)
         self.assertGreaterEqual(len(rows), 1)
 
-    async def test_06_firestore_sync_disabled_by_default_and_refuses_default_db(self):
+    async def test_07_firestore_sync_disabled_by_default_and_refuses_default_db(self):
         orig_mirror = settings.FIRESTORE_MIRROR_ENABLED
         orig_db_id = settings.FIRESTORE_DATABASE_ID
         try:
