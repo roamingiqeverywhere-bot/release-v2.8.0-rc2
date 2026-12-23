@@ -67,7 +67,6 @@ async function loadPackages(){
     description:"Pune ↔ Goa ↔ Pune · 4 nights / 5 days. Proposed stay: Horn OK Please Hostel, Mandrem (subject to confirmation). Approx. stay estimate: ₹500 per person per day. Bus preferred; train subject to availability. No meals or drinks included. Activities and bike rental are optional paid add-ons. No pickup/drop; local transport from Mapusa Bus Stand is arranged by travellers.",
     highlights:["Mandrem beach stay proposal","4 nights / 5 days","Pune–Goa–Pune round trip","Approx. ₹500 per person per day stay estimate"],
     cover_image_url:"https://images.unsplash.com/photo-1656570789613-85aa69675e1f?auto=format&fit=crop&fm=jpg&q=82&w=1400",
-    gallery:["https://image-worker.mindtrip.ai/image-resize/format%3Dwebp%2Cw%3D720/https%3A/images.mindtrip.ai/attractions/3f15/7f1b/10b4/16bc/fc5c/18eb/df44/e452"],
     price_inr:4499,discounted_price_inr:0,duration_days:5,duration_nights:4,
     inclusions:["Proposed 4-night accommodation in Mandrem (subject to confirmation)","Pune–Goa–Pune transport (bus preferred; train subject to availability)"],
     exclusions:["Food and drinks","Optional activities and entry fees","Bike rental","Local pickup/drop and local transfers"],
