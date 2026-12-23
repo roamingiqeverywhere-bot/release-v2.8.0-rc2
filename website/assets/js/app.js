@@ -306,15 +306,7 @@ async function submitBooking(e){
    $("#bookingStatus").className="small mt-3 text-success";
    return;
   }
-  const payment=await api("/payments/paypur/initiate",{method:"POST",body:JSON.stringify({
-   booking_id:bookingId,category,item_title:item.title,
-   firstname:state.user.full_name||state.user.name||"Traveler",
-   email:state.user.email||"",phone:body.passenger_phone
-  })});
-  if(!payment.pay_url)throw new Error("The payment gateway did not return a secure checkout link.");
-  $("#bookingStatus").textContent="Booking "+bookingId+" is ready. Redirecting to secure payment…";
-  submit.textContent="Opening secure payment…";
-  window.location.assign(payment.pay_url);
+  throw new Error("Razorpay checkout is not activated. Your booking request was saved without collecting payment.");
  }catch(err){
   form.dataset.submitting="";
   submit.disabled=false;
@@ -516,19 +508,10 @@ async function loadPublicMembershipPlans(){
 async function startMembershipCheckout(planId){
  const plan=(state.publicMembershipPlans||[]).find(p=>String(p.plan_id)===String(planId));
  if(!plan)return;
- if(!state.membershipCheckoutEnabled){const status=$("#itineraryPlanStatus");if(status)status.textContent="Subscription checkout is unavailable until the backend release and Razorpay backend and webhook configuration are verified.";return;}
- if(!await loadPaymentReadiness()){const status=$("#itineraryPlanStatus");if(status)status.textContent="Razorpay checkout is not activated on the backend yet.";return;}
+ const status=$("#itineraryPlanStatus");
  if(!state.user){authOpen();toast("Sign in or create an account before purchasing an itinerary pass.");return}
- const status=$("#itineraryPlanStatus");if(status)status.textContent="Creating your subscription and preparing secure checkout…";
- try{
-  const booking=await api("/bookings",{method:"POST",body:JSON.stringify({item_id:plan.plan_id,item_title:plan.title,category:"MEMBERSHIP",amount_paid_inr:Number(plan.price_inr),date:localDateKey(),guest_name:state.user.full_name||state.user.name||"Traveler",passenger_count:1,passenger_phone:state.user.phone||"",payment_mode:"UNPAID",notes:"RoamingIQ itinerary subscription purchase"})});
-  const bookingId=booking.booking_id||booking.id;
-  if(!bookingId)throw new Error("Subscription order was not assigned a booking number.");
-  const payment=await api("/payments/paypur/initiate",{method:"POST",body:JSON.stringify({booking_id:bookingId,category:"MEMBERSHIP",plan_id:plan.plan_id,item_title:plan.title,firstname:state.user.full_name||state.user.name||"Traveler",email:state.user.email||"",phone:state.user.phone||""})});
-  if(!payment.pay_url)throw new Error("The payment gateway did not return a secure checkout link.");
-  if(status)status.textContent="Subscription order "+bookingId+" created. Opening secure payment…";
-  window.location.assign(payment.pay_url);
- }catch(err){if(status)status.textContent="Checkout could not start: "+err.message+". No payment was collected. Please contact support or retry."}
+ if(status)status.textContent="Razorpay subscription checkout is paused until the secure backend order, verification and webhook release is complete. No subscription order or payment has been created.";
+ toast("Razorpay checkout is not live yet. No payment has been collected.","error");
 }
 async function openCustomTripRequest(){
  if(!state.user){authOpen();toast("Sign in to send a custom package request.");return}
