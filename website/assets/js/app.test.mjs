@@ -201,3 +201,25 @@ test("public package catalogue never fabricates a package when the API omits it"
   assert.match(source, /retryPackages/);
   assert.match(source, /aria-busy/);
 });
+
+
+test("admin live website control centre reads the real catalogue and exposes a refreshable preview", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(source, /async function loadAdminWebsite\(/);
+  assert.match(source, /api\("\/packages\?include_all_status=true&limit=200"\)/);
+  assert.match(source, /api\("\/activities\?include_all_status=true&limit=300"\)/);
+  assert.match(source, /if\(name==="website"\)loadAdminWebsite\(\)/);
+  assert.match(page, /data-admin-tab="website"/);
+  assert.match(page, /id="adminWebsiteFrame"/);
+  assert.match(page, /id="adminWebsiteSnapshot"/);
+});
+
+test("admin homepage section visibility controls persist through public branding", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  const admin = readFileSync(new URL("../../../backend/app/api/endpoints/admin.py", import.meta.url), "utf8");
+  assert.match(source, /website_section_visibility/);
+  assert.match(source, /sectionVisibility\[key\]===undefined\?sectionOn\(id\):sectionVisibility\[key\]!==false/);
+  assert.match(page, /name="website_section_how_it_works"/);
+  assert.match(page, /name="website_section_contact"/);
+  assert.match(admin, /"website_section_visibility":\s*\{/);
+});
