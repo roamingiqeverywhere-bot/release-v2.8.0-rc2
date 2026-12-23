@@ -662,7 +662,7 @@ function openPackageEditor(id){
  const map={highlights_text:p.highlights||[],gallery_text:p.gallery||[],inclusions_text:p.inclusions||[],exclusions_text:p.exclusions||[],terms_text:p.terms||[],itinerary_json:p.itinerary||[]};
  Object.keys(p).forEach(k=>{if(f.elements[k]){if(f.elements[k].type==="checkbox")f.elements[k].checked=!!p[k];else if(k!=="departures")f.elements[k].value=p[k]??""}});
  Object.entries(map).forEach(([k,v])=>{if(f.elements[k])f.elements[k].value=k==="itinerary_json"?JSON.stringify(v,null,2):v.join("\n")});
- f.elements.id.value=p.id||"";if(f.elements.departure_dates)f.elements.departure_dates.value=(p.departures||[]).map(d=>d.departure_date).join(", ");
+ f.elements.id.value=p.id||"";if(f.elements.departure_dates)f.elements.departure_dates.value=(p.departures||[]).map(d=>d.departure_date).join(", ");if(f.elements.operator_name&&!String(p.operator_id||"").trim()&&!String(p.operator_name||"").trim())f.elements.operator_name.value="RoamingIQ Official";
  if(f.elements.status)f.elements.status.value=p.status||"DRAFT";renderPackageItineraryBuilder(p.itinerary||[]);modal("packageEditModal").show()
 }
 async function savePackage(e){
