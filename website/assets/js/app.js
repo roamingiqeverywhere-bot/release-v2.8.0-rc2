@@ -464,7 +464,50 @@ function renderAds(){
   const s=document.createElement("script");s.async=true;s.crossOrigin="anonymous";s.dataset.adsense="true";s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(client);document.head.appendChild(s);
  }
 }
-async function loadAdminPackages(){try{const d=await api("/packages?include_all_status=true&limit=200");state.adminPackages=Array.isArray(d)?d:(d.packages||[]);const packageSelect=$("#adminPackageServicePackage");if(packageSelect){const previous=packageSelect.value;packageSelect.innerHTML='<option value="">Select package</option>'+state.adminPackages.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.title+" · "+p.destination+" · "+p.status)+'</option>').join("");if(previous)packageSelect.value=previous;}$("#adminPackages").innerHTML=state.adminPackages.map(p=>'<tr><td><strong>'+esc(p.title)+'</strong><div class="small text-muted">'+esc(p.id)+'</div></td><td>'+esc(p.destination)+'</td><td>'+money(p.price_inr)+'</td><td><span class="admin-table-status '+(p.status==="PUBLISHED"?"":"pending")+'">'+esc(p.status)+'</span></td><td><button class="btn btn-sm btn-outline-secondary" data-edit-package="'+esc(p.id)+'">Edit</button></td></tr>').join("")||'<tr><td colspan="5">No packages found.</td></tr>'}catch(e){$("#adminPackages").innerHTML='<tr><td colspan="5" class="text-danger">'+esc(e.message)+'</td></tr>'}}
+async function loadAdminPackages(){try{const d=await api("/packages?include_all_status=true&limit=200");state.adminPackages=Array.isArray(d)?d:(d.packages||[]);loadAdminLaunchReadiness().catch(err=>console.warn('Launch readiness check unavailable',err));const packageSelect=$("#adminPackageServicePackage");if(packageSelect){const previous=packageSelect.value;packageSelect.innerHTML='<option value="">Select package</option>'+state.adminPackages.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.title+" · "+p.destination+" · "+p.status)+'</option>').join("");if(previous)packageSelect.value=previous;}$("#adminPackages").innerHTML=state.adminPackages.map(p=>'<tr><td><strong>'+esc(p.title)+'</strong><div class="small text-muted">'+esc(p.id)+'</div></td><td>'+esc(p.destination)+'</td><td>'+money(p.price_inr)+'</td><td><span class="admin-table-status '+(p.status==="PUBLISHED"?"":"pending")+'">'+esc(p.status)+'</span></td><td><button class="btn btn-sm btn-outline-secondary" data-edit-package="'+esc(p.id)+'">Edit</button></td></tr>').join("")||'<tr><td colspan="5">No packages found.</td></tr>'}catch(e){$("#adminPackages").innerHTML='<tr><td colspan="5" class="text-danger">'+esc(e.message)+'</td></tr>'}}
+async function loadAdminLaunchReadiness(){
+ const box=$("#packageReadinessSummary");if(!box)return;
+ const packages=Array.isArray(state.adminPackages)?state.adminPackages:[];
+ const published=packages.filter(p=>String(p.status||"").toUpperCase()==="PUBLISHED");
+ const today=localDateKey();
+ const futureBookable=published.filter(p=>(Array.isArray(p.departures)?p.departures:[]).some(d=>String(d.departure_date||"")>=today&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots||0)>0));
+ const missingImages=published.filter(p=>!String(p.cover_image_url||"").trim()).length;
+ box.innerHTML='<div class="col-12 small text-muted">Checking activities, approved partners and payment gateway…</div>';
+ const results=await Promise.allSettled([
+  api("/activities?include_all_status=true&limit=300"),
+  api("/payments/credentials-status",{auth:false}),
+  api("/admin/operators")
+ ]);
+ const activityResult=results[0].status==="fulfilled"?results[0].value:null;
+ const activities=activityResult?(activityResult.activities||activityResult.items||[]):null;
+ const publishedActivities=activities?activities.filter(x=>String(x.status||"").toUpperCase()==="PUBLISHED"):null;
+ const payment=results[1].status==="fulfilled"?results[1].value:null;
+ const operatorPayload=results[2].status==="fulfilled"?results[2].value:null;
+ const operators=operatorPayload?(Array.isArray(operatorPayload)?operatorPayload:(operatorPayload.operators||operatorPayload.items||[])):null;
+ const approvedOperators=operators?operators.filter(x=>["APPROVED","ACTIVE"].includes(String(x.status||"").toUpperCase())):null;
+ const paymentReady=!!payment?.paypur_enabled&&!!payment?.merchant_configured;
+ const cells=[
+  ["Published packages",published.length+" / "+packages.length],
+  ["Packages with future departures",futureBookable.length+" / "+published.length],
+  ["Published activities",publishedActivities===null?"Unavailable":String(publishedActivities.length)],
+  ["Approved operators",approvedOperators===null?"Unavailable":String(approvedOperators.length)],
+  ["Package images missing",String(missingImages)],
+  ["Online payments",paymentReady?"Gateway ready":"Disabled / credentials missing"]
+ ];
+ box.innerHTML=cells.map((x,i)=>'<div class="col-6 col-lg-4"><div class="border rounded-3 p-2 h-100 bg-white"><div class="small text-muted">'+esc(x[0])+'</div><strong class="d-block mt-1">'+esc(x[1])+'</strong></div></div>').join("");
+ const blockers=[];
+ if(!futureBookable.length)blockers.push("No published package has a future departure with available seats.");
+ if(publishedActivities!==null&&!publishedActivities.length)blockers.push("No activities are currently published.");
+ if(approvedOperators!==null&&!approvedOperators.length)blockers.push("No approved operator account is available.");
+ if(missingImages)blockers.push(missingImages+" published package(s) need a cover image.");
+ if(!paymentReady)blockers.push("Online payment is not active; PayPur remains safely disabled until merchant credentials are configured.");
+ const notice=document.createElement("div");
+ notice.className="col-12 small "+(blockers.length?"text-warning":"text-success");
+ notice.textContent=blockers.length?"Launch checks: "+blockers.join(" "):"Catalogue, partner and payment checks are ready.";
+ box.appendChild(notice);
+ const errors=results.map((r,i)=>r.status==="rejected"?["activities","payments","operators"][i]+": "+(r.reason?.message||"unavailable"):null).filter(Boolean);
+ if(errors.length){const warning=document.createElement("div");warning.className="col-12 small text-danger";warning.textContent="Some launch checks could not be verified: "+errors.join(" · ");box.appendChild(warning)}
+}
 async function loadAdminPackageServices(){
  const packageId=$("#adminPackageServicePackage")?.value,date=$("#adminPackageServiceDate")?.value,host=$("#adminPackageServices"),ready=$("#adminPackageServiceReadiness");
  if(!packageId||!date){if(host)host.innerHTML='<tr><td colspan="6" class="text-muted">Select a package and departure date.</td></tr>';if(ready)ready.textContent="Select a package and departure to inspect service readiness.";return}
