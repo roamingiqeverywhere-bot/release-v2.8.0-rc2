@@ -1,6 +1,7 @@
 import json
 import time
 import uuid
+from datetime import date as date_type
 from typing import List, Optional, Dict, Any
 try:
     from fastapi import APIRouter, Depends, Header
@@ -43,6 +44,19 @@ def _service_is_enabled(c, service_key: str, default: bool = True) -> bool:
     except (TypeError, ValueError):
         pass
     return default
+
+
+def _has_future_activity_schedule(values: Optional[List[str]]) -> bool:
+    """Only publish customer-bookable activities that have a real future ISO date."""
+    for value in values or []:
+        raw = str(value or "").strip()
+        try:
+            scheduled_date = date_type.fromisoformat(raw[:10])
+        except (TypeError, ValueError):
+            continue
+        if scheduled_date >= date_type.today():
+            return True
+    return False
 
 
 class ActivityCreateRequest(BaseModel):
@@ -253,6 +267,8 @@ async def create_activity(req: ActivityCreateRequest, current_user: dict = Depen
             raise HTTPException(status_code=422, detail="A published activity needs a secure HTTPS image URL.")
         if int(req.available_slots or 0) < 1:
             raise HTTPException(status_code=422, detail="A published activity needs at least one available slot.")
+        if not _has_future_activity_schedule(req.schedules):
+            raise HTTPException(status_code=422, detail="A published activity needs at least one future schedule date in YYYY-MM-DD format.")
 
     act_id = f"act_{uuid.uuid4().hex[:8]}"
     now = time.time()
@@ -346,6 +362,9 @@ async def update_activity(activity_id: str, req: ActivityUpdateRequest, current_
                     raise HTTPException(status_code=422, detail="A published activity needs a secure HTTPS image URL.")
                 if int(final_slots or 0) < 1:
                     raise HTTPException(status_code=422, detail="A published activity needs at least one available slot.")
+                final_schedules = req.schedules if req.schedules is not None else json.loads(row["schedules_json"] or "[]")
+                if not _has_future_activity_schedule(final_schedules):
+                    raise HTTPException(status_code=422, detail="A published activity needs at least one future schedule date in YYYY-MM-DD format.")
 
         if updates:
             updates.append("updated_at = ?")
