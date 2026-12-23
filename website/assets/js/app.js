@@ -1,7 +1,7 @@
 (function(){
 "use strict";
 const CFG=window.ROAMINGIQ_CONFIG||{},API=(CFG.apiBase||"/api/v1").replace(/\/$/,"");
-const state={token:"",user:null,adminToken:"",operatorToken:"",branding:{},packages:[],adminPackages:[],bookings:[],users:[],operators:[],settings:{},authMode:"login",adsAccepted:false};
+const state={token:"",user:null,adminToken:"",operatorToken:"",branding:{},packages:[],adminPackages:[],bookings:[],users:[],operators:[],settings:{},authMode:"login",adsAccepted:false,pendingPackageEnquiryId:""};
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -131,7 +131,7 @@ function modal(id){
  };
 }
 function authOpen(mode="login"){state.authMode=mode;$$("[data-auth-tab]").forEach(b=>b.classList.toggle("active",b.dataset.authTab===mode));$("#nameField").classList.toggle("d-none",mode!=="register");$("#authSubmit").textContent=mode==="register"?"Create account":"Sign in";$("#authStatus").textContent="";modal("authModal").show()}
-async function authSubmit(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload=Object.fromEntries(f.entries());try{const path=state.authMode==="register"?"/auth/register":"/auth/login";const d=await api(path,{method:"POST",auth:false,body:JSON.stringify(payload)});state.token=d.token;state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};localStorage.setItem("ri_token",state.token);localStorage.setItem("ri_user",JSON.stringify(state.user));modal("authModal").hide();updateAccountButton();toast("Welcome to RoamingIQ, "+(d.full_name||"traveller")+"!");}catch(err){$("#authStatus").textContent=err.message;$("#authStatus").className="small mt-3 text-danger"}}
+async function authSubmit(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload=Object.fromEntries(f.entries());try{const path=state.authMode==="register"?"/auth/register":"/auth/login";const d=await api(path,{method:"POST",auth:false,body:JSON.stringify(payload)});state.token=d.token;state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};localStorage.setItem("ri_token",state.token);localStorage.setItem("ri_user",JSON.stringify(state.user));modal("authModal").hide();updateAccountButton();toast("Welcome to RoamingIQ, "+(d.full_name||"traveller")+"!");if(state.pendingPackageEnquiryId){const pending=state.pendingPackageEnquiryId;state.pendingPackageEnquiryId="";requestPackageEnquiry(pending);}}catch(err){$("#authStatus").textContent=err.message;$("#authStatus").className="small mt-3 text-danger"}}
 function restoreSession(){state.token=localStorage.getItem("ri_token")||"";try{state.user=JSON.parse(localStorage.getItem("ri_user")||"null")}catch{}updateAccountButton();if(state.token)api("/auth/me").then(d=>{state.user=d.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton()}).catch(()=>logout())}
 function logout(){state.token="";state.user=null;localStorage.removeItem("ri_token");localStorage.removeItem("ri_user");updateAccountButton();toast("You have signed out.")}
 function updateAccountButton(){$("#accountButton").innerHTML=state.user?'<i class="bi bi-person-check me-1"></i>'+esc((state.user.full_name||"Account").split(" ")[0]):'<i class="bi bi-person-circle me-1"></i>Sign in'}
@@ -164,7 +164,7 @@ function packageDetailFaqs(p){
 function requestPackageEnquiry(id){
  const p=state.packages.find(x=>String(x.id)===String(id));
  if(!p)return;
- if(!state.user){authOpen();toast("Sign in to ask about this package.");return}
+ if(!state.user){state.pendingPackageEnquiryId=String(id);authOpen();toast("Sign in first; your package enquiry will continue automatically.");return}
  modal("bookingModal").hide();
  modal("accountModal").show();
  openNewCustomerSupport();
@@ -192,7 +192,7 @@ function startBooking(id){
  $("#bookingForm [name=package_id]").value=p.id;$("#bookingForm [name=booking_category]").value="PACKAGE";$("#bookingForm").dataset.submitting="";$("#bookingForm").dataset.bookingSubmitted="";$("#bookingForm").dataset.bookingId="";$("#bookingForm [type=submit]").textContent=state.user?"Send booking request":"Sign in to request this package";$("#bookingViewAccount")?.remove();
  const dateInput=$("#bookingForm [name=date]");dateInput.innerHTML=available.map(d=>'<option value="'+esc(d.departure_date)+'">'+esc(d.departure_date)+' · '+Number(d.available_slots)+' seats left</option>').join("");dateInput.disabled=!available.length;
  $("#bookingForm [name=passenger_count]").max=String(Math.max(1,Math.min(20,Number(p.max_group_size||20))));
- $("#bookingForm [type=submit]").disabled=!available.length;$("#bookingStatus").textContent=available.length?(state.user?"Choose a departure and traveller count to send your request.":"Sign in after reviewing the details to send a booking request."):"Please enquire with RoamingIQ about future departures.";
+ $("#bookingForm [type=submit]").disabled=false;$("#bookingForm [type=submit]").textContent=available.length?(state.user?"Send booking request":"Sign in to request this package"):"Ask about future dates";$("#bookingStatus").textContent=available.length?(state.user?"Choose a departure and traveller count to send your request.":"Sign in after reviewing the details to send a booking request."):"No departure is published yet. You can still send an enquiry; the team will confirm dates and availability.";
  $("#bookingStatus").className="small mt-3 "+(available.length?"text-muted":"text-warning");modal("bookingModal").show()
 }
 function startActivityBooking(id){
@@ -250,7 +250,7 @@ async function submitBooking(e){
  e.preventDefault();
  const form=e.currentTarget;
  if(form.dataset.submitting==="1"||form.dataset.bookingSubmitted==="1")return;
- if(!state.user){authOpen();return}
+ if(!state.user){const pendingId=String(form.elements.package_id?.value||"");if(pendingId)state.pendingPackageEnquiryId=pendingId;authOpen();return}
  const f=new FormData(form),category=String(f.get("booking_category")||"PACKAGE").toUpperCase();
  if(!["PACKAGE","ACTIVITY"].includes(category))return;
  const itemId=String(f.get("package_id")||"");
@@ -258,6 +258,7 @@ async function submitBooking(e){
   ?state.packages.find(x=>String(x.id)===itemId)
   :serviceItems.find(x=>String(x.id)===itemId);
  if(!item)return;
+ if(category==="PACKAGE"&&!availablePackageDepartures(item).length){requestPackageEnquiry(itemId);return}
  const paymentReady=await loadPaymentReadiness();
  const count=Math.max(1,Math.min(20,Number(f.get("passenger_count")||1)));
  const selectedDate=String(f.get("date")||"");
