@@ -7,7 +7,7 @@ const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const getToken=()=>state.adminToken||state.operatorToken||state.token;
 function toast(message,type="success"){const id="t"+Date.now();$("#toastArea").insertAdjacentHTML("beforeend",'<div id="'+id+'" class="toast align-items-center text-bg-'+(type==="error"?"danger":"light")+'" role="alert"><div class="d-flex"><div class="toast-body">'+esc(message)+'</div><button class="btn-close '+(type==="error"?"btn-close-white":"")+' me-2 m-auto" data-bs-dismiss="toast"></button></div></div>');const el=$("#"+id);const t=new bootstrap.Toast(el,{delay:4200});t.show();el.addEventListener("hidden.bs.toast",()=>el.remove())}
-async function api(path,options={}){const method=String(options.method||"GET").toUpperCase();const previewRead=method==="GET"&&["/packages","/activities","/admin/branding/public","/destinations/catalog"].includes(String(path).split("?")[0]);if(CFG.previewMode&&!previewRead)throw new Error("Preview is read-only: only published public catalogue data can be loaded. Sign-in, bookings and account changes are disabled here.");const headers=new Headers(options.headers||{});if(options.body&&!(options.body instanceof FormData))headers.set("Content-Type","application/json");if(options.auth!==false&&getToken())headers.set("Authorization","Bearer "+getToken());const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),40000);try{const response=await fetch(API+path,{...options,headers,signal:controller.signal});const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw||response.statusText}}if(!response.ok)throw new Error(data.detail||data.message||("Request failed ("+response.status+")"));return data}catch(error){if(error?.name==="AbortError")throw new Error("The server did not respond within 40 seconds. Check the backend and gateway diagnostics, then retry.");throw error}finally{clearTimeout(timeout)}}
+async function api(path,options={}){const method=String(options.method||"GET").toUpperCase();const previewRead=method==="GET"&&["/packages","/activities","/admin/branding/public","/destinations/catalog"].includes(String(path).split("?")[0]);if(CFG.previewMode&&!previewRead)throw new Error("Preview is read-only: only published public catalogue data can be loaded. Sign-in, bookings and account changes are disabled here.");const headers=new Headers(options.headers||{});if(options.body&&!(options.body instanceof FormData))headers.set("Content-Type","application/json");if(options.auth!==false&&getToken())headers.set("Authorization","Bearer "+getToken());const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),42000);try{const response=await fetch(API+path,{...options,headers,signal:controller.signal});const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw||response.statusText}}if(!response.ok)throw new Error(data.detail||data.message||("Request failed ("+response.status+")"));return data}catch(error){if(error?.name==="AbortError")throw new Error("The server did not respond within 42 seconds. Check the backend and gateway diagnostics, then retry.");throw error}finally{clearTimeout(timeout)}}
 function applyWebsiteFeatureFlags(b){
  const enabled=(key,fallback)=>b[key]===undefined?fallback:!!b[key];
  const sections=Array.isArray(b.homepage_sections)?b.homepage_sections.map(x=>String(x||"").trim()).filter(Boolean):[];
@@ -303,7 +303,40 @@ async function submitBooking(e){
   $("#bookingStatus").className="small mt-3 text-danger";
  }
 }
-async function adminLogin(e){e.preventDefault();const f=new FormData(e.currentTarget);try{const d=await api("/auth/admin/login",{method:"POST",auth:false,body:JSON.stringify({email:f.get("email"),password:f.get("password")})});if(!["ADMIN","SUPERADMIN"].includes(String(d.role||"").toUpperCase()))throw new Error("Administrator role required");state.adminToken=d.token;state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};try{localStorage.removeItem("ri_admin_token");localStorage.removeItem("ri_admin_user");sessionStorage.removeItem("ri_admin_token");sessionStorage.removeItem("ri_admin_user");const store=f.get("remember_admin_session")?localStorage:sessionStorage;store.setItem("ri_admin_token",d.token);store.setItem("ri_admin_user",JSON.stringify(state.user))}catch(storageError){console.warn("Admin session storage unavailable.",storageError)}$("#adminIdentity").textContent=d.full_name||d.email;setPortalModal("adminLoginModal",false);setPortalModal("adminModal",true);loadAdminAll();}catch(e){$("#adminLoginStatus").textContent=e.message;$("#adminLoginStatus").className="small text-danger mt-2"}}
+async function adminLogin(e){
+ e.preventDefault();
+ const form=e.currentTarget;
+ if(form.dataset.submitting==="true")return;
+ form.dataset.submitting="true";
+ const submit=form.querySelector('[type="submit"]'),status=$("#adminLoginStatus");
+ const originalLabel=submit?.textContent||"Sign in securely";
+ if(submit){submit.disabled=true;submit.textContent="Connecting securely…"}
+ status.textContent="Connecting to the RoamingIQ backend. Please wait…";
+ status.className="small text-muted mt-2";
+ const f=new FormData(form);
+ try{
+  const d=await api("/auth/admin/login",{method:"POST",auth:false,body:JSON.stringify({email:f.get("email"),password:f.get("password")})});
+  if(!["ADMIN","SUPERADMIN"].includes(String(d.role||"").toUpperCase()))throw new Error("Administrator role required");
+  state.adminToken=d.token;
+  state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};
+  try{
+   localStorage.removeItem("ri_admin_token");localStorage.removeItem("ri_admin_user");
+   sessionStorage.removeItem("ri_admin_token");sessionStorage.removeItem("ri_admin_user");
+   const store=f.get("remember_admin_session")?localStorage:sessionStorage;
+   store.setItem("ri_admin_token",d.token);store.setItem("ri_admin_user",JSON.stringify(state.user));
+  }catch(storageError){console.warn("Admin session storage unavailable.",storageError)}
+  $("#adminIdentity").textContent=d.full_name||d.email;
+  setPortalModal("adminLoginModal",false);setPortalModal("adminModal",true);
+  status.textContent="";
+  await loadAdminAll();
+ }catch(error){
+  status.textContent=error.message;
+  status.className="small text-danger mt-2";
+ }finally{
+  form.dataset.submitting="";
+  if(submit){submit.disabled=false;submit.textContent=originalLabel}
+ }
+}
 function setPortalModal(id,visible){
  const el=$("#"+id);if(!el)return;
  if(visible){
