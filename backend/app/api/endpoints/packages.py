@@ -165,7 +165,8 @@ async def list_packages(
         params = []
 
         if not include_all_status:
-            query += " AND status = 'PUBLISHED'"
+            query += " AND status = 'PUBLISHED' AND id <> ?"
+            params.append("roamingiq-goa-escape-001")
 
         if category and category != "All":
             # Package categories are stored as comma-separated labels (for example,
