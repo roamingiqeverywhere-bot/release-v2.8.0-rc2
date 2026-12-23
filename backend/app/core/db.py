@@ -1443,7 +1443,8 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
             description TEXT NOT NULL,
             features_json TEXT DEFAULT '[]',
             is_active INTEGER DEFAULT 1,
-            updated_at REAL NOT NULL
+            updated_at REAL NOT NULL,
+            catalog_version INTEGER NOT NULL DEFAULT 1
         );
 
         CREATE TABLE IF NOT EXISTS membership_audit_logs (
@@ -1715,6 +1716,12 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
             created_at REAL NOT NULL
         );
         """)
+
+        # Non-destructive schema evolution for existing membership_plans table.
+        membership_plan_cols = {r["name"] for r in c.execute("PRAGMA table_info(membership_plans)").fetchall()}
+        if "catalog_version" not in membership_plan_cols:
+            c.execute("ALTER TABLE membership_plans ADD COLUMN catalog_version INTEGER NOT NULL DEFAULT 1")
+        c.execute("UPDATE membership_plans SET catalog_version=1 WHERE catalog_version IS NULL")
 
         # Non-destructive schema evolution for existing trip_requests table
         trip_req_cols = {r["name"] for r in c.execute("PRAGMA table_info(trip_requests)").fetchall()}
@@ -2088,50 +2095,12 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
 
 
 def _seed_membership_plans_if_needed(c):
-    now = time.time()
-    mp_count = c.execute("SELECT COUNT(*) FROM membership_plans").fetchone()[0]
-    if mp_count == 0:
-        default_plans = [
-            (
-                "plan_monthly",
-                "Monthly Explorer Plan",
-                499,
-                30,
-                3,
-                "Unlock curated itineraries, member discounts, and 3 priority trip credits for 30 days.",
-                json.dumps(["Unlimited destination guides", "3 priority trip credits", "Member-only group trip discounts"]),
-                1,
-                now,
-            ),
-            (
-                "plan_six_month",
-                "6-Month Explorer Plan",
-                1999,
-                180,
-                12,
-                "Half-year adventure pass with priority concierge, festival deals, and 12 trip credits.",
-                json.dumps(["Unlimited destination guides", "12 priority trip credits", "Festival & peak-season priority slots"]),
-                1,
-                now,
-            ),
-            (
-                "plan_lifetime",
-                "Lifetime RoamingIQ VIP",
-                4999,
-                36500,
-                999,
-                "Lifetime unlimited AI itinerary concierge, offline guides, and VIP group-trip access.",
-                json.dumps(["Lifetime VIP access", "Unlimited itinerary unlocks", "Dedicated trip coordinator support"]),
-                1,
-                now,
-            ),
-        ]
-        for pl in default_plans:
-            c.execute("""
-            INSERT OR REPLACE INTO membership_plans (
-                plan_id, title, price_inr, duration_days, credits, description, features_json, is_active, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, pl)
+    """Do not seed obsolete explorer/lifetime plans; current pass defaults live in payments.MEMBERSHIP_PLANS.
+    
+    Admin-saved overrides are explicitly versioned by the membership plan editor.
+    Existing rows remain version 1 for historical entitlement compatibility.
+    """
+    return
 
 
 def _seed_catalog_if_needed(c):
