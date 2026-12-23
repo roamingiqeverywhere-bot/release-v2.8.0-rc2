@@ -399,9 +399,9 @@ async function loadAdminPayments(){
  const [statusResult,transactionsResult,metricsResult]=await Promise.allSettled([api("/admin/payments/razorpay/status"),api("/admin/payments/transactions?limit=250"),api("/admin/payments/metrics")]);
  if(statusResult.status==="fulfilled"){
   const c=statusResult.value;
-  $("#adminPayPurStatus").innerHTML='<span class="admin-table-status">Razorpay · '+(c.checkout_enabled?"Checkout enabled":"Checkout disabled")+'</span> <span class="text-muted ms-2">Key ID: '+(c.key_id_configured?"configured":"missing")+' · Secret: '+(c.key_secret_configured?"configured":"missing")+' · Webhook: '+(c.webhook_secret_configured?"configured":"missing")+'</span>';
-  $("#adminPayPurConfigStatus").textContent=c.notice||"Read-only status. Checkout is not enabled from the admin portal.";
- }else{$("#adminPayPurStatus").textContent="Razorpay status unavailable: "+(statusResult.reason?.message||"API error");$("#adminPayPurConfigStatus").textContent="Checkout remains disabled.";}
+  $("#adminRazorpayStatus").innerHTML='<span class="admin-table-status">Razorpay · '+(c.checkout_enabled?"Checkout enabled":"Checkout disabled")+'</span> <span class="text-muted ms-2">Key ID: '+(c.key_id_configured?"configured":"missing")+' · Secret: '+(c.key_secret_configured?"configured":"missing")+' · Webhook: '+(c.webhook_secret_configured?"configured":"missing")+'</span>';
+  $("#adminRazorpayNotice").textContent=c.notice||"Read-only status. Checkout is not enabled from the admin portal.";
+ }else{$("#adminRazorpayStatus").textContent="Razorpay status unavailable: "+(statusResult.reason?.message||"API error");$("#adminRazorpayNotice").textContent="Checkout remains disabled.";}
  if(metricsResult.status==="fulfilled"){
   const m=metricsResult.value;
   const kpis=[["Verified collections",money(m.total_collections_inr||0),"bi-cash-stack"],["Successful orders",m.successful_transactions||0,"bi-check-circle"],["Pending orders",m.pending_payments||0,"bi-hourglass-split"],["Failed orders",m.failed_transactions||0,"bi-exclamation-circle"]];
