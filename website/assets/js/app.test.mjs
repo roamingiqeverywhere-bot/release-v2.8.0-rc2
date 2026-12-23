@@ -104,6 +104,23 @@ test("paid checkout fails closed without PayPur credentials and itinerary reques
   assert.match(source, /if\(!await ensureItineraryPass\(\)\)/);
 });
 
+test("package booking requests remain available when secure online payments are not configured", () => {
+  const start = source.indexOf("async function submitBooking(");
+  const end = source.indexOf("\nasync function adminLogin", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const paymentReady=await loadPaymentReadiness\(\)/);
+  assert.match(body, /if\(!paymentReady\)[\s\S]*?No payment has been collected/);
+  assert.match(body, /api\("\/payments\/paypur\/initiate"/);
+  assert.match(body, /bookingSubmitted/);
+});
+
+test("packages without dates and empty activity catalogues provide support enquiry paths", () => {
+  assert.match(source, /function requestPackageEnquiry\(/);
+  assert.match(source, /data-package-enquiry=/);
+  assert.match(source, /function requestActivityQuote\(/);
+  assert.match(source, /data-request-activity/);
+});
+
 test("normal admins can access staff account management without exposing superadmin-only RBAC", () => {
   const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   assert.match(page, /id="adminStaffNav"/);
