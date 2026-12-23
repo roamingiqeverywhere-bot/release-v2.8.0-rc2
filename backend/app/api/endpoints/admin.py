@@ -579,7 +579,8 @@ async def get_admin_membership_stats():
             for plan_id, plan in DEFAULT_MEMBERSHIP_PLANS.items()
         }
         for plan in plans:
-            plans_by_id[str(plan.get("plan_id") or "")] = plan
+            if int(plan.get("catalog_version") or 1) >= 2:
+                plans_by_id[str(plan.get("plan_id") or "")] = plan
         plans = list(plans_by_id.values())
 
         active_subs = c.execute(
@@ -637,8 +638,8 @@ async def update_membership_plan_endpoint(
     with connect() as c:
         c.execute("""
             INSERT OR REPLACE INTO membership_plans (
-                plan_id, title, price_inr, duration_days, credits, description, features_json, is_active, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                plan_id, title, price_inr, duration_days, credits, description, features_json, is_active, updated_at, catalog_version
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 2)
         """, (
             plan_id,
             body.title.strip(),
