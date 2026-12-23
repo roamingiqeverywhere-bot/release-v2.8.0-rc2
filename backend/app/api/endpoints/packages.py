@@ -1,6 +1,7 @@
 import json
 import time
 import uuid
+from datetime import date as date_type
 from typing import List, Optional, Dict, Any
 try:
     from fastapi import APIRouter, Depends, Query, Header
@@ -66,6 +67,18 @@ def _package_booking_state(c, package_id: str, departures):
         "payment_enabled": False,
         "departures": decorated,
     }
+
+
+def _has_future_departure_dates(values: Optional[List[str]], today=None) -> bool:
+    """Return true when supplied ISO dates contain at least one date not in the past."""
+    current_date = today or date_type.today()
+    for value in values or []:
+        try:
+            if date_type.fromisoformat(str(value).strip()) >= current_date:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
 
 
 class PackageCreateRequest(BaseModel):
@@ -377,6 +390,8 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
             raise HTTPException(status_code=422, detail="A published package needs a description and a positive per-person price.")
         if not req.departure_dates:
             raise HTTPException(status_code=422, detail="Add at least one real departure date before publishing this package.")
+        if not _has_future_departure_dates(req.departure_dates):
+            raise HTTPException(status_code=422, detail="A published package needs at least one future departure date.")
         if not req.itinerary:
             raise HTTPException(status_code=422, detail="Add the day-wise itinerary before publishing this package.")
         from datetime import date as date_type
@@ -507,6 +522,17 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
         if not is_admin:
             if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
                 raise HTTPException(status_code=403, detail="Permission denied to edit this package.")
+        if is_admin and str(req.status or "").strip().upper() == "PUBLISHED":
+            today_text = date_type.today().isoformat()
+            existing_future = c.execute(
+                """SELECT 1 FROM package_departures
+                   WHERE package_id=? AND departure_date>=?
+                     AND status='AVAILABLE' AND available_slots>0
+                   LIMIT 1""",
+                (package_id, today_text),
+            ).fetchone()
+            if not existing_future and not _has_future_departure_dates(req.departure_dates):
+                raise HTTPException(status_code=422, detail="A published package needs at least one future departure with available seats.")
 
         updates = []
         params = []
