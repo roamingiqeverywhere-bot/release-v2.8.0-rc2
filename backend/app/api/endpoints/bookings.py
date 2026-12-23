@@ -1,4 +1,6 @@
 import time
+import json
+from datetime import date as date_type
 import uuid
 from typing import Dict, Any, Optional, List
 try:
@@ -473,11 +475,22 @@ async def create_booking(
                 raise HTTPException(status_code=409, detail="Not enough seats remain for this departure. Please choose another date or reduce the traveller count.")
         elif cat_upper == "ACTIVITY" and body.item_id:
             act = c.execute(
-                f"SELECT price_inr, discounted_price_inr, operator_id, status, available_slots FROM activities WHERE id=?{lock_row_clause(c)}",
+                f"SELECT price_inr, discounted_price_inr, operator_id, status, available_slots, schedules_json FROM activities WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
             if not act or str(act["status"] or "").upper() != "PUBLISHED":
                 raise HTTPException(status_code=404, detail="Activity not found or no longer bookable.")
+            try:
+                requested_activity_date = date_type.fromisoformat(str(body.date or "").strip())
+                activity_schedules = json.loads(act["schedules_json"] or "[]")
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Choose a valid published activity date.")
+            scheduled_dates = {
+                str(value or "").strip()[:10]
+                for value in (activity_schedules if isinstance(activity_schedules, list) else [])
+            }
+            if requested_activity_date < date_type.today() or requested_activity_date.isoformat() not in scheduled_dates:
+                raise HTTPException(status_code=409, detail="This activity is not scheduled for the selected date. Choose one of the published dates or request availability.")
             available_slots = max(0, int(act["available_slots"] or 0))
             if available_slots < pax:
                 raise HTTPException(status_code=409, detail="Not enough activity places remain. Please reduce the traveller count or request another date.")
