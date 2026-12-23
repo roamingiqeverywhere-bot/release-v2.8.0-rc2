@@ -217,7 +217,7 @@ async def list_packages(
             
             # Attach departures
             deps = c.execute(
-                "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
+                "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
                 (pkg_id,)
             ).fetchall()
             booking_state = _package_booking_state(c, pkg_id, deps)
@@ -272,7 +272,7 @@ async def get_package_detail(package_id: str):
 
         pkg_dict = dict(row)
         deps = c.execute(
-            "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
+            "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
             (package_id,)
         ).fetchall()
         booking_state = _package_booking_state(c, package_id, deps)
@@ -335,7 +335,7 @@ async def get_package_manage_detail(
         if not is_admin and not is_owner:
             raise HTTPException(status_code=403, detail="Only the package owner or an administrator can view this draft")
         departures = c.execute(
-            "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
+            "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
             (package_id,),
         ).fetchall()
     return {
@@ -632,6 +632,91 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
     log_security_event_strict("PACKAGE_UPDATED", str(current_user.get("user_id") or current_user.get("sub") or op_id or "unknown"),
         role or "OPERATOR", "SUCCESS", f"Updated package {package_id}", target_resource_id=package_id)
     return {"status": "SUCCESS", "message": "Package updated successfully"}
+
+@router.put("/{package_id}/departures/{departure_id}", dependencies=[Depends(get_current_user)])
+async def update_package_departure(
+    package_id: str,
+    departure_id: str,
+    payload: Dict[str, Any],
+    current_user: dict = Depends(get_current_user),
+):
+    """Admin-only departure inventory editor; never creates unverified seats."""
+    role = str(current_user.get("role") or "").upper()
+    if role not in ("ADMIN", "SUPERADMIN"):
+        raise HTTPException(status_code=403, detail="Only an administrator can manage package departures.")
+    assert_admin_actor_permission(current_user, "catalog.manage")
+    allowed = {"departure_date", "total_capacity", "status"}
+    if set(payload) - allowed:
+        raise HTTPException(status_code=422, detail="Unsupported departure field.")
+    if "departure_date" not in payload or "total_capacity" not in payload or "status" not in payload:
+        raise HTTPException(status_code=422, detail="Departure date, capacity and status are required.")
+    departure_date = str(payload["departure_date"] or "").strip()
+    try:
+        date_type.fromisoformat(departure_date)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="departure_date must be a valid YYYY-MM-DD date.")
+    try:
+        capacity = int(payload["total_capacity"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="total_capacity must be a whole number.")
+    if capacity < 0 or capacity > 100:
+        raise HTTPException(status_code=422, detail="total_capacity must be between 0 and 100.")
+    status = str(payload["status"] or "").upper()
+    if status not in ("PENDING_CONFIRMATION", "AVAILABLE", "SOLD_OUT", "CANCELLED"):
+        raise HTTPException(status_code=422, detail="Unsupported departure status.")
+    if status == "AVAILABLE" and capacity < 1:
+        raise HTTPException(status_code=422, detail="An available departure must have confirmed capacity.")
+    actor = str(current_user.get("sub") or current_user.get("user_id") or "admin")
+    with connect() as c:
+        departure = c.execute(
+            "SELECT * FROM package_departures WHERE id=? AND package_id=?",
+            (departure_id, package_id),
+        ).fetchone()
+        if not departure:
+            raise HTTPException(status_code=404, detail="Package departure not found.")
+        old_date = str(departure["departure_date"])
+        if old_date != departure_date:
+            has_bookings = c.execute(
+                """SELECT COUNT(*) AS n FROM bookings
+                   WHERE item_id=? AND date=?
+                     AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','REJECTED','REFUNDED')""",
+                (package_id, old_date),
+            ).fetchone()
+            if int(has_bookings["n"] or 0) > 0:
+                raise HTTPException(status_code=409, detail="This departure has bookings and its date cannot be changed.")
+        duplicate = c.execute(
+            "SELECT id FROM package_departures WHERE package_id=? AND departure_date=? AND id<>?",
+            (package_id, departure_date, departure_id),
+        ).fetchone()
+        if duplicate:
+            raise HTTPException(status_code=409, detail="Another departure already uses this date.")
+        booked = c.execute(
+            """SELECT COUNT(*) AS n FROM bookings
+               WHERE item_id=? AND date=?
+                 AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','REJECTED','REFUNDED')""",
+            (package_id, departure_date),
+        ).fetchone()
+        booked_count = int(booked["n"] or 0)
+        if capacity < booked_count:
+            raise HTTPException(status_code=409, detail=f"Capacity cannot be lower than the {booked_count} active booking(s).")
+        available = max(0, capacity - booked_count)
+        if status == "AVAILABLE" and available < 1:
+            raise HTTPException(status_code=409, detail="No unreserved seats remain; choose SOLD_OUT or PENDING_CONFIRMATION.")
+        c.execute(
+            """UPDATE package_departures
+               SET departure_date=?, total_capacity=?, available_slots=?, status=?
+               WHERE id=? AND package_id=?""",
+            (departure_date, capacity, available, status, departure_id, package_id),
+        )
+        updated = c.execute(
+            "SELECT id,package_id,departure_date,available_slots,total_capacity,status FROM package_departures WHERE id=?",
+            (departure_id,),
+        ).fetchone()
+    log_security_event_strict("PACKAGE_DEPARTURE_INVENTORY_UPDATED", actor, role, "SUCCESS",
+        f"Updated departure {departure_id} for package {package_id}", target_resource_id=departure_id)
+    cache.clear()
+    return {"status": "SUCCESS", "departure": dict(updated)}
+
 
 @router.delete("/{package_id}", dependencies=[Depends(get_current_user)])
 async def delete_package(package_id: str, current_user: dict = Depends(get_current_user)):
