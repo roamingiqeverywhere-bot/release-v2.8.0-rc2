@@ -241,7 +241,7 @@ function requestActivityEnquiry(id){
 async function loadPaymentReadiness(){
  // Razorpay is the only approved gateway. The current backend payment routes
  // are explicitly retired (HTTP 410), so never enable checkout based on legacy
- // PayPur readiness or merely-present Razorpay environment variables.
+ // Legacy gateway readiness or merely-present Razorpay environment variables.
  try{
   const readiness=await api("/payments/credentials-status",{auth:false});
   state.paymentReadiness={gateway:"RAZORPAY",checkout_enabled:false,backend_activation_required:true};
