@@ -87,6 +87,11 @@ test("website admin uses the protected financial ledger and exposes Razorpay sta
   assert.equal(source.includes("/payments/credentials-status"), true);
   assert.equal(source.includes("/admin/payments/paypur/"), false);
   assert.equal(source.includes("data-paypur-reconcile"), false);
+  assert.equal(source.includes("reconcilePayPur"), false);
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(page, /id="adminGatewayStatus"/);
+  assert.equal(page.includes("paypurConfigForm"), false);
+  assert.equal(page.includes("Enable PayPur"), false);
   assert.equal(source.includes("async function loadAdminSubscriptions("), true);
 });
 
