@@ -218,11 +218,6 @@ async def create_support_thread(req: SupportThreadCreateRequest, current_user: d
     caller_role = str(current_user.get("role") or "CUSTOMER").upper()
     is_admin = caller_role in ("ADMIN", "SUPERADMIN")
     category_clean = (req.category or ("OPERATOR_SUPPORT" if caller_role == "OPERATOR" else "GENERAL")).strip() or "GENERAL"
-    if category_clean.upper() == "CUSTOM_TRIP" and not is_admin and not has_active_itinerary_subscription(caller_uid):
-        raise HTTPException(
-            status_code=402,
-            detail="An active RoamingIQ itinerary pass is required to request a custom package. Choose a pass from the Itinerary Plans section.",
-        )
     safe_attachment = (req.attachment_url or "").strip() if is_admin else ""
 
     thread_id = f"sup_{uuid.uuid4().hex[:8]}"
