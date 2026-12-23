@@ -54,6 +54,7 @@ except ImportError:
 import hashlib
 import json
 import os
+import time
 from .core.config import settings
 from .core.db import (
     init_db,
@@ -73,6 +74,27 @@ from .api.endpoints import (
 from .api.endpoints.paypur import run_paypur_background_reconciliation
 import asyncio
 
+
+def ensure_goa_escape_package():
+    """Create the initial Goa Escape enquiry package once, without inventing departure inventory."""
+    from .core.db import connect
+    now = time.time()
+    values = (
+        "roamingiq-goa-escape-001", "Goa Escape", "Goa", "Beach",
+        "Pune ↔ Goa ↔ Pune | 4 nights / 5 days. Proposed stay: Horn OK Please Hostel, Mandrem, subject to supplier confirmation. Indicative stay estimate: approximately ₹500 per person per day. Round-trip bus preferred; train subject to availability. Food and drinks are excluded. Activities and bike rental are optional paid add-ons. No pickup/drop; travellers arrange local transport from Mapusa Bus Stand.",
+        json.dumps(["Mandrem beach stay proposal", "4 nights / 5 days", "Pune–Goa–Pune round trip", "Approx. ₹500 per person per day stay estimate"]),
+        "https://images.unsplash.com/photo-1656570789613-85aa69675e1f?auto=format&fit=crop&fm=jpg&q=82&w=1400",
+        json.dumps(["https://image-worker.mindtrip.ai/image-resize/format%3Dwebp%2Cw%3D720/https%3A/images.mindtrip.ai/attractions/3f15/7f1b/10b4/16bc/fc5c/18eb/df44/e452"]),
+        4499, 0, 5, 4,
+        json.dumps(["Proposed 4-night accommodation in Mandrem (subject to confirmation)", "Pune–Goa–Pune transport (bus preferred; train subject to availability)"]),
+        json.dumps(["Food and drinks", "Optional activities and entry fees", "Bike rental", "Local pickup/drop and local transfers"]),
+        json.dumps(["Enquiry-stage package; no departure date or seat inventory has been published.", "₹500 per person per day is an estimate, not a confirmed supplier rate.", "Accommodation partner, transport operator, final itinerary and availability must be confirmed before accepting a booking.", "Photos are representative Goa/Mandrem imagery, not verified photographs of the named hostel.", "No online payment is enabled for this package."]),
+        "Departure dates and final supplier arrangements will be confirmed by RoamingIQ before a booking is accepted.",
+        json.dumps([]), 1, 20, 0, 1, 0, 1, "PUBLISHED", 3, now, now,
+    )
+    with connect() as c:
+        c.execute("INSERT OR IGNORE INTO packages (id,title,destination,category,description,highlights_json,cover_image_url,gallery_json,price_inr,discounted_price_inr,duration_days,duration_nights,inclusions_json,exclusions_json,terms_json,cancellation_policy,itinerary_json,min_group_size,max_group_size,booked_count,is_featured,is_trending,is_recommended,status,booking_deadline_days,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", values)
+
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     validate_database_engine()
@@ -83,6 +105,10 @@ async def lifespan(app_instance: FastAPI):
             bus_route_service.ensure_tables()
         except Exception:
             pass
+    try:
+        ensure_goa_escape_package()
+    except Exception as exc:
+        print(f"Goa Escape package seed failed: {exc}")
     reconcile_task = asyncio.create_task(run_paypur_background_reconciliation())
     yield
     reconcile_task.cancel()
