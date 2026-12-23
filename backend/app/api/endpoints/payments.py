@@ -697,6 +697,16 @@ async def create_payment_order(
     if currency != "INR":
         raise HTTPException(status_code=400, detail="Only INR payments are supported.")
 
+    # Fail closed before reading booking state or creating any order in production.
+    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
+    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
+    if settings.is_production_environment() and not settings.RAZORPAY_CHECKOUT_ENABLED:
+        raise HTTPException(status_code=503, detail="Razorpay production checkout is disabled pending final verification.")
+    if key_id_set != key_secret_set:
+        raise HTTPException(status_code=503, detail="Razorpay credentials are only partially configured.")
+    if settings.is_production_environment() and not (key_id_set and key_secret_set):
+        raise HTTPException(status_code=503, detail="Razorpay gateway credentials are not configured in production.")
+
     with connect() as c:
         row = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
         if not row:
@@ -724,16 +734,6 @@ async def create_payment_order(
     if amount_inr <= 0:
         raise HTTPException(status_code=400, detail="Booking amount must be greater than zero")
     amount_paise = amount_inr * 100
-
-    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
-    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
-
-    if settings.is_production_environment() and not settings.RAZORPAY_CHECKOUT_ENABLED:
-        raise HTTPException(status_code=503, detail="Razorpay production checkout is disabled pending final verification.")
-    if key_id_set != key_secret_set:
-        raise HTTPException(status_code=503, detail="Razorpay credentials are only partially configured.")
-    if settings.is_production_environment() and not (key_id_set and key_secret_set):
-        raise HTTPException(status_code=503, detail="Razorpay gateway credentials are not configured in production.")
 
     now = time.time()
     created_order_id: Optional[str] = None
