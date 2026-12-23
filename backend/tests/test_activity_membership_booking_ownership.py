@@ -200,7 +200,7 @@ def test_membership_booking_uses_platform_owner_and_server_price(isolated_db):
     result = create_as_customer(
         booking_payload(
             category="MEMBERSHIP",
-            item_id="plan_lifetime",
+            item_id="plan_six_month",
             operator_id="operator_attacker",
             amount=1,
         )
