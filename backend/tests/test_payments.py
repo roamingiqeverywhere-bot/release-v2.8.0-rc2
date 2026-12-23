@@ -55,10 +55,14 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
 
     async def test_01_credentials_status(self):
         res = await credentials_status()
-        self.assertEqual(res["gateway"], "PAYPUR")
-        self.assertTrue(res.get("legacy_gateways_retired"))
-        self.assertIn("merchant_configured", res)
-        self.assertIn("mode", res)
+        self.assertEqual(res["gateway"], "RAZORPAY")
+        self.assertFalse(res.get("checkout_enabled"))
+        self.assertEqual(res.get("mode"), "STANDBY_DISABLED")
+        self.assertIn("key_id_configured", res)
+        self.assertIn("key_secret_configured", res)
+        self.assertIn("webhook_secret_configured", res)
+        self.assertNotIn("key_secret", res)
+        self.assertNotIn("webhook_secret", res)
 
     async def test_02_create_order_simulation(self):
         req = CreateOrderRequest(booking_id="bk_test_pay_1", amount_inr=6499, currency="INR")
