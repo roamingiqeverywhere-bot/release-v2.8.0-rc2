@@ -600,10 +600,9 @@ def _record_paid_settlement_in_tx(
 @router.get("/credentials-status")
 async def credentials_status():
     """
-    Report presence-only Razorpay configuration.
-    Checkout deliberately remains disabled until the order, verification and webhook
-    handlers are restored, tested and deployed together.
-    Never return credential values or enable a gateway from this status endpoint.
+    Report presence-only Razorpay configuration and the explicit production activation state.
+    Credentials alone never activate checkout; all three secrets and the production
+    activation flag must be present. Never return credential values from this endpoint.
     """
     key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
@@ -617,7 +616,7 @@ async def credentials_status():
         "merchant_configured": key_id_set and key_secret_set and webhook_secret_set,
         "checkout_enabled": checkout_enabled,
         "mode": "LIVE_ENABLED" if checkout_enabled else "STANDBY_DISABLED",
-        "notice": "Razorpay checkout remains disabled until backend order creation, signature verification, webhook processing and production deployment are verified.",
+        "notice": "Production checkout requires verified handlers, all three merchant secrets and RAZORPAY_CHECKOUT_ENABLED=true. The default is disabled.",
     }
 
 
