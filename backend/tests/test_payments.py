@@ -134,7 +134,11 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
         res = await get_payment_history("user_pay_test", current_user=owner)
         self.assertTrue(len(res) >= 1)
-        self.assertEqual(res[0]["status"], "PAID")
+        # History is newest-first; the newer pending booking must not hide the
+        # older settled booking. Assert the historical paid record by identity.
+        paid_rows = [row for row in res if row.get("id") == "bk_test_pay_1"]
+        self.assertEqual(len(paid_rows), 1)
+        self.assertEqual(paid_rows[0]["status"], "PAID")
 
         with self.assertRaises(HTTPException) as ctx_other:
             await get_payment_history("user_pay_test", current_user={"user_id": "intruder", "role": "CUSTOMER"})
