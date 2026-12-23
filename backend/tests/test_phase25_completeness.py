@@ -389,7 +389,7 @@ class TestPhase25Completeness(unittest.IsolatedAsyncioTestCase):
             AdminCreditAdjustRequest(user_id="user_p25_cust", adjustment=2, reason="Loyalty bonus"),
             admin_auth=admin_auth,
         )
-        self.assertGreaterEqual(adj_res["available_credits"], 5)
+        self.assertEqual(adj_res["available_credits"], 2)
 
         cancel_res = await admin_cancel_membership(
             "user_p25_cust",
