@@ -1806,11 +1806,12 @@ async def get_upi_config_in_payments():
     """Read-only retired gateway status indicator."""
     return {
         "gateway_retired": True,
-        "active_gateway": "PAYPUR",
+        "active_gateway": "NONE",
+        "target_gateway": "RAZORPAY",
         "live_payments_enabled": False,
         "observer_enabled": False,
         "automatic_payment_approval": False,
-        "detail": "Direct UPI and Google Pay Direct UPI have been retired (HTTP 410). Razorpay checkout remains disabled pending secure lifecycle verification.",
+        "detail": "No payment gateway is active. PayU, PayPur and Direct UPI are retired. Razorpay checkout remains disabled pending secure lifecycle verification.",
     }
 
 
