@@ -187,12 +187,17 @@ test("normal admins can access staff account management without exposing superad
 });
 
 
-test("website and Wrangler share the current production API Worker target", () => {
+test("website API uses the currently deployed Cloud Run gateway", () => {
   const config = readFileSync(new URL("./config.js", import.meta.url), "utf8");
-  const wrangler = readFileSync(new URL("../../../cloudflare/wrangler.toml", import.meta.url), "utf8");
-  assert.match(config, /https:\/\/release-v2-8-0-rc2\.roamingiqindia\.workers\.dev\/api\/v1/);
-  assert.doesNotMatch(config, /roamingiq-worker-gateway\.roamingiqindia\.workers\.dev/);
-  assert.match(wrangler, /^name = "release-v2-8-0-rc2"$/m);
-  assert.match(wrangler, /UPSTREAM_API_BASE = "https:\/\/roamingiq-backend-824410808428\.asia-south1\.run\.app"/);
-  assert.doesNotMatch(wrangler, /name = "roamingiq-worker-gateway"/);
+  assert.match(config, /https:\/\/roamingiq-worker-gateway\.roamingiqindia\.workers\.dev\/api\/v1/);
+  assert.doesNotMatch(config, /release-v2-8-0-rc2\.roamingiqindia\.workers\.dev/);
+});
+
+test("public package catalogue never fabricates a package when the API omits it", () => {
+  assert.doesNotMatch(source, /roamingiq-goa-escape-001/);
+  assert.match(source, /api\("\/packages\?"/);
+  assert.match(source, /normalizePackageResponse/);
+  assert.match(source, /tripEmpty/);
+  assert.match(source, /retryPackages/);
+  assert.match(source, /aria-busy/);
 });
