@@ -309,10 +309,10 @@ async function reconcilePayPur(id,button){
  catch(err){button.disabled=false;button.textContent=old;toast(err.message||"Reconciliation failed.","error")}
 }
 const DEFAULT_ITINERARY_PLANS=[
- {plan_id:"plan_daily",title:"Daily Itinerary Pass",price_inr:99,duration_days:1,credits:0,description:"Access RoamingIQ itinerary search and custom trip request support for one day.",features:["Itinerary search","Custom trip request support"],is_active:true},
- {plan_id:"plan_monthly",title:"Monthly Itinerary Pass",price_inr:999,duration_days:30,credits:0,description:"Access RoamingIQ itinerary search and custom trip request support for 30 days.",features:["Itinerary search","Custom trip request support"],is_active:true},
- {plan_id:"plan_six_month",title:"6-Month Itinerary Pass",price_inr:4999,duration_days:180,credits:0,description:"Access RoamingIQ itinerary search and custom trip request support for 180 days.",features:["Itinerary search","Custom trip request support"],is_active:true},
- {plan_id:"plan_yearly",title:"1-Year Itinerary Pass",price_inr:10999,duration_days:365,credits:0,description:"Access RoamingIQ itinerary search and custom trip request support for 365 days.",features:["Itinerary search","Custom trip request support"],is_active:true}
+ {plan_id:"plan_daily",title:"Daily Itinerary Pass",price_inr:99,duration_days:1,credits:0,description:"Access RoamingIQ itinerary search for one day.",features:["Itinerary search"],is_active:true},
+ {plan_id:"plan_monthly",title:"Monthly Itinerary Pass",price_inr:999,duration_days:30,credits:0,description:"Access RoamingIQ itinerary search for 30 days.",features:["Itinerary search"],is_active:true},
+ {plan_id:"plan_six_month",title:"6-Month Itinerary Pass",price_inr:4999,duration_days:180,credits:0,description:"Access RoamingIQ itinerary search for 180 days.",features:["Itinerary search"],is_active:true},
+ {plan_id:"plan_yearly",title:"1-Year Itinerary Pass",price_inr:10999,duration_days:365,credits:0,description:"Access RoamingIQ itinerary search for 365 days.",features:["Itinerary search"],is_active:true}
 ];
 async function loadAdminSubscriptions(){
  try{
