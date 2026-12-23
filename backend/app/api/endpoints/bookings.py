@@ -247,7 +247,7 @@ def _release_non_package_inventory(c, booking: Dict[str, Any]) -> int:
 
 
 def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[str, int]:
-    """Cancel expired unpaid package holds and restore inventory in one transaction."""
+    """Cancel expired unpaid package and activity holds and restore inventory atomically."""
     current_time = float(now if now is not None else time.time())
     placeholders = ",".join("?" for _ in EXPIRABLE_PACKAGE_BOOKING_STATES)
     expired_count = 0
@@ -256,7 +256,7 @@ def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[
         rows = c.execute(
             f"""
             SELECT * FROM bookings
-            WHERE UPPER(COALESCE(category, ''))='PACKAGE'
+            WHERE UPPER(COALESCE(category, '')) IN ('PACKAGE', 'ACTIVITY')
               AND reservation_expires_at IS NOT NULL
               AND reservation_expires_at <= ?
               AND UPPER(COALESCE(status, '')) IN ({placeholders})
@@ -284,7 +284,10 @@ def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[
                 (current_time, current["id"], current["status"], current_time),
             )
             if changed.rowcount == 1:
-                released_count += _release_package_departure_inventory(c, current)
+                if str(current.get("category") or "").upper() == "PACKAGE":
+                    released_count += _release_package_departure_inventory(c, current)
+                else:
+                    released_count += _release_non_package_inventory(c, current)
                 expired_count += 1
     return {"expired_bookings": expired_count, "inventory_rows_restored": released_count}
 
