@@ -111,6 +111,7 @@ async def list_activities(
         viewer = await get_current_user(authorization=authorization)
         if str(viewer.get("role") or "").upper() not in ("ADMIN", "SUPERADMIN"):
             raise HTTPException(status_code=403, detail="Only administrators may view unpublished activities.")
+        assert_admin_actor_permission(viewer, "catalog.manage")
     limit = max(1, min(int(limit or 100), 500))
     offset = max(0, int(offset or 0))
     with connect() as c:
@@ -175,8 +176,11 @@ async def list_activities(
         return {"activities": result, "total": len(result)}
 
 @router.get("/{activity_id}")
-async def get_activity(activity_id: str):
-    """Get single activity details."""
+async def get_activity(
+    activity_id: str,
+    authorization: Optional[str] = Header(default=None),
+):
+    """Get a published activity; unpublished records remain staff-only."""
     with connect() as c:
         if not _service_is_enabled(c, "activities"):
             raise HTTPException(status_code=404, detail="Activity not found")
@@ -184,6 +188,13 @@ async def get_activity(activity_id: str):
         if not row:
             raise HTTPException(status_code=404, detail="Activity not found")
         d = dict(row)
+        if str(d.get("status") or "").upper() != "PUBLISHED":
+            if not authorization or not authorization.startswith("Bearer "):
+                raise HTTPException(status_code=404, detail="Activity not found")
+            viewer = await get_current_user(authorization=authorization)
+            if str(viewer.get("role") or "").upper() not in ("ADMIN", "SUPERADMIN"):
+                raise HTTPException(status_code=404, detail="Activity not found")
+            assert_admin_actor_permission(viewer, "catalog.manage")
         return {
             "id": d["id"],
             "title": d["title"],
@@ -220,6 +231,10 @@ async def create_activity(req: ActivityCreateRequest, current_user: dict = Depen
     if is_admin:
         assert_admin_actor_permission(current_user, "catalog.manage")
         op_id = str(req.operator_id or "").strip() or "platform_roamingiq"
+        if op_id != "platform_roamingiq":
+            provider = c.execute("SELECT id, status FROM operators WHERE id=?", (op_id,)).fetchone()
+            if not provider or str(provider["status"] or "").upper() != "APPROVED":
+                raise HTTPException(status_code=422, detail="Choose an approved activity provider or leave the owner blank for RoamingIQ Official.")
     else:
         if role != "OPERATOR" or op_type != "STAYS_PROVIDER":
             raise HTTPException(status_code=403, detail="Only Stays Providers and Administrators can manage activities.")
@@ -311,7 +326,26 @@ async def update_activity(activity_id: str, req: ActivityUpdateRequest, current_
                 requested_status = "DRAFT"
             updates.append("status = ?"); params.append(requested_status)
         if is_admin and req.operator_id is not None:
-            updates.append("operator_id = ?"); params.append(str(req.operator_id or "").strip() or "platform_roamingiq")
+            next_owner = str(req.operator_id or "").strip() or "platform_roamingiq"
+            if next_owner != "platform_roamingiq":
+                provider = c.execute("SELECT id, status FROM operators WHERE id=?", (next_owner,)).fetchone()
+                if not provider or str(provider["status"] or "").upper() != "APPROVED":
+                    raise HTTPException(status_code=422, detail="Choose an approved activity provider or leave the owner blank for RoamingIQ Official.")
+            updates.append("operator_id = ?"); params.append(next_owner)
+
+        if req.status is not None:
+            target_status = str(req.status).strip().upper()
+            if target_status == "PUBLISHED":
+                final_price = req.price_inr if req.price_inr is not None else row["price_inr"]
+                final_description = req.description if req.description is not None else row["description"]
+                final_image = req.image_url if req.image_url is not None else row["image_url"]
+                final_slots = req.available_slots if req.available_slots is not None else row["available_slots"]
+                if int(final_price or 0) <= 0 or not str(final_description or "").strip():
+                    raise HTTPException(status_code=422, detail="A published activity needs a description and a positive price.")
+                if not str(final_image or "").strip().lower().startswith("https://"):
+                    raise HTTPException(status_code=422, detail="A published activity needs a secure HTTPS image URL.")
+                if int(final_slots or 0) < 1:
+                    raise HTTPException(status_code=422, detail="A published activity needs at least one available slot.")
 
         if updates:
             updates.append("updated_at = ?")
