@@ -12,4 +12,4 @@ ALTER TABLE membership_plans
     ADD COLUMN IF NOT EXISTS catalog_version INTEGER NOT NULL DEFAULT 1;
 
 ALTER TABLE membership_plans ALTER COLUMN catalog_version SET DEFAULT 1;
-UPDATE membership_plans SET catalog_version=1 WHERE catalog_version IS NULL OR catalog_version=2;
+UPDATE membership_plans SET catalog_version=1 WHERE catalog_version IS NULL;
