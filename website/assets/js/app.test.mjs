@@ -144,6 +144,19 @@ test("custom package requests do not invoke itinerary pass checks", () => {
   assert.match(body, /category.value="CUSTOM_TRIP"/);
 });
 
+test("activity details expose booking only for scheduled experiences and use ACTIVITY bookings", () => {
+  const start = source.indexOf("function startActivityBooking(");
+  const end = source.indexOf("\nfunction requestActivityEnquiry(", start);
+  const body = source.slice(start, end);
+  assert.notEqual(start, -1);
+  assert.match(body, /form\.elements\.booking_category\.value="ACTIVITY"/);
+  assert.match(body, /schedules/);
+  assert.match(body, /available_slots/);
+  assert.match(source, /data-book-activity/);
+  assert.match(source, /category,\s*item_title:item\.title/);
+  assert.match(source, /if\(!\["PACKAGE","ACTIVITY"\]\.includes\(category\)\)/);
+});
+
 test("normal admins can access staff account management without exposing superadmin-only RBAC", () => {
   const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   assert.match(page, /id="adminStaffNav"/);
