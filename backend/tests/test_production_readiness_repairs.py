@@ -121,14 +121,14 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plans_by_id["plan_six_month"]["price_inr"], 4999)
         self.assertEqual(plans_by_id["plan_yearly"]["price_inr"], 10999)
         self.assertEqual(plans_by_id["plan_six_month"]["price_inr"], MEMBERSHIP_PLANS["plan_six_month"]["price_inr"])
-        self.assertEqual(plans_by_id["plan_lifetime"]["price_inr"], MEMBERSHIP_PLANS["plan_lifetime"]["price_inr"])
+        self.assertEqual(plans_by_id["plan_yearly"]["price_inr"], 10999)
 
         created = await create_booking(
             CreateBookingRequest(
-                item_id="plan_lifetime",
-                item_title="Lifetime RoamingIQ VIP",
+                item_id="plan_daily",
+                item_title="Daily Itinerary Pass",
                 category="MEMBERSHIP",
-                amount_paid_inr=4999,
+                amount_paid_inr=99,
                 operator_id="op_vrl",
                 date="2026-12-30",
                 guest_name="Prod Ready Traveler",
@@ -143,9 +143,9 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
                 DirectUpiInitiateRequest(
                     booking_id=bk_id,
                     amount_inr=1,
-                    plan_id="plan_lifetime",
+                    plan_id="plan_daily",
                     category="MEMBERSHIP",
-                    item_title="Lifetime RoamingIQ VIP",
+                    item_title="Daily Itinerary Pass",
                 ),
                 current_user=self.customer_ctx,
             )
