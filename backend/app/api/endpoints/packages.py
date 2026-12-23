@@ -217,7 +217,7 @@ async def list_packages(
             
             # Attach departures
             deps = c.execute(
-                "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
+                "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
                 (pkg_id,)
             ).fetchall()
             booking_state = _package_booking_state(c, pkg_id, deps)
@@ -272,7 +272,7 @@ async def get_package_detail(package_id: str):
 
         pkg_dict = dict(row)
         deps = c.execute(
-            "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
+            "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id = ? ORDER BY departure_date ASC",
             (package_id,)
         ).fetchall()
         booking_state = _package_booking_state(c, package_id, deps)
@@ -335,7 +335,7 @@ async def get_package_manage_detail(
         if not is_admin and not is_owner:
             raise HTTPException(status_code=403, detail="Only the package owner or an administrator can view this draft")
         departures = c.execute(
-            "SELECT departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
+            "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
             (package_id,),
         ).fetchall()
     return {
