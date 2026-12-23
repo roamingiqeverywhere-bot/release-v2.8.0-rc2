@@ -206,3 +206,8 @@ body.admin-portal-open #adminModal .admin-page-heading{min-width:0!important}
 .ai-chip{color:#39464d;background:#f5f3ef}
 .ai-result-empty,.ai-total-cost small,.ai-day-heading>small{color:#59666e}
 .ai-day-heading>span{color:#8a4300}
+
+/* Final contrast corrections for brand accents and AI planner text. */
+.brand-iq{color:#a94f00}
+.ai-planner-section p,.ai-planner-section span:not(.ai-chip),.ai-result-empty p{color:#59666e}
+.ai-planner-section .ai-result-icon{color:#8a4300}
