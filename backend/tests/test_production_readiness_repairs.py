@@ -116,6 +116,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
     async def test_01_membership_plans_enforce_server_authoritative_pricing(self):
         plans_resp = await list_membership_plans()
         plans_by_id = {p["plan_id"]: p for p in plans_resp["plans"]}
+        self.assertEqual(set(plans_by_id), {"plan_daily", "plan_monthly", "plan_six_month", "plan_yearly"})
         self.assertEqual(plans_by_id["plan_monthly"]["price_inr"], 999)
         self.assertEqual(plans_by_id["plan_daily"]["price_inr"], 99)
         self.assertEqual(plans_by_id["plan_six_month"]["price_inr"], 4999)
