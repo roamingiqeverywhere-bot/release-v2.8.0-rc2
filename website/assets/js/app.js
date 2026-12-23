@@ -810,7 +810,6 @@ function initEvents(){
  $("#membershipGrantForm")?.addEventListener("submit",grantMembership);
  $("#itineraryPlanCards")?.addEventListener("click",e=>{const b=e.target.closest("[data-membership-plan]");if(b)startMembershipCheckout(b.dataset.membershipPlan)});
  document.addEventListener("click",e=>{
-  const reconcile=e.target.closest("[data-paypur-reconcile]");if(reconcile){reconcilePayPur(reconcile.dataset.paypurReconcile,reconcile);return}
   const editPlan=e.target.closest("[data-edit-membership-plan]");if(editPlan){editMembershipPlan(editPlan.dataset.editMembershipPlan);return}
   const cancelSub=e.target.closest("[data-cancel-membership]");if(cancelSub){cancelMembership(cancelSub.dataset.cancelMembership);return}
   const customTrip=e.target.closest("[data-custom-trip-request]");if(customTrip){openCustomTripRequest();return}
