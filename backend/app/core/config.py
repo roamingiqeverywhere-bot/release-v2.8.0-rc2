@@ -103,6 +103,7 @@ class Settings:
         self.razorpay_key_secret: str = self.RAZORPAY_KEY_SECRET
         self.RAZORPAY_WEBHOOK_SECRET: str = os.getenv("RAZORPAY_WEBHOOK_SECRET", "")
         self.razorpay_webhook_secret: str = self.RAZORPAY_WEBHOOK_SECRET
+        self.RAZORPAY_CHECKOUT_ENABLED: bool = os.getenv("RAZORPAY_CHECKOUT_ENABLED", "false").strip().lower() in ("1", "true", "yes")
 
         # PayU Primary Gateway Configuration
         self.PAYU_ENV: str = os.getenv("PAYU_ENV", "test").strip().lower()

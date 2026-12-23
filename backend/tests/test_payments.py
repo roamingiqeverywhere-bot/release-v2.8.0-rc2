@@ -31,7 +31,17 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         cls.temp_db_path = cls.temp_db.name
         cls.temp_db.close()
         settings.DATABASE_PATH = cls.temp_db_path
-        
+        cls.original_environment = settings.ENVIRONMENT
+        cls.original_key_id = settings.RAZORPAY_KEY_ID
+        cls.original_key_secret = settings.RAZORPAY_KEY_SECRET
+        cls.original_webhook_secret = settings.RAZORPAY_WEBHOOK_SECRET
+        cls.original_checkout_enabled = settings.RAZORPAY_CHECKOUT_ENABLED
+        settings.ENVIRONMENT = "preview"
+        settings.RAZORPAY_CHECKOUT_ENABLED = False
+        settings.RAZORPAY_KEY_ID = ""
+        settings.RAZORPAY_KEY_SECRET = ""
+        settings.RAZORPAY_WEBHOOK_SECRET = "unit-test-webhook-secret"
+
         init_db()
 
         # Seed test customer user and booking
@@ -42,11 +52,24 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
             """)
             c.execute("""
                 INSERT OR REPLACE INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, created_at, payment_gateway)
-                VALUES ('bk_test_pay_1', 'user_pay_test', 'op_1', 'pkg_goa_group', 'Goa Group Trip', 'PACKAGE', 6499, 'PAID', '2026-11-28', 'REF123', 'Payment Tester', 1000, 'PAYPUR')
+                VALUES ('bk_test_pay_1', 'user_pay_test', 'op_1', 'pkg_goa_group', 'Goa Group Trip', 'PACKAGE', 6499, 'PAID', '2026-11-28', 'REF123', 'Payment Tester', 1000, 'LEGACY')
+            """)
+            c.execute("""
+                INSERT OR REPLACE INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, created_at)
+                VALUES ('bk_test_pay_pending', 'user_pay_test', 'op_1', 'pkg_goa_group', 'Goa Group Trip', 'PACKAGE', 6499, 'PAYMENT_PENDING', '2027-01-15', '', 'Payment Tester', 1001)
+            """)
+            c.execute("""
+                INSERT OR REPLACE INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, created_at)
+                VALUES ('bk_test_pay_webhook', 'user_pay_test', 'op_1', 'pkg_goa_group', 'Goa Group Trip', 'PACKAGE', 6499, 'PAYMENT_PENDING', '2027-01-16', '', 'Payment Tester', 1002)
             """)
 
     @classmethod
     def tearDownClass(cls):
+        settings.ENVIRONMENT = cls.original_environment
+        settings.RAZORPAY_KEY_ID = cls.original_key_id
+        settings.RAZORPAY_KEY_SECRET = cls.original_key_secret
+        settings.RAZORPAY_WEBHOOK_SECRET = cls.original_webhook_secret
+        settings.RAZORPAY_CHECKOUT_ENABLED = cls.original_checkout_enabled
         if os.path.exists(cls.temp_db_path):
             try:
                 os.unlink(cls.temp_db_path)
@@ -64,33 +87,48 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("key_secret", res)
         self.assertNotIn("webhook_secret", res)
 
-    async def test_02_create_order_simulation(self):
-        req = CreateOrderRequest(booking_id="bk_test_pay_1", amount_inr=6499, currency="INR")
+    async def test_02_create_order_uses_server_amount_and_persists(self):
+        req = CreateOrderRequest(booking_id="bk_test_pay_pending", amount_inr=1, currency="INR")
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
-        # Legacy endpoint retired -> raises 410
-        with self.assertRaises(HTTPException) as ctx:
-            await create_payment_order(req, current_user=owner)
-        self.assertEqual(ctx.exception.status_code, 410)
-
-        # Retired endpoint returns 410 Gone
-        with self.assertRaises(HTTPException) as ctx_anon:
-            await create_payment_order(req, current_user={})
-        self.assertEqual(ctx_anon.exception.status_code, 410)
+        result = await create_payment_order(req, current_user=owner)
+        self.assertEqual(result["status"], "SUCCESS")
+        self.assertEqual(result["amount_inr"], 6499)
+        self.assertEqual(result["amount_paise"], 649900)
+        self.assertEqual(result["mode"], "TEST_SIMULATION")
+        self.assertTrue(result["order_id"].startswith("order_test_"))
+        with connect() as c:
+            order = c.execute("SELECT * FROM payment_orders WHERE order_id=?", (result["order_id"],)).fetchone()
+        self.assertIsNotNone(order)
+        self.assertEqual(order["booking_id"], "bk_test_pay_pending")
+        self.assertEqual(order["amount_paise"], 649900)
 
     async def test_03_verify_payment_test_simulation(self):
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
+        order = await create_payment_order(
+            CreateOrderRequest(booking_id="bk_test_pay_pending", amount_inr=6499, currency="INR"),
+            current_user=owner,
+        )
         req = VerifyPaymentRequest(
-            booking_id="bk_test_pay_1",
-            razorpay_order_id="order_test",
+            booking_id="bk_test_pay_pending",
+            razorpay_order_id=order["order_id"],
             razorpay_payment_id="pay_test_9999",
             razorpay_signature="test_sig"
         )
-        # Legacy endpoint retired -> raises 410
-        with self.assertRaises(HTTPException) as ctx:
-            await verify_payment(req, current_user=owner)
-        self.assertEqual(ctx.exception.status_code, 410)
+        result = await verify_payment(req, current_user=owner)
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["booking_status"], "PAID")
+        with connect() as c:
+            booking = c.execute("SELECT status, payment_mode, reference_number FROM bookings WHERE id='bk_test_pay_pending'").fetchone()
+        self.assertEqual(booking["status"], "PAID")
+        self.assertEqual(booking["payment_mode"], "RAZORPAY")
+        self.assertEqual(booking["reference_number"], "pay_test_9999")
 
-    async def test_04_webhook_idempotency_and_captured_event(self):
+    async def test_04_webhook_signature_and_idempotency(self):
+        owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
+        order = await create_payment_order(
+            CreateOrderRequest(booking_id="bk_test_pay_webhook", amount_inr=6499, currency="INR"),
+            current_user=owner,
+        )
         event_id = "evt_captured_test_001"
         payload = {
             "event": "payment.captured",
@@ -99,22 +137,53 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
                 "payment": {
                     "entity": {
                         "id": "pay_wh_captured_100",
-                        "notes": {
-                            "booking_id": "bk_test_pay_1"
-                        }
+                        "order_id": order["order_id"],
+                        "amount": 649900,
+                        "currency": "INR",
+                        "status": "captured",
+                        "notes": {"booking_id": "bk_test_pay_webhook"}
                     }
                 }
             }
         }
         body_bytes = json.dumps(payload).encode("utf-8")
+        signature = hmac.new(settings.RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
         req = DummyRequest(body_bytes)
+        result = await razorpay_webhook(req, x_razorpay_signature=signature)
+        self.assertEqual(result["status"], "processed")
+        duplicate = await razorpay_webhook(req, x_razorpay_signature=signature)
+        self.assertEqual(duplicate["status"], "duplicate_skipped")
+        with connect() as c:
+            booking = c.execute("SELECT status, payment_mode, reference_number FROM bookings WHERE id='bk_test_pay_webhook'").fetchone()
+        self.assertEqual(booking["status"], "PAID")
+        self.assertEqual(booking["payment_mode"], "RAZORPAY")
+        self.assertEqual(booking["reference_number"], "pay_wh_captured_100")
 
-        # Legacy webhook retired -> raises 410
+    async def test_06_production_checkout_requires_explicit_activation(self):
+        previous = (settings.ENVIRONMENT, settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET, settings.RAZORPAY_CHECKOUT_ENABLED)
+        try:
+            settings.ENVIRONMENT = "production"
+            settings.RAZORPAY_KEY_ID = "rzp_live_test_key"
+            settings.RAZORPAY_KEY_SECRET = "test-secret"
+            settings.RAZORPAY_CHECKOUT_ENABLED = False
+            with self.assertRaises(HTTPException) as ctx:
+                await create_payment_order(
+                    CreateOrderRequest(booking_id="bk_test_pay_webhook", amount_inr=6499, currency="INR"),
+                    current_user={"user_id": "user_pay_test", "role": "CUSTOMER"},
+                )
+            self.assertEqual(ctx.exception.status_code, 503)
+            self.assertIn("disabled", str(ctx.exception.detail).lower())
+        finally:
+            settings.ENVIRONMENT, settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET, settings.RAZORPAY_CHECKOUT_ENABLED = previous
+
+    async def test_07_webhook_rejects_invalid_signature(self):
+        payload = {"event": "payment.failed", "event_id": "evt_bad_signature", "payload": {}}
+        body = json.dumps(payload).encode("utf-8")
         with self.assertRaises(HTTPException) as ctx:
-            await razorpay_webhook(req, x_razorpay_signature=None)
-        self.assertEqual(ctx.exception.status_code, 410)
+            await razorpay_webhook(DummyRequest(body), x_razorpay_signature="invalid")
+        self.assertEqual(ctx.exception.status_code, 400)
 
-    async def test_05_payment_history(self):
+    async def test_08_payment_history(self):
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
         res = await get_payment_history("user_pay_test", current_user=owner)
         self.assertTrue(len(res) >= 1)

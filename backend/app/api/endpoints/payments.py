@@ -600,23 +600,23 @@ def _record_paid_settlement_in_tx(
 @router.get("/credentials-status")
 async def credentials_status():
     """
-    Report presence-only Razorpay configuration.
-    Checkout deliberately remains disabled until the order, verification and webhook
-    handlers are restored, tested and deployed together.
-    Never return credential values or enable a gateway from this status endpoint.
+    Report presence-only Razorpay configuration and the explicit production activation state.
+    Credentials alone never activate checkout; all three secrets and the production
+    activation flag must be present. Never return credential values from this endpoint.
     """
     key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
     webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
+    checkout_enabled = bool(settings.is_production_environment() and settings.RAZORPAY_CHECKOUT_ENABLED and key_id_set and key_secret_set and webhook_secret_set)
     return {
         "gateway": "RAZORPAY",
         "key_id_configured": key_id_set,
         "key_secret_configured": key_secret_set,
         "webhook_secret_configured": webhook_secret_set,
         "merchant_configured": key_id_set and key_secret_set and webhook_secret_set,
-        "checkout_enabled": False,
-        "mode": "STANDBY_DISABLED",
-        "notice": "Razorpay checkout remains disabled until backend order creation, signature verification, webhook processing and production deployment are verified.",
+        "checkout_enabled": checkout_enabled,
+        "mode": "LIVE_ENABLED" if checkout_enabled else "STANDBY_DISABLED",
+        "notice": "Production checkout requires verified handlers, all three merchant secrets and RAZORPAY_CHECKOUT_ENABLED=true. The default is disabled.",
     }
 
 
@@ -689,8 +689,13 @@ async def create_payment_order(
     req: CreateOrderRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Legacy payment gateway retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
-    raise HTTPException(status_code=410, detail="Legacy payment gateway has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
+    """Create a Razorpay order using only the authoritative booking amount."""
+    booking_id = str(req.booking_id or "").strip()
+    currency = str(req.currency or "INR").strip().upper()
+    if not booking_id:
+        raise HTTPException(status_code=400, detail="booking_id is required.")
+    if currency != "INR":
+        raise HTTPException(status_code=400, detail="Only INR payments are supported.")
 
     with connect() as c:
         row = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
@@ -723,11 +728,12 @@ async def create_payment_order(
     key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
 
-    if settings.ENVIRONMENT == "production" and not (key_id_set and key_secret_set):
-        raise HTTPException(
-            status_code=503,
-            detail="Razorpay gateway credentials are not configured in production; use Direct UPI checkout.",
-        )
+    if settings.is_production_environment() and not settings.RAZORPAY_CHECKOUT_ENABLED:
+        raise HTTPException(status_code=503, detail="Razorpay production checkout is disabled pending final verification.")
+    if key_id_set != key_secret_set:
+        raise HTTPException(status_code=503, detail="Razorpay credentials are only partially configured.")
+    if settings.is_production_environment() and not (key_id_set and key_secret_set):
+        raise HTTPException(status_code=503, detail="Razorpay gateway credentials are not configured in production.")
 
     now = time.time()
     created_order_id: Optional[str] = None
@@ -768,7 +774,7 @@ async def create_payment_order(
                 order_mode = "PRODUCTION"
         except Exception as e:
             logging.warning(f"Razorpay API call failed: {e}.")
-            if settings.ENVIRONMENT == "production":
+            if settings.is_production_environment():
                 raise HTTPException(status_code=502, detail="Payment gateway order creation failed.")
 
     if not created_order_id:
@@ -825,9 +831,7 @@ async def verify_payment(
     req: VerifyPaymentRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Legacy payment gateway retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
-    raise HTTPException(status_code=410, detail="Legacy payment gateway has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
-
+    """Verify a captured Razorpay payment against the persisted order and booking."""
     caller_id = str(current_user.get("user_id") or "").strip()
     caller_role = str(current_user.get("role") or "CUSTOMER").strip().upper()
 
@@ -1273,23 +1277,22 @@ async def razorpay_webhook(
     request: Request,
     x_razorpay_signature: Optional[str] = Header(None),
 ):
-    """Legacy payment webhook retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
-    raise HTTPException(status_code=410, detail="Legacy payment webhook has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
+    """Verify the Razorpay webhook signature before accepting any event."""
+    raw_body = await request.body()
+    secret = str(settings.RAZORPAY_WEBHOOK_SECRET or "").strip()
+    if not secret:
+        raise HTTPException(status_code=503, detail="Razorpay webhook secret is not configured.")
+    if not x_razorpay_signature:
+        raise HTTPException(status_code=400, detail="Missing signature header.")
 
-    if is_production or key_secret_set:
-        if not x_razorpay_signature:
-            logging.warning("Razorpay Webhook: Missing signature header")
-            raise HTTPException(status_code=400, detail="Missing signature header")
-
-        expected_signature = hmac.new(
-            secret.encode("utf-8"),
-            raw_body,
-            hashlib.sha256,
-        ).hexdigest()
-
-        if not hmac.compare_digest(expected_signature, x_razorpay_signature):
-            logging.error("Razorpay Webhook: Invalid signature")
-            raise HTTPException(status_code=400, detail="Invalid signature")
+    expected_signature = hmac.new(
+        secret.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected_signature, x_razorpay_signature):
+        logging.error("Razorpay Webhook: Invalid signature")
+        raise HTTPException(status_code=400, detail="Invalid signature.")
 
     try:
         data = json.loads(raw_body.decode("utf-8")) if raw_body else {}
