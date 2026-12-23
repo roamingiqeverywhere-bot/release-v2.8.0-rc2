@@ -600,26 +600,25 @@ def _record_paid_settlement_in_tx(
 @router.get("/credentials-status")
 async def credentials_status():
     """
-    Returns authoritatively whether PayPur primary payment credentials are configured.
-    Legacy gateways (Razorpay, PayU, Direct UPI) are retired (HTTP 410).
+    Report presence-only Razorpay configuration.
+    Checkout deliberately remains disabled until the order, verification and webhook
+    handlers are restored, tested and deployed together.
+    Never return credential values or enable a gateway from this status endpoint.
     """
-    paypur_key_set = bool(settings.PAYPUR_API_KEY)
-    paypur_secret_set = bool(settings.PAYPUR_SIGNING_SECRET)
+    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
+    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
+    webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
     return {
-        "gateway": "PAYPUR",
-        "paypur_enabled": bool(settings.PAYPUR_ENABLED),
-        "merchant_configured": paypur_key_set and paypur_secret_set,
-        "key_id_present": paypur_key_set,
-        "key_secret_present": paypur_secret_set,
-        "supported_methods": ["PAYPUR_UPI"],
-        "legacy_gateways_retired": True,
-        "mode": "PRODUCTION" if (settings.PAYPUR_ENABLED and paypur_key_set and paypur_secret_set) else "STANDBY_DISABLED",
-        "notice": (
-            "PayPur is active and configured."
-            if (settings.PAYPUR_ENABLED and paypur_key_set and paypur_secret_set)
-            else "PAYPUR_ENABLED=false or PayPur credentials are not configured on the backend."
-        ),
+        "gateway": "RAZORPAY",
+        "key_id_configured": key_id_set,
+        "key_secret_configured": key_secret_set,
+        "webhook_secret_configured": webhook_secret_set,
+        "merchant_configured": key_id_set and key_secret_set and webhook_secret_set,
+        "checkout_enabled": False,
+        "mode": "STANDBY_DISABLED",
+        "notice": "Razorpay checkout remains disabled until backend order creation, signature verification, webhook processing and production deployment are verified.",
     }
+
 
 @router.get("/memberships/plans")
 async def list_membership_plans():
