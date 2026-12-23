@@ -220,9 +220,15 @@ def _release_package_departure_inventory(c, booking: Dict[str, Any]) -> int:
 
 
 def _release_non_package_inventory(c, booking: Dict[str, Any]) -> int:
-    """Restore stay rooms or bus seats once when a pending booking is cancelled/rejected."""
+    """Restore stay rooms, activity slots or bus seats once when a booking is cancelled/rejected."""
     category = str(booking.get("category") or "").upper()
     pax = max(1, int(booking.get("passenger_count") or 1))
+    if category == "ACTIVITY":
+        result = c.execute(
+            "UPDATE activities SET available_slots=COALESCE(available_slots, 0)+?, updated_at=? WHERE id=?",
+            (pax, time.time(), booking.get("item_id") or ""),
+        )
+        return int(result.rowcount or 0)
     if category == "STAY":
         result = c.execute(
             "UPDATE stays SET available_rooms=available_rooms+1, updated_at=? WHERE id=?",
@@ -464,11 +470,20 @@ async def create_booking(
                 raise HTTPException(status_code=409, detail="Not enough seats remain for this departure. Please choose another date or reduce the traveller count.")
         elif cat_upper == "ACTIVITY" and body.item_id:
             act = c.execute(
-                f"SELECT price_inr, discounted_price_inr, operator_id, status FROM activities WHERE id=?{lock_row_clause(c)}",
+                f"SELECT price_inr, discounted_price_inr, operator_id, status, available_slots FROM activities WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
             if not act or str(act["status"] or "").upper() != "PUBLISHED":
                 raise HTTPException(status_code=404, detail="Activity not found or no longer bookable.")
+            available_slots = max(0, int(act["available_slots"] or 0))
+            if available_slots < pax:
+                raise HTTPException(status_code=409, detail="Not enough activity places remain. Please reduce the traveller count or request another date.")
+            reserved = c.execute(
+                "UPDATE activities SET available_slots=available_slots-?, updated_at=? WHERE id=? AND available_slots>=?",
+                (pax, time.time(), body.item_id, pax),
+            )
+            if reserved.rowcount != 1:
+                raise HTTPException(status_code=409, detail="Activity availability changed. Please refresh and try again.")
             unit_price = act["discounted_price_inr"] if (act["discounted_price_inr"] or 0) > 0 else act["price_inr"]
             server_amount_inr = int(unit_price or 0) * pax
 
