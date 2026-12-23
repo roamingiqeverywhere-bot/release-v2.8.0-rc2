@@ -116,7 +116,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         settings.DATABASE_PATH = cls._orig_db_path
         cls._tmp_dir.cleanup()
 
-    def test_01_package_publication_requires_a_future_departure_date(self):
+    def test_package_publication_requires_a_future_departure_date(self):
         today = date(2026, 12, 23)
         self.assertTrue(_has_future_departure_dates(["2026-12-23"], today=today))
         self.assertTrue(_has_future_departure_dates(["2027-01-10"], today=today))
@@ -347,7 +347,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
             settings.FIRESTORE_MIRROR_ENABLED = orig_mirror
             settings.FIRESTORE_DATABASE_ID = orig_db_id
 
-    def test_07_database_status_and_sqlite_postgres_schema_parity(self):
+    def test_09_database_status_and_sqlite_postgres_schema_parity(self):
         status = get_database_status()
         self.assertEqual(status["active_engine"], "sqlite")
         self.assertEqual(status["database_url_configured"], False)
