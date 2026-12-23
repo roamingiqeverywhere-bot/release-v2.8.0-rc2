@@ -287,7 +287,7 @@ class TestGooglePayDirectUpi(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(exc.exception.status_code, 400)
 
-        # Membership checkout derives server price (499) and rejects tampered 10 INR
+        # Membership checkout derives current server price (999) and rejects tampered 10 INR
         with self.assertRaises(HTTPException) as m_exc:
             await initiate_google_pay_upi_payment(
                 GooglePayUpiInitiateRequest(
@@ -308,7 +308,7 @@ class TestGooglePayDirectUpi(unittest.IsolatedAsyncioTestCase):
             ),
             current_user=self.cust1,
         )
-        self.assertEqual(mem_ok["amount_inr"], 499)
+        self.assertEqual(mem_ok["amount_inr"], 999)
 
     async def test_03_unique_transaction_ref_per_attempt_and_invalid_booking_guards(self):
         r1 = await initiate_google_pay_upi_payment(
