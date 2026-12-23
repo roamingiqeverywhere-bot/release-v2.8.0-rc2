@@ -67,7 +67,7 @@ class ActivityCreateRequest(BaseModel):
     duration: str
     price_inr: int
     discounted_price_inr: Optional[int] = 0
-    rating: Optional[float] = 4.8
+    rating: Optional[float] = None
     difficulty: Optional[str] = "Easy"
     image_url: str
     gallery: List[str] = []
@@ -288,7 +288,7 @@ async def create_activity(req: ActivityCreateRequest, current_user: dict = Depen
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             act_id, op_id, req.title, req.category, req.location, req.destination, req.duration,
-            req.price_inr, req.discounted_price_inr or 0, req.rating or 4.8, req.difficulty or "Easy",
+            req.price_inr, req.discounted_price_inr or 0, req.rating if req.rating is not None else None, req.difficulty or "Easy",
             req.image_url, json.dumps(req.gallery), req.description, json.dumps(req.highlights),
             json.dumps(req.inclusions), int(req.is_group_booking), int(req.is_standalone),
             req.linked_package_id, req.availability_type, req.available_slots,
