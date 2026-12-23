@@ -308,7 +308,7 @@ class TestGooglePayDirectUpi(unittest.IsolatedAsyncioTestCase):
             ),
             current_user=self.cust1,
         )
-        self.assertEqual(mem_ok["amount_inr"], 499)
+        self.assertEqual(mem_ok["amount_inr"], 999)
 
     async def test_03_unique_transaction_ref_per_attempt_and_invalid_booking_guards(self):
         r1 = await initiate_google_pay_upi_payment(
