@@ -395,55 +395,24 @@ let adminStays=[];async function loadAdminStays(){const body=$("#adminStays");if
 async function loadAdminCommunity(){const box=$("#adminCommunityPosts");if(!box)return;box.innerHTML='<p class="small text-muted">Loading community posts…</p>';try{const d=await api("/community/posts");const rows=d.posts||[];box.innerHTML=rows.length?'<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Post</th><th>Author</th><th>Destination</th><th>Engagement</th><th>Moderation</th></tr></thead><tbody>'+rows.map(p=>'<tr><td style="min-width:220px"><strong>'+esc(p.caption||"Photo post")+'</strong><div class="small text-muted">'+esc(p.id)+'</div></td><td>'+esc(p.author_name||p.user_id||"Traveler")+'</td><td>'+esc(p.destination_tag||"—")+'</td><td>'+Number(p.likes_count||0)+' likes · '+Number(p.comments_count||0)+' comments</td><td><button class="btn btn-sm btn-outline-danger" data-admin-community-remove="'+esc(p.id)+'">Remove post</button></td></tr>').join("")+'</tbody></table></div>':'<p class="small text-muted mb-0">No published community posts found.</p>'}catch(e){box.innerHTML='<div class="alert alert-danger mb-0">'+esc(e.message)+'</div>'}}async function removeAdminCommunityPost(id){if(!confirm("Remove this community post? Its likes and comments will also be removed."))return;try{await api("/community/posts/"+encodeURIComponent(id),{method:"DELETE"});toast("Community post removed.");await loadAdminCommunity()}catch(e){toast(e.message,"error")}}
 async function loadAdminPayments(){
  const status=$("#adminPaymentStatusFilter")?.value||"ALL";
- const query=status==="ALL"?"?limit=100":"?status="+encodeURIComponent(status)+"&limit=100";
- const [configResult,transactionsResult,metricsResult]=await Promise.allSettled([
-  api("/admin/payments/paypur/config"),
-  api("/admin/payments/paypur/transactions"+query),
-  api("/admin/payments/paypur/metrics")
- ]);
- const role=String(state.user?.role||"").toUpperCase(),isSuper=role==="SUPERADMIN";
- if(configResult.status==="fulfilled"){
-  const c=configResult.value;
-  const canManage=["ADMIN","SUPERADMIN"].includes(role)&&Number(c.config_control_version||0)>=2;
-  $("#paypurConfigForm")?.classList.toggle("d-none",!canManage);
-  if(!Number(c.config_control_version||0))$("#adminPayPurConfigStatus").textContent="Gateway enable/disable controls will appear after the backend release. Transaction review and reconciliation are available now.";
-  $("#adminPayPurStatus").innerHTML='<span class="admin-table-status">'+(c.paypur_enabled?"Gateway enabled":"Gateway disabled")+'</span> <span class="text-muted ms-2">API key: '+(c.api_key_configured?"configured":"missing")+' · Signing secret: '+(c.signing_secret_configured?"configured":"missing")+'</span>';
-  const form=$("#paypurConfigForm");
-  if(form){form.elements.paypur_base_url.value=c.paypur_base_url||c.base_url||"";form.elements.paypur_base_url.disabled=!isSuper;form.elements.paypur_enabled.checked=!!c.paypur_enabled}
- }else $("#adminPayPurStatus").textContent="Gateway status unavailable: "+(configResult.reason?.message||"API error");
+ $("#adminPaymentRows").innerHTML='<tr><td colspan="6" class="text-muted">Loading read-only transaction history…</td></tr>';
+ const [statusResult,transactionsResult,metricsResult]=await Promise.allSettled([api("/admin/payments/razorpay/status"),api("/admin/payments/transactions?limit=250"),api("/admin/payments/metrics")]);
+ if(statusResult.status==="fulfilled"){
+  const c=statusResult.value;
+  $("#adminPayPurStatus").innerHTML='<span class="admin-table-status">Razorpay · '+(c.checkout_enabled?"Checkout enabled":"Checkout disabled")+'</span> <span class="text-muted ms-2">Key ID: '+(c.key_id_configured?"configured":"missing")+' · Secret: '+(c.key_secret_configured?"configured":"missing")+' · Webhook: '+(c.webhook_secret_configured?"configured":"missing")+'</span>';
+  $("#adminPayPurConfigStatus").textContent=c.notice||"Read-only status. Checkout is not enabled from the admin portal.";
+ }else{$("#adminPayPurStatus").textContent="Razorpay status unavailable: "+(statusResult.reason?.message||"API error");$("#adminPayPurConfigStatus").textContent="Checkout remains disabled.";}
  if(metricsResult.status==="fulfilled"){
   const m=metricsResult.value;
-  const kpis=[["Total collections",money(m.total_collections_inr||0),"bi-cash-stack"],["Successful",m.successful_transactions||0,"bi-check-circle"],["Pending",m.pending_payments||0,"bi-hourglass-split"],["Needs reconciliation",m.reconciliation_required||0,"bi-arrow-repeat"]];
+  const kpis=[["Verified collections",money(m.total_collections_inr||0),"bi-cash-stack"],["Successful orders",m.successful_transactions||0,"bi-check-circle"],["Pending orders",m.pending_payments||0,"bi-hourglass-split"],["Failed orders",m.failed_transactions||0,"bi-exclamation-circle"]];
   $("#adminPaymentMetrics").innerHTML=kpis.map(x=>'<div class="col-6 col-xl-3"><div class="admin-kpi"><i class="bi '+x[2]+'"></i><span>'+x[0]+'</span><strong>'+esc(x[1])+'</strong></div></div>').join("");
- }else $("#adminPaymentMetrics").innerHTML='<div class="col-12"><div class="alert alert-warning">'+esc(metricsResult.reason?.message||"Payment metrics unavailable")+'</div></div>';
+ }else{$("#adminPaymentMetrics").innerHTML='<div class="col-12"><div class="alert alert-warning">'+esc(metricsResult.reason?.message||"Payment metrics unavailable")+'</div></div>';}
  if(transactionsResult.status==="fulfilled"){
-  const rows=transactionsResult.value.transactions||[];
-  $("#adminPaymentRows").innerHTML=rows.map(t=>{
-   const id=t.txn_id||t.order_id||"";
-   const status=String(t.status||"INITIATED").toUpperCase();
-   const reconcile=["INITIATED","PENDING"].includes(status)&&id;
-   const created=t.created_at?new Date(Number(t.created_at)*1000).toLocaleString():"—";
-   return '<tr><td><strong>'+esc(t.txn_id||t.order_id||"—")+'</strong><small class="d-block text-muted">'+esc(t.order_id||"")+'</small></td><td>'+esc(t.booking_id||"—")+'</td><td>'+esc(t.firstname||t.email||t.user_id||"—")+'</td><td>'+money(t.amount_inr||0)+'</td><td><span class="badge text-bg-light">'+esc(status.replaceAll("_"," "))+'</span></td><td class="small">'+esc(created)+'</td><td>'+(reconcile?'<button class="btn btn-sm btn-outline-primary" data-paypur-reconcile="'+esc(id)+'">Reconcile</button>':'—')+'</td></tr>';
-  }).join("")||'<tr><td colspan="7" class="text-muted">No payment transactions found.</td></tr>';
- }else $("#adminPaymentRows").innerHTML='<tr><td colspan="7" class="text-danger">'+esc(transactionsResult.reason?.message||"Transactions unavailable")+'</td></tr>';
+  let rows=Array.isArray(transactionsResult.value.transactions)?transactionsResult.value.transactions:[];
+  if(status!=="ALL")rows=rows.filter(t=>String(t.status||"").toUpperCase()===status);
+  $("#adminPaymentRows").innerHTML=rows.map(t=>{const created=t.created_at?new Date(Number(t.created_at)*1000).toLocaleString():"—";return '<tr><td><strong>'+esc(t.payment_id||t.order_id||"—")+'</strong><small class="d-block text-muted">'+esc(t.gateway||"LEGACY")+' · '+esc(t.order_id||"")+'</small></td><td>'+esc(t.booking_id||"—")+'</td><td>'+esc(t.user_id||"—")+'</td><td>'+money(t.amount_inr||0)+'</td><td><span class="badge text-bg-light">'+esc(String(t.status||"UNKNOWN").replaceAll("_"," "))+'</span></td><td class="small">'+esc(created)+'</td></tr>';}).join("")||'<tr><td colspan="6" class="text-muted">No payment orders found. Historical ledger totals remain available above.</td></tr>';
+ }else{$("#adminPaymentRows").innerHTML='<tr><td colspan="6" class="text-danger">'+esc(transactionsResult.reason?.message||"Transactions unavailable")+'</td></tr>';}
 }
-async function savePayPurConfig(e){
- e.preventDefault();const f=e.currentTarget;
- try{await api("/admin/payments/paypur/config",{method:"POST",body:JSON.stringify({paypur_enabled:!!f.elements.paypur_enabled.checked,paypur_base_url:f.elements.paypur_base_url.value.trim()})});$("#adminPayPurConfigStatus").textContent="Gateway settings saved.";$("#adminPayPurConfigStatus").className="small mt-2 text-success";await loadAdminPayments()}
- catch(err){$("#adminPayPurConfigStatus").textContent=err.message;$("#adminPayPurConfigStatus").className="small mt-2 text-danger"}
-}
-async function reconcilePayPur(id,button){
- if(!confirm("Verify this transaction directly with PayPur and reconcile it if the merchant confirms payment?"))return;
- const old=button.textContent;button.disabled=true;button.textContent="Checking…";
- try{const result=await api("/admin/payments/paypur/"+encodeURIComponent(id)+"/reconcile",{method:"POST"});toast(result.message||result.status||"Reconciliation completed.");await loadAdminPayments();await loadAdminOverview()}
- catch(err){button.disabled=false;button.textContent=old;toast(err.message||"Reconciliation failed.","error")}
-}
-const DEFAULT_ITINERARY_PLANS=[
- {plan_id:"plan_daily",title:"Daily Itinerary Pass",price_inr:99,duration_days:1,credits:0,description:"Access RoamingIQ itinerary search for one day.",features:["Itinerary search"],is_active:true},
- {plan_id:"plan_monthly",title:"Monthly Itinerary Pass",price_inr:999,duration_days:30,credits:0,description:"Access RoamingIQ itinerary search for 30 days.",features:["Itinerary search"],is_active:true},
- {plan_id:"plan_six_month",title:"6-Month Itinerary Pass",price_inr:4999,duration_days:180,credits:0,description:"Access RoamingIQ itinerary search for 180 days.",features:["Itinerary search"],is_active:true},
- {plan_id:"plan_yearly",title:"1-Year Itinerary Pass",price_inr:10999,duration_days:365,credits:0,description:"Access RoamingIQ itinerary search for 365 days.",features:["Itinerary search"],is_active:true}
-];
 async function loadAdminSubscriptions(){
  try{
   const data=await api("/admin/membership-stats");
@@ -599,7 +568,7 @@ async function loadAdminLaunchReadiness(){
  const ownerCheckAvailable=operators!==null;
  const unassigned=ownerCheckAvailable?published.filter(p=>!hasOwner(p)).length:null;
  const futureBookable=published.filter(p=>hasOwner(p)&&(Array.isArray(p.departures)?p.departures:[]).some(d=>String(d.departure_date||"")>=today&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots||0)>0));
- const paymentReady=!!payment?.paypur_enabled&&!!payment?.merchant_configured;
+ const paymentReady=payment?.gateway==="RAZORPAY"&&payment?.checkout_enabled===true;
  const cells=[
   ["Published packages",published.length+" / "+packages.length],
   ["Packages bookable by date and owner",futureBookable.length+" / "+published.length],
@@ -810,13 +779,13 @@ function initEvents(){
  $("#adminPaymentRefresh")?.addEventListener("click",loadAdminPayments);
  $("#adminPaymentStatusFilter")?.addEventListener("change",loadAdminPayments);
  $("#adminMembershipRefresh")?.addEventListener("click",loadAdminSubscriptions);
- $("#paypurConfigForm")?.addEventListener("submit",savePayPurConfig);
+ 
  $("#membershipPlanForm")?.addEventListener("submit",saveMembershipPlan);
  $("#membershipPlanReset")?.addEventListener("click",resetMembershipPlanForm);
  $("#membershipGrantForm")?.addEventListener("submit",grantMembership);
  $("#itineraryPlanCards")?.addEventListener("click",e=>{const b=e.target.closest("[data-membership-plan]");if(b)startMembershipCheckout(b.dataset.membershipPlan)});
  document.addEventListener("click",e=>{
-  const reconcile=e.target.closest("[data-paypur-reconcile]");if(reconcile){reconcilePayPur(reconcile.dataset.paypurReconcile,reconcile);return}
+  
   const editPlan=e.target.closest("[data-edit-membership-plan]");if(editPlan){editMembershipPlan(editPlan.dataset.editMembershipPlan);return}
   const cancelSub=e.target.closest("[data-cancel-membership]");if(cancelSub){cancelMembership(cancelSub.dataset.cancelMembership);return}
   const customTrip=e.target.closest("[data-custom-trip-request]");if(customTrip){openCustomTripRequest();return}
