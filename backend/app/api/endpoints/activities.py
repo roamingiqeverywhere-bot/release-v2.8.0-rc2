@@ -26,6 +26,7 @@ except ImportError:
 
 from ...core.db import connect
 from ...core.auth import get_current_user, HTTPException
+from ...core.admin_permissions import assert_admin_actor_permission
 from ...core.cache import cache
 
 router = APIRouter(prefix="/activities", tags=["Activities & Experiences"])
@@ -66,6 +67,7 @@ class ActivityCreateRequest(BaseModel):
     available_slots: int = 15
     schedules: List[str] = []
     status: str = "PUBLISHED"
+    operator_id: Optional[str] = None
 
 class ActivityUpdateRequest(BaseModel):
     title: Optional[str] = None
@@ -89,6 +91,7 @@ class ActivityUpdateRequest(BaseModel):
     available_slots: Optional[int] = None
     schedules: Optional[List[str]] = None
     status: Optional[str] = None
+    operator_id: Optional[str] = None
 
 @router.get("")
 async def list_activities(
@@ -165,6 +168,7 @@ async def list_activities(
                 "available_slots": d.get("available_slots", 15),
                 "schedules": json.loads(d.get("schedules_json") or "[]"),
                 "status": d.get("status", "PUBLISHED"),
+                "operator_id": d.get("operator_id") or "",
                 "created_at": d["created_at"]
             })
 
@@ -203,19 +207,37 @@ async def get_activity(activity_id: str):
             "available_slots": d.get("available_slots", 15),
             "schedules": json.loads(d.get("schedules_json") or "[]"),
             "status": d.get("status", "PUBLISHED"),
+            "operator_id": d.get("operator_id") or "",
             "created_at": d["created_at"]
         }
 
 @router.post("", dependencies=[Depends(get_current_user)])
 async def create_activity(req: ActivityCreateRequest, current_user: dict = Depends(get_current_user)):
     """Admin or Stays Provider creates a new activity listing."""
-    role = (current_user.get("role") or "").upper()
+    role = str(current_user.get("role") or "").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
-    op_id = current_user.get("operator_id") or ""
     op_type = current_user.get("operator_type") or ""
-    if not is_admin:
+    if is_admin:
+        assert_admin_actor_permission(current_user, "catalog.manage")
+        op_id = str(req.operator_id or "").strip() or "platform_roamingiq"
+    else:
         if role != "OPERATOR" or op_type != "STAYS_PROVIDER":
             raise HTTPException(status_code=403, detail="Only Stays Providers and Administrators can manage activities.")
+        op_id = str(current_user.get("operator_id") or "").strip()
+        if not op_id:
+            raise HTTPException(status_code=403, detail="An approved activity provider account is required.")
+
+    requested_status = str(req.status or "DRAFT").strip().upper()
+    if requested_status not in ("DRAFT", "PUBLISHED"):
+        raise HTTPException(status_code=422, detail="Activity status must be DRAFT or PUBLISHED.")
+    activity_status = requested_status if is_admin else "DRAFT"
+    if activity_status == "PUBLISHED":
+        if int(req.price_inr or 0) <= 0 or not str(req.description or "").strip():
+            raise HTTPException(status_code=422, detail="A published activity needs a description and a positive price.")
+        if not str(req.image_url or "").strip().lower().startswith("https://"):
+            raise HTTPException(status_code=422, detail="A published activity needs a secure HTTPS image URL.")
+        if int(req.available_slots or 0) < 1:
+            raise HTTPException(status_code=422, detail="A published activity needs at least one available slot.")
 
     act_id = f"act_{uuid.uuid4().hex[:8]}"
     now = time.time()
@@ -235,7 +257,7 @@ async def create_activity(req: ActivityCreateRequest, current_user: dict = Depen
             req.image_url, json.dumps(req.gallery), req.description, json.dumps(req.highlights),
             json.dumps(req.inclusions), int(req.is_group_booking), int(req.is_standalone),
             req.linked_package_id, req.availability_type, req.available_slots,
-            json.dumps(req.schedules), req.status, now, now
+            json.dumps(req.schedules), activity_status, now, now
         ))
         cache.clear()
         return {"status": "SUCCESS", "activity_id": act_id, "message": "Activity created"}
@@ -243,10 +265,12 @@ async def create_activity(req: ActivityCreateRequest, current_user: dict = Depen
 @router.put("/{activity_id}", dependencies=[Depends(get_current_user)])
 async def update_activity(activity_id: str, req: ActivityUpdateRequest, current_user: dict = Depends(get_current_user)):
     """Admin or owning Stays Provider updates an activity."""
-    role = (current_user.get("role") or "").upper()
+    role = str(current_user.get("role") or "").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
-    op_id = current_user.get("operator_id") or ""
+    op_id = str(current_user.get("operator_id") or "").strip()
     op_type = current_user.get("operator_type") or ""
+    if is_admin:
+        assert_admin_actor_permission(current_user, "catalog.manage")
 
     with connect() as c:
         row = c.execute("SELECT * FROM activities WHERE id = ?", (activity_id,)).fetchone()
@@ -279,7 +303,15 @@ async def update_activity(activity_id: str, req: ActivityUpdateRequest, current_
         if req.availability_type is not None: updates.append("availability_type = ?"); params.append(req.availability_type)
         if req.available_slots is not None: updates.append("available_slots = ?"); params.append(req.available_slots)
         if req.schedules is not None: updates.append("schedules_json = ?"); params.append(json.dumps(req.schedules))
-        if req.status is not None: updates.append("status = ?"); params.append(req.status)
+        if req.status is not None:
+            requested_status = str(req.status).strip().upper()
+            if requested_status not in ("DRAFT", "PUBLISHED"):
+                raise HTTPException(status_code=422, detail="Activity status must be DRAFT or PUBLISHED.")
+            if not is_admin and requested_status == "PUBLISHED":
+                requested_status = "DRAFT"
+            updates.append("status = ?"); params.append(requested_status)
+        if is_admin and req.operator_id is not None:
+            updates.append("operator_id = ?"); params.append(str(req.operator_id or "").strip() or "platform_roamingiq")
 
         if updates:
             updates.append("updated_at = ?")
@@ -293,10 +325,12 @@ async def update_activity(activity_id: str, req: ActivityUpdateRequest, current_
 @router.delete("/{activity_id}", dependencies=[Depends(get_current_user)])
 async def delete_activity(activity_id: str, current_user: dict = Depends(get_current_user)):
     """Admin or owning Stays Provider removes an activity."""
-    role = (current_user.get("role") or "").upper()
+    role = str(current_user.get("role") or "").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
-    op_id = current_user.get("operator_id") or ""
+    op_id = str(current_user.get("operator_id") or "").strip()
     op_type = current_user.get("operator_type") or ""
+    if is_admin:
+        assert_admin_actor_permission(current_user, "catalog.manage")
 
     with connect() as c:
         row = c.execute("SELECT * FROM activities WHERE id = ?", (activity_id,)).fetchone()
