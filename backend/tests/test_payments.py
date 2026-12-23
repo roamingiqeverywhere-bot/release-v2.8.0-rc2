@@ -87,79 +87,30 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("key_secret", res)
         self.assertNotIn("webhook_secret", res)
 
-    async def test_02_create_order_uses_server_amount_and_persists(self):
-        req = CreateOrderRequest(booking_id="bk_test_pay_pending", amount_inr=1, currency="INR")
-        owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
-        result = await create_payment_order(req, current_user=owner)
-        self.assertEqual(result["status"], "SUCCESS")
-        self.assertEqual(result["amount_inr"], 6499)
-        self.assertEqual(result["amount_paise"], 649900)
-        self.assertEqual(result["mode"], "TEST_SIMULATION")
-        self.assertTrue(result["order_id"].startswith("order_test_"))
-        with connect() as c:
-            order = c.execute("SELECT * FROM payment_orders WHERE order_id=?", (result["order_id"],)).fetchone()
-        self.assertIsNotNone(order)
-        self.assertEqual(order["booking_id"], "bk_test_pay_pending")
-        self.assertEqual(order["amount_paise"], 649900)
-
-    async def test_03_verify_payment_test_simulation(self):
-        owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
-        order = await create_payment_order(
-            CreateOrderRequest(booking_id="bk_test_pay_pending", amount_inr=6499, currency="INR"),
-            current_user=owner,
-        )
+    async def test_02_create_order_remains_disabled(self):
+        with self.assertRaises(HTTPException) as ctx:
+            await create_payment_order(
+                CreateOrderRequest(booking_id="bk_test_pay_pending", amount_inr=1, currency="INR"),
+                current_user={"user_id": "user_pay_test", "role": "CUSTOMER"},
+            )
+        self.assertEqual(ctx.exception.status_code, 410)
+    async def test_03_payment_verification_remains_disabled(self):
         req = VerifyPaymentRequest(
             booking_id="bk_test_pay_pending",
-            razorpay_order_id=order["order_id"],
-            razorpay_payment_id="pay_test_9999",
-            razorpay_signature="test_sig"
+            razorpay_order_id="order_test_disabled",
+            razorpay_payment_id="pay_test_disabled",
+            razorpay_signature="test_sig",
         )
-        result = await verify_payment(req, current_user=owner)
-        self.assertEqual(result["status"], "success")
-        self.assertEqual(result["booking_status"], "PAID")
-        with connect() as c:
-            booking = c.execute("SELECT status, payment_mode, reference_number FROM bookings WHERE id='bk_test_pay_pending'").fetchone()
-        self.assertEqual(booking["status"], "PAID")
-        self.assertEqual(booking["payment_mode"], "RAZORPAY")
-        self.assertEqual(booking["reference_number"], "pay_test_9999")
-
-    async def test_04_webhook_signature_and_idempotency(self):
-        owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
-        order = await create_payment_order(
-            CreateOrderRequest(booking_id="bk_test_pay_webhook", amount_inr=6499, currency="INR"),
-            current_user=owner,
-        )
-        event_id = "evt_captured_test_001"
-        payload = {
-            "event": "payment.captured",
-            "event_id": event_id,
-            "payload": {
-                "payment": {
-                    "entity": {
-                        "id": "pay_wh_captured_100",
-                        "order_id": order["order_id"],
-                        "amount": 649900,
-                        "currency": "INR",
-                        "status": "captured",
-                        "notes": {"booking_id": "bk_test_pay_webhook"}
-                    }
-                }
-            }
-        }
-        body_bytes = json.dumps(payload).encode("utf-8")
-        signature = hmac.new(settings.RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), body_bytes, hashlib.sha256).hexdigest()
-        req = DummyRequest(body_bytes)
-        result = await razorpay_webhook(req, x_razorpay_signature=signature)
-        self.assertEqual(result["status"], "processed")
-        duplicate = await razorpay_webhook(req, x_razorpay_signature=signature)
-        self.assertEqual(duplicate["status"], "duplicate_skipped")
-        with connect() as c:
-            booking = c.execute("SELECT status, payment_mode, reference_number FROM bookings WHERE id='bk_test_pay_webhook'").fetchone()
-        self.assertEqual(booking["status"], "PAID")
-        self.assertEqual(booking["payment_mode"], "RAZORPAY")
-        self.assertEqual(booking["reference_number"], "pay_wh_captured_100")
-
-    async def test_06_production_checkout_requires_explicit_activation(self):
+        with self.assertRaises(HTTPException) as ctx:
+            await verify_payment(req, current_user={"user_id": "user_pay_test", "role": "CUSTOMER"})
+        self.assertEqual(ctx.exception.status_code, 410)
+    async def test_04_webhook_processing_remains_disabled(self):
+        body = json.dumps({"event": "payment.captured", "event_id": "evt_disabled"}).encode("utf-8")
+        signature = hmac.new(settings.RAZORPAY_WEBHOOK_SECRET.encode("utf-8"), body, hashlib.sha256).hexdigest()
+        with self.assertRaises(HTTPException) as ctx:
+            await razorpay_webhook(DummyRequest(body), x_razorpay_signature=signature)
+        self.assertEqual(ctx.exception.status_code, 410)
+    async def test_06_production_checkout_remains_disabled(self):
         previous = (settings.ENVIRONMENT, settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET, settings.RAZORPAY_CHECKOUT_ENABLED)
         try:
             settings.ENVIRONMENT = "production"
@@ -168,21 +119,17 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
             settings.RAZORPAY_CHECKOUT_ENABLED = False
             with self.assertRaises(HTTPException) as ctx:
                 await create_payment_order(
-                    CreateOrderRequest(booking_id="bk_test_pay_webhook", amount_inr=6499, currency="INR"),
+                    CreateOrderRequest(booking_id="bk_test_pay_pending", amount_inr=6499, currency="INR"),
                     current_user={"user_id": "user_pay_test", "role": "CUSTOMER"},
                 )
-            self.assertEqual(ctx.exception.status_code, 503)
-            self.assertIn("disabled", str(ctx.exception.detail).lower())
+            self.assertEqual(ctx.exception.status_code, 410)
         finally:
             settings.ENVIRONMENT, settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET, settings.RAZORPAY_CHECKOUT_ENABLED = previous
-
-    async def test_07_webhook_rejects_invalid_signature(self):
-        payload = {"event": "payment.failed", "event_id": "evt_bad_signature", "payload": {}}
-        body = json.dumps(payload).encode("utf-8")
+    async def test_07_webhook_processing_disabled_even_for_invalid_signature(self):
+        body = json.dumps({"event": "payment.failed", "event_id": "evt_bad_signature"}).encode("utf-8")
         with self.assertRaises(HTTPException) as ctx:
             await razorpay_webhook(DummyRequest(body), x_razorpay_signature="invalid")
-        self.assertEqual(ctx.exception.status_code, 400)
-
+        self.assertEqual(ctx.exception.status_code, 410)
     async def test_08_payment_history(self):
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
         res = await get_payment_history("user_pay_test", current_user=owner)
