@@ -27,7 +27,6 @@ except ImportError:
 from ...core.db import connect
 from ...core.auth import get_current_user, HTTPException, log_security_event_strict
 from ...services.fcm_service import fcm_service
-from .payments import has_active_itinerary_subscription
 
 router = APIRouter(prefix="/support", tags=["User-to-Admin Support Chat"])
 
