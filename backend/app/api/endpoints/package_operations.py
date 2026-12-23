@@ -79,6 +79,8 @@ def _service_payload(payload: Dict[str, Any], partial: bool = False) -> Dict[str
                 raise HTTPException(status_code=422, detail=f"{key} is outside the allowed range")
     if "service_date" in data and data["service_date"]:
         _valid_date(data["service_date"], "service_date")
+    if data.get("confirmation_status") == "CONFIRMED" and not (str(data.get("inventory_reference") or "").strip() or str(data.get("evidence_url") or "").strip()):
+        raise HTTPException(status_code=422, detail="A supplier inventory reference or evidence URL is required before confirming a service")
     return data
 
 
