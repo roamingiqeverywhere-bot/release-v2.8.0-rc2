@@ -62,6 +62,10 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
                 INSERT OR REPLACE INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, created_at)
                 VALUES ('bk_test_pay_webhook', 'user_pay_test', 'op_1', 'pkg_goa_group', 'Goa Group Trip', 'PACKAGE', 6499, 'PAYMENT_PENDING', '2027-01-16', '', 'Payment Tester', 1002)
             """)
+            c.execute("""
+                INSERT OR REPLACE INTO bookings (id, user_id, operator_id, item_id, item_title, category, amount_paid_inr, status, date, reference_number, guest_name, created_at)
+                VALUES ('bk_test_pay_production_gate', 'user_pay_test', 'op_1', 'pkg_goa_group', 'Goa Group Trip', 'PACKAGE', 6499, 'PAYMENT_PENDING', '2027-01-17', '', 'Payment Tester', 1003)
+            """)
 
     @classmethod
     def tearDownClass(cls):
@@ -168,7 +172,7 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
             settings.RAZORPAY_CHECKOUT_ENABLED = False
             with self.assertRaises(HTTPException) as ctx:
                 await create_payment_order(
-                    CreateOrderRequest(booking_id="bk_test_pay_webhook", amount_inr=6499, currency="INR"),
+                    CreateOrderRequest(booking_id="bk_test_pay_production_gate", amount_inr=6499, currency="INR"),
                     current_user={"user_id": "user_pay_test", "role": "CUSTOMER"},
                 )
             self.assertEqual(ctx.exception.status_code, 503)
