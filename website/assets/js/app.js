@@ -564,7 +564,6 @@ async function loadAdminLaunchReadiness(){
  const packages=Array.isArray(state.adminPackages)?state.adminPackages:[];
  const published=packages.filter(p=>String(p.status||"").toUpperCase()==="PUBLISHED");
  const today=localDateKey();
- const futureBookable=published.filter(p=>(Array.isArray(p.departures)?p.departures:[]).some(d=>String(d.departure_date||"")>=today&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots||0)>0));
  const missingImages=published.filter(p=>!String(p.cover_image_url||"").trim()).length;
  box.innerHTML='<div class="col-12 small text-muted">Checking activities, approved partners and payment gateway…</div>';
  const results=await Promise.allSettled([
@@ -572,29 +571,36 @@ async function loadAdminLaunchReadiness(){
   api("/payments/credentials-status",{auth:false}),
   api("/admin/operators")
  ]);
- const activityResult=results[0].status==="fulfilled"?results[0].value:null;
- const activities=activityResult?(activityResult.activities||activityResult.items||[]):null;
+ const activities=results[0].status==="fulfilled"?(results[0].value.activities||results[0].value.items||[]):null;
  const publishedActivities=activities?activities.filter(x=>String(x.status||"").toUpperCase()==="PUBLISHED"):null;
  const payment=results[1].status==="fulfilled"?results[1].value:null;
  const operatorPayload=results[2].status==="fulfilled"?results[2].value:null;
  const operators=operatorPayload?(Array.isArray(operatorPayload)?operatorPayload:(operatorPayload.operators||operatorPayload.items||[])):null;
  const approvedOperators=operators?operators.filter(x=>["APPROVED","ACTIVE"].includes(String(x.status||"").toUpperCase())):null;
+ const approvedIds=new Set((approvedOperators||[]).map(x=>String(x.id||"").trim()).filter(Boolean));
+ const hasOwner=p=>String(p.operator_name||"").trim().toLowerCase()==="roamingiq official"||approvedIds.has(String(p.operator_id||"").trim());
+ const ownerCheckAvailable=operators!==null;
+ const unassigned=ownerCheckAvailable?published.filter(p=>!hasOwner(p)).length:null;
+ const futureBookable=published.filter(p=>hasOwner(p)&&(Array.isArray(p.departures)?p.departures:[]).some(d=>String(d.departure_date||"")>=today&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots||0)>0)));
  const paymentReady=!!payment?.paypur_enabled&&!!payment?.merchant_configured;
  const cells=[
   ["Published packages",published.length+" / "+packages.length],
-  ["Packages with future departures",futureBookable.length+" / "+published.length],
+  ["Packages bookable by date and owner",futureBookable.length+" / "+published.length],
   ["Published activities",publishedActivities===null?"Unavailable":String(publishedActivities.length)],
   ["Approved operators",approvedOperators===null?"Unavailable":String(approvedOperators.length)],
+  ["Published packages without valid owner",unassigned===null?"Unverified":String(unassigned)],
   ["Package images missing",String(missingImages)],
   ["Online payments",paymentReady?"Gateway ready":"Disabled / credentials missing"]
  ];
- box.innerHTML=cells.map((x,i)=>'<div class="col-6 col-lg-4"><div class="border rounded-3 p-2 h-100 bg-white"><div class="small text-muted">'+esc(x[0])+'</div><strong class="d-block mt-1">'+esc(x[1])+'</strong></div></div>').join("");
+ box.innerHTML=cells.map(x=>'<div class="col-6 col-lg-4"><div class="border rounded-3 p-2 h-100 bg-white"><div class="small text-muted">'+esc(x[0])+'</div><strong class="d-block mt-1">'+esc(x[1])+'</strong></div></div>').join("");
  const blockers=[];
- if(!futureBookable.length)blockers.push("No published package has a future departure with available seats.");
+ if(!futureBookable.length)blockers.push("No published package is both assigned to RoamingIQ or an approved operator and scheduled with future available seats.");
  if(publishedActivities!==null&&!publishedActivities.length)blockers.push("No activities are currently published.");
  if(approvedOperators!==null&&!approvedOperators.length)blockers.push("No approved operator account is available.");
+ if(unassigned)blockers.push(unassigned+" published package(s) need a valid RoamingIQ Official or approved-operator owner.");
  if(missingImages)blockers.push(missingImages+" published package(s) need a cover image.");
  if(!paymentReady)blockers.push("Online payment is not active; PayPur remains safely disabled until merchant credentials are configured.");
+ box.querySelectorAll("[data-readiness-details]").forEach(node=>node.remove());
  const notice=document.createElement("div");
  notice.className="col-12 small "+(blockers.length?"text-warning":"text-success");
  notice.textContent=blockers.length?"Launch checks: "+blockers.join(" "):"Catalogue, partner and payment checks are ready.";
