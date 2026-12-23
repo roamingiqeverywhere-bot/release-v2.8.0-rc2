@@ -81,6 +81,10 @@ def isolated_db(tmp_path, monkeypatch):
              1500, 0, "https://example.test/activity3.jpg", "Draft activity",
              now, "DRAFT", "operator_activity"),
         )
+        conn.execute(
+            "UPDATE activities SET available_slots=15, schedules_json='[\"2026-12-25\"]' WHERE id IN (?, ?)",
+            ("activity_owned", "activity_unassigned"),
+        )
 
     with connect() as conn:
         conn.execute(
@@ -124,14 +128,14 @@ def isolated_db(tmp_path, monkeypatch):
     set_postgres_connection_factory_for_testing(None)
 
 
-def booking_payload(category="ACTIVITY", item_id="activity_owned", operator_id="", amount=1):
+def booking_payload(category="ACTIVITY", item_id="activity_owned", operator_id="", amount=1, date="2026-12-25"):
     return CreateBookingRequest(
         item_id=item_id,
         item_title="Client supplied title",
         category=category,
         amount_paid_inr=amount,
         operator_id=operator_id,
-        date="2026-12-25",
+        date=date,
         guest_name="Test Customer",
     )
 
@@ -160,6 +164,7 @@ def test_admin_created_activity_is_platform_owned_and_capacity_is_released_on_ca
             description="Admin-managed introductory kayaking session.",
             available_slots=2,
             status="PUBLISHED",
+            schedules=["2027-01-15"],
         ),
         current_user={
             "user_id": "superadmin_activity_test",
@@ -181,6 +186,7 @@ def test_admin_created_activity_is_platform_owned_and_capacity_is_released_on_ca
         category="ACTIVITY",
         item_id=activity_id,
         amount=1,
+        date="2027-01-15",
     ))
     assert result["status"] == "SUCCESS"
     assert result["amount_paid_inr"] == 1200
@@ -204,7 +210,7 @@ def test_admin_created_activity_is_platform_owned_and_capacity_is_released_on_ca
             category="ACTIVITY",
             amount_paid_inr=1,
             operator_id="",
-            date="2026-12-25",
+            date="2027-01-15",
             guest_name="Test Customer",
             passenger_count=2,
         ))
