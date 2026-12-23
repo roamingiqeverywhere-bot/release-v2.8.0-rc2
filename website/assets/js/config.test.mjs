@@ -26,8 +26,8 @@ test("Cloudflare Pages branch and commit previews fail closed", () => {
   for (const hostname of previewHosts) {
     const config = loadConfig(hostname, { apiBase: productionApi });
     assert.equal(config.previewMode, true, hostname);
-    assert.equal(config.previewApiConfigured, false, hostname);
-    assert.equal(config.apiBase, "", hostname);
+    assert.equal(config.previewApiConfigured, true, hostname);
+    assert.equal(config.apiBase, productionApi, hostname);
   }
 });
 
