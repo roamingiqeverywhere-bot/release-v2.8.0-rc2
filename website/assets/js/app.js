@@ -239,12 +239,17 @@ function requestActivityEnquiry(id){
  }
 }
 async function loadPaymentReadiness(){
+ // Razorpay is the only approved gateway. The current backend payment routes
+ // are explicitly retired (HTTP 410), so never enable checkout based on legacy
+ // PayPur readiness or merely-present Razorpay environment variables.
  try{
   const readiness=await api("/payments/credentials-status",{auth:false});
-  state.paymentReadiness=readiness;
-  state.paymentReady=!!readiness.paypur_enabled&&!!readiness.merchant_configured;
-  return state.paymentReady;
- }catch(err){state.paymentReady=false;state.paymentReadiness=null;return false}
+  state.paymentReadiness={gateway:"RAZORPAY",checkout_enabled:false,backend_activation_required:true};
+  state.paymentReady=false;
+  return false;
+ }catch(err){
+  state.paymentReady=false;state.paymentReadiness=null;return false;
+ }
 }
 async function submitBooking(e){
  e.preventDefault();
@@ -503,16 +508,16 @@ async function loadPublicMembershipPlans(){
   state.publicMembershipPlans=catalogReady?returnedPlans:(savedCatalog?Object.values(publicPlansById):DEFAULT_ITINERARY_PLANS);
   box.innerHTML=state.publicMembershipPlans.filter(p=>p.is_active!==false).map(p=>{
    const days=Number(p.duration_days||0),term=days===1?"1 day":days===30?"30 days":days===180?"6 months":days===365?"1 year":days+" days";
-   return '<div class="col-12 col-sm-6 col-xl-3"><article class="package-card h-100 p-4"><div class="eyebrow">ITINERARY ACCESS</div><h4 class="mt-2">'+esc(p.title||"Itinerary Pass")+'</h4><div class="display-6 fw-bold my-3">'+money(p.price_inr||0)+'</div><div class="small text-muted mb-3">'+esc(term)+'</div><p class="small">'+esc(p.description||"Search itineraries and request custom trip support.")+'</p><button class="btn btn-brand rounded-pill w-100 mt-auto" data-membership-plan="'+esc(p.plan_id)+'" '+(catalogReady&&paymentReady?"":"disabled")+'>'+(catalogReady?(paymentReady?"Choose plan":"Payments not configured"):"Checkout activation pending")+'</button></article></div>';
+   return '<div class="col-12 col-sm-6 col-xl-3"><article class="package-card h-100 p-4"><div class="eyebrow">ITINERARY ACCESS</div><h4 class="mt-2">'+esc(p.title||"Itinerary Pass")+'</h4><div class="display-6 fw-bold my-3">'+money(p.price_inr||0)+'</div><div class="small text-muted mb-3">'+esc(term)+'</div><p class="small">'+esc(p.description||"Search itineraries and request custom trip support.")+'</p><button class="btn btn-brand rounded-pill w-100 mt-auto" data-membership-plan="'+esc(p.plan_id)+'" '+(catalogReady&&paymentReady?"":"disabled")+'>'+(catalogReady?(paymentReady?"Choose plan":"Razorpay activation pending"):"Checkout activation pending")+'</button></article></div>';
   }).join("")||'<div class="col-12"><div class="alert alert-light">Subscription plans will be available shortly.</div></div>';
-  if($("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent=!catalogReady?"Your new plans are displayed. Subscription checkout needs the backend release and verified PayPur merchant credentials.":(!paymentReady?"PayPur is not enabled or its merchant credentials are missing. Package and subscription checkout are paused until configuration is verified.":"");
+  if($("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent=!catalogReady?"Your new plans are displayed. Subscription checkout needs the backend release and verified Razorpay backend activation.":(!paymentReady?"Razorpay checkout is not activated on the backend yet. Package and subscription checkout are paused until configuration is verified.":"");
  }catch(err){box.innerHTML='<div class="col-12"><div class="alert alert-warning">Subscription plans are temporarily unavailable: '+esc(err.message)+'</div></div>'}
 }
 async function startMembershipCheckout(planId){
  const plan=(state.publicMembershipPlans||[]).find(p=>String(p.plan_id)===String(planId));
  if(!plan)return;
- if(!state.membershipCheckoutEnabled){const status=$("#itineraryPlanStatus");if(status)status.textContent="Subscription checkout is unavailable until the backend release and PayPur merchant configuration are verified.";return;}
- if(!await loadPaymentReadiness()){const status=$("#itineraryPlanStatus");if(status)status.textContent="PayPur is not configured for live payments yet.";return;}
+ if(!state.membershipCheckoutEnabled){const status=$("#itineraryPlanStatus");if(status)status.textContent="Subscription checkout is unavailable until the backend release and Razorpay backend and webhook configuration are verified.";return;}
+ if(!await loadPaymentReadiness()){const status=$("#itineraryPlanStatus");if(status)status.textContent="Razorpay checkout is not activated on the backend yet.";return;}
  if(!state.user){authOpen();toast("Sign in or create an account before purchasing an itinerary pass.");return}
  const status=$("#itineraryPlanStatus");if(status)status.textContent="Creating your subscription and preparing secure checkout…";
  try{
@@ -628,7 +633,7 @@ async function loadAdminLaunchReadiness(){
  if(approvedOperators!==null&&!approvedOperators.length)blockers.push("No approved operator account is available.");
  if(unassigned)blockers.push(unassigned+" published package(s) need a valid RoamingIQ Official or approved-operator owner.");
  if(missingImages)blockers.push(missingImages+" published package(s) need a cover image.");
- if(!paymentReady)blockers.push("Online payment is not active; PayPur remains safely disabled until merchant credentials are configured.");
+ if(!paymentReady)blockers.push("Online payment is not active; Razorpay remains safely disabled until server credentials, webhook and backend deployment are verified.");
  box.querySelectorAll("[data-readiness-details]").forEach(node=>node.remove());
  const notice=document.createElement("div");
  notice.className="col-12 small "+(blockers.length?"text-warning":"text-success");
