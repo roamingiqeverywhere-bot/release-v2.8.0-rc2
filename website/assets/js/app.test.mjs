@@ -100,7 +100,7 @@ test("online checkout fails closed while unpaid package requests remain availabl
   assert.match(source, /async function loadPaymentReadiness\(/);
   assert.match(source, /\/payments\/credentials-status/);
   const start = source.indexOf("async function submitBooking(");
-  const end = source.indexOf("\\nasync function adminLogin", start);
+  const end = source.indexOf("\nasync function adminLogin", start);
   const body = source.slice(start, end);
   assert.match(body, /const paymentReady=await loadPaymentReadiness\(\)/);
   assert.match(body, /if\(!paymentReady\)[\s\S]*?No payment has been collected/);
