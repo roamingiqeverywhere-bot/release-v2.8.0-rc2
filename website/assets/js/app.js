@@ -357,19 +357,22 @@ let adminActivities=[];async function loadAdminActivities(){const body=$("#admin
  f.elements.schedules_text.value=(Array.isArray(x.schedules)?x.schedules:[]).join("\n");
  f.elements.highlights_text.value=(Array.isArray(x.highlights)?x.highlights:[]).join("\n");
  f.elements.inclusions_text.value=(Array.isArray(x.inclusions)?x.inclusions:[]).join("\n");
+ f.elements.gallery_text.value=(Array.isArray(x.gallery)?x.gallery:[]).join("\n");
+ f.elements.rating.value=x.rating??"";
  f.elements.is_group_booking.checked=x.is_group_booking!==false;
  f.elements.is_standalone.checked=x.is_standalone!==false;
  modal("activityEditModal").show()
 }
 async function saveActivity(e){
  e.preventDefault();const f=e.currentTarget,id=f.elements.id.value,b={};
- new FormData(f).forEach((v,k)=>{if(k!=="id"&&!["schedules_text","highlights_text","inclusions_text"].includes(k))b[k]=v});
+ new FormData(f).forEach((v,k)=>{if(k!=="id"&&!["schedules_text","highlights_text","inclusions_text","gallery_text"].includes(k))b[k]=v});
  const lines=value=>String(value||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  b.schedules=lines(f.elements.schedules_text.value);
  b.highlights=lines(f.elements.highlights_text.value);
  b.inclusions=lines(f.elements.inclusions_text.value);
+ b.gallery=lines(f.elements.gallery_text.value);
  ["price_inr","discounted_price_inr","available_slots"].forEach(k=>b[k]=Number(b[k]||0));
- b.rating=4.8;b.gallery=[];b.is_group_booking=!!f.elements.is_group_booking.checked;b.is_standalone=!!f.elements.is_standalone.checked;
+ if(String(f.elements.rating.value||"").trim())b.rating=Number(f.elements.rating.value);else delete b.rating;b.is_group_booking=!!f.elements.is_group_booking.checked;b.is_standalone=!!f.elements.is_standalone.checked;
  b.linked_package_id=String(f.elements.linked_package_id.value||"").trim()||null;
  b.operator_id=String(f.elements.operator_id.value||"").trim();
  b.availability_type="ADMIN_MANAGED";
