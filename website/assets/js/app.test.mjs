@@ -185,3 +185,10 @@ test("normal admins can access staff account management without exposing superad
   assert.match(loadAll, /adminStaffNav.*!canManageStaff/);
   assert.match(loadAll, /adminRbacNav.*!isSuper/);
 });
+
+
+test("website API points to the current production Worker and not the retired gateway", () => {
+  const config = readFileSync(new URL("./config.js", import.meta.url), "utf8");
+  assert.match(config, /https:\/\/release-v2-8-0-rc2\.roamingiqindia\.workers\.dev\/api\/v1/);
+  assert.doesNotMatch(config, /roamingiq-worker-gateway\.roamingiqindia\.workers\.dev/);
+});
