@@ -73,8 +73,10 @@ class PackageDraftVisibilityTests(unittest.TestCase):
             }
 
         connection = Connection()
-        with patch.object(packages, "require_admin_key", new=AsyncMock()), \\
-             patch.object(packages, "connect", return_value=connection):
+        with (
+            patch.object(packages, "require_admin_key", new=AsyncMock()),
+            patch.object(packages, "connect", return_value=connection),
+        ):
             result = asyncio.run(packages.list_packages(include_all_status=True, limit=200))
 
         self.assertEqual(len(result["packages"]), 2)
