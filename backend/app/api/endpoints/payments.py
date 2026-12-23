@@ -607,7 +607,10 @@ async def credentials_status():
     key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
     webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
-    checkout_enabled = bool(settings.is_production_environment() and settings.RAZORPAY_CHECKOUT_ENABLED and key_id_set and key_secret_set and webhook_secret_set)
+    # Order creation, verification and webhook processing are intentionally
+    # retired with HTTP 410 in this release. Secret presence must never make the
+    # public readiness endpoint claim that checkout is live.
+    checkout_enabled = False
     return {
         "gateway": "RAZORPAY",
         "key_id_configured": key_id_set,
@@ -615,8 +618,8 @@ async def credentials_status():
         "webhook_secret_configured": webhook_secret_set,
         "merchant_configured": key_id_set and key_secret_set and webhook_secret_set,
         "checkout_enabled": checkout_enabled,
-        "mode": "LIVE_ENABLED" if checkout_enabled else "STANDBY_DISABLED",
-        "notice": "Production checkout requires verified handlers, all three merchant secrets and RAZORPAY_CHECKOUT_ENABLED=true. The default is disabled.",
+        "mode": "STANDBY_DISABLED",
+        "notice": "Razorpay checkout remains disabled while order, verification and webhook handlers are retired. Live activation requires deployed handlers, verified production secrets, webhook delivery and an end-to-end live test.",
     }
 
 
@@ -1803,11 +1806,12 @@ async def get_upi_config_in_payments():
     """Read-only retired gateway status indicator."""
     return {
         "gateway_retired": True,
-        "active_gateway": "PAYPUR",
+        "active_gateway": "NONE",
+        "target_gateway": "RAZORPAY",
         "live_payments_enabled": False,
         "observer_enabled": False,
         "automatic_payment_approval": False,
-        "detail": "Direct UPI and Google Pay Direct UPI have been retired (HTTP 410). Razorpay checkout remains disabled pending secure lifecycle verification.",
+        "detail": "No payment gateway is active. PayU, PayPur and Direct UPI are retired. Razorpay checkout remains disabled pending secure lifecycle verification.",
     }
 
 

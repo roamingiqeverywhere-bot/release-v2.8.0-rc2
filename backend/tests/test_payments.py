@@ -6,8 +6,10 @@ import hmac
 import hashlib
 from backend.app.core.config import settings
 from backend.app.core.db import connect, init_db
+from backend.app.api.endpoints.admin import get_admin_razorpay_status
 from backend.app.api.endpoints.payments import (
     credentials_status,
+    get_upi_config_in_payments,
     create_payment_order,
     verify_payment,
     get_payment_history,
@@ -86,6 +88,44 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         self.assertIn("webhook_secret_configured", res)
         self.assertNotIn("key_secret", res)
         self.assertNotIn("webhook_secret", res)
+
+    async def test_status_never_claims_live_when_lifecycle_routes_are_retired(self):
+        previous = (
+            settings.ENVIRONMENT,
+            settings.RAZORPAY_KEY_ID,
+            settings.RAZORPAY_KEY_SECRET,
+            settings.RAZORPAY_WEBHOOK_SECRET,
+            settings.RAZORPAY_CHECKOUT_ENABLED,
+        )
+        try:
+            settings.ENVIRONMENT = "production"
+            settings.RAZORPAY_KEY_ID = "rzp_live_presence_only"
+            settings.RAZORPAY_KEY_SECRET = "configured-but-not-returned"
+            settings.RAZORPAY_WEBHOOK_SECRET = "configured-but-not-returned"
+            settings.RAZORPAY_CHECKOUT_ENABLED = True
+            public_status = await credentials_status()
+            admin_status = await get_admin_razorpay_status()
+            for status in (public_status, admin_status):
+                self.assertFalse(status["checkout_enabled"])
+                self.assertEqual(status["mode"], "STANDBY_DISABLED")
+                self.assertTrue(status["merchant_configured"])
+                self.assertNotIn("key_secret", status)
+                self.assertNotIn("webhook_secret", status)
+        finally:
+            (
+                settings.ENVIRONMENT,
+                settings.RAZORPAY_KEY_ID,
+                settings.RAZORPAY_KEY_SECRET,
+                settings.RAZORPAY_WEBHOOK_SECRET,
+                settings.RAZORPAY_CHECKOUT_ENABLED,
+            ) = previous
+
+    async def test_legacy_gateway_status_reports_no_active_gateway(self):
+        status = await get_upi_config_in_payments()
+        self.assertTrue(status["gateway_retired"])
+        self.assertEqual(status["active_gateway"], "NONE")
+        self.assertEqual(status["target_gateway"], "RAZORPAY")
+        self.assertFalse(status["live_payments_enabled"])
 
     async def test_02_create_order_remains_disabled(self):
         with self.assertRaises(HTTPException) as ctx:
