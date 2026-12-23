@@ -12,6 +12,7 @@ class WebsiteCatalogueContractTests(unittest.TestCase):
         cls.config = (ROOT / "website/assets/js/config.js").read_text(encoding="utf-8")
         cls.app = (ROOT / "website/assets/js/app.js").read_text(encoding="utf-8")
         cls.packages = (ROOT / "backend/app/api/endpoints/packages.py").read_text(encoding="utf-8")
+        cls.main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
 
     def test_website_uses_the_current_gateway(self):
         self.assertIn(
@@ -22,6 +23,10 @@ class WebsiteCatalogueContractTests(unittest.TestCase):
             "https://release-v2-8-0-rc2.roamingiqindia.workers.dev/api/v1",
             self.config,
         )
+
+    def test_startup_does_not_seed_unverified_showcase_packages(self):
+        self.assertNotIn("ensure_goa_escape_package", self.main)
+        self.assertNotIn("roamingiq-goa-escape-001", self.main)
 
     def test_public_catalogue_never_injects_a_fabricated_package(self):
         self.assertNotIn("roamingiq-goa-escape-001", self.app)
