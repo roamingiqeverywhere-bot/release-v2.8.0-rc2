@@ -246,7 +246,11 @@ async def create_activity(req: ActivityCreateRequest, current_user: dict = Depen
         assert_admin_actor_permission(current_user, "catalog.manage")
         op_id = str(req.operator_id or "").strip() or "platform_roamingiq"
         if op_id != "platform_roamingiq":
-            provider = c.execute("SELECT id, status FROM operators WHERE id=?", (op_id,)).fetchone()
+            with connect() as provider_conn:
+                provider = provider_conn.execute(
+                    "SELECT id, status FROM operators WHERE id=?",
+                    (op_id,),
+                ).fetchone()
             if not provider or str(provider["status"] or "").upper() != "APPROVED":
                 raise HTTPException(status_code=422, detail="Choose an approved activity provider or leave the owner blank for RoamingIQ Official.")
     else:
