@@ -394,7 +394,6 @@ async function startMembershipCheckout(planId){
 }
 async function openCustomTripRequest(){
  if(!state.user){authOpen();toast("Sign in to send a custom package request.");return}
- if(!await ensureItineraryPass()){toast("An active itinerary pass is required. Opening the available passes.");$("#itinerary-plans")?.scrollIntoView({behavior:"smooth"});return}
  modal("accountModal").show();openNewCustomerSupport();
  const form=$("#customerSupportCreate");
  if(form){const destination=$("#destinationSearch")?.value||$("#aiDestination")?.value||"";form.elements.subject.value=destination?"Custom package request — "+destination:"Custom package request";form.elements.category.value="CUSTOM_TRIP";form.elements.message.value=(destination?"Destination: "+destination+"\n\n":"")+"Please help me create a custom package. I would like to discuss transport, stay, food and activities. Please contact me to confirm requirements and the final package amount."}
