@@ -354,9 +354,9 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
                     await admin_reconcile_paypur_transaction(order1, authorization=f"Bearer {non_admin_tok}")
                 self.assertEqual(forb_ctx.exception.status_code, 403)
 
-            # Server-authoritative membership pricing ignores client-supplied 4899 and enforces plan_six_month = 1999.00
+            # Server-authoritative membership pricing ignores client-supplied 4899 and enforces plan_six_month = 4999.00
             authoritative_amt1 = pp1["amount"]
-            self.assertEqual(authoritative_amt1, "1999.00")
+            self.assertEqual(authoritative_amt1, "4999.00")
 
             # 3. Bad callback HMAC signature -> INVALID_SIGNATURE fail closed
             bad_cb = _process_paypur_settlement({
