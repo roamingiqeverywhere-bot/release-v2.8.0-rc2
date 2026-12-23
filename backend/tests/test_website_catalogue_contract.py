@@ -37,6 +37,15 @@ class WebsiteCatalogueContractTests(unittest.TestCase):
     def test_public_package_endpoint_filters_to_published_records(self):
         self.assertIn("status = 'PUBLISHED'", self.packages)
 
+    def test_admin_and_operator_directory_rewrites_do_not_loop(self):
+        redirects = (ROOT / "website/_redirects").read_text(encoding="utf-8")
+        self.assertIn("/admin /admin/ 301", redirects)
+        self.assertIn("/admin/ /admin/index.html 200", redirects)
+        self.assertIn("/operator /operator/ 301", redirects)
+        self.assertIn("/operator/ /operator/index.html 200", redirects)
+        self.assertNotIn("/admin/*", redirects)
+        self.assertNotIn("/operator/*", redirects)
+
 
 if __name__ == "__main__":
     unittest.main()
