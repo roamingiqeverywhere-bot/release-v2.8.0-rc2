@@ -14,6 +14,7 @@ from backend.app.api.endpoints.auth import (
     seed_default_accounts,
 )
 from backend.app.api.endpoints.bookings import CreateBookingRequest, create_booking, list_bookings
+from backend.app.api.endpoints.support import SupportThreadCreateRequest, create_support_thread
 from backend.app.api.endpoints.operators import (
     BookingActionRequest,
     HTTPException as OperatorsHTTPException,
@@ -152,7 +153,29 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(ctx.exception.status_code, 410)
 
-    async def test_02_operator_register_starts_submitted_and_requires_admin_approval(self):
+    async def test_02_custom_package_request_is_available_without_itinerary_pass(self):
+        # A customer with no active itinerary subscription can still contact RoamingIQ
+        # to request a custom package and discuss the final quote.
+        response = await create_support_thread(
+            SupportThreadCreateRequest(
+                subject="Custom package request — Hampi",
+                message="Please prepare a custom Hampi package with transport, stay and activities.",
+                category="CUSTOM_TRIP",
+            ),
+            current_user=self.customer_ctx,
+        )
+        self.assertEqual(response["status"], "SUCCESS")
+        with connect() as c:
+            thread = c.execute(
+                "SELECT user_id, category, subject FROM support_threads WHERE id=?",
+                (response["thread_id"],),
+            ).fetchone()
+        self.assertIsNotNone(thread)
+        self.assertEqual(thread["user_id"], "user_pr_1")
+        self.assertEqual(thread["category"], "CUSTOM_TRIP")
+        self.assertEqual(thread["subject"], "Custom package request — Hampi")
+
+    async def test_03_operator_register_starts_submitted_and_requires_admin_approval(self):
         reg = await register_operator(
             OperatorRegisterRequest(
                 business_name="Konkan Voyagers",
