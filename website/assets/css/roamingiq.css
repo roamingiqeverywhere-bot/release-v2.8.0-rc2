@@ -184,3 +184,10 @@ body.admin-portal-open #adminModal .admin-page-heading{min-width:0!important}
  body.admin-portal-open #adminModal .admin-page-heading{align-items:flex-start!important}
  body.admin-portal-open #adminModal .admin-page-heading>.btn{white-space:nowrap!important}
 }
+
+/* Accessibility contrast pass: keep secondary text readable on light and dark surfaces. */
+:root{--ri-muted:#59666e}
+.brand-lockup small,.search-cell label,.trip-meta,.trip-body p,.step-card p,.partner-panel p,.admin-page-heading p,.admin-kpi span,.admin-card .table th,.admin-nav-label,.ad-label,.ad-admin-preview,.brand-preview small{color:#59666e}
+.destination-card span,.destination-card p,.destination-card h3,.destination-card>i{ text-shadow:0 1px 3px #10212c; }
+.site-footer .footer-about,.site-footer .col-lg-2>a,.footer-bottom,.footer-bottom a,.footer-admin{color:#c4d0d3}
+.admin-topbar small{color:#c4d0d3}
