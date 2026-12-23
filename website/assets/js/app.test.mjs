@@ -182,11 +182,15 @@ test("normal admins can access staff account management without exposing superad
 
 
 test("all collection iterations use querySelectorAll rather than the single-element selector", () => {
-  assert.equal((source.match(/(?<!\\$)\\$\\([^)]*\\)\\.forEach/g) || []).length, 0);
-  assert.match(source, /\\$\\$\\("\\.ad-slot-wrap"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\[data-market-category\\]"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\.admin-nav\\[data-admin-tab\\]"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\.admin-pane"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\[data-ad-slot\\]"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\[data-admin-refresh\\]"\\)\\.forEach/);
+  assert.equal((source.match(/(?<!\$)\$\([^)]*\)\.forEach/g) || []).length, 0);
+  for (const selector of [
+    '$$(".ad-slot-wrap").forEach',
+    '$$("[data-market-category]").forEach',
+    '$$(".admin-nav[data-admin-tab]").forEach',
+    '$$(".admin-pane").forEach',
+    '$$("[data-ad-slot]").forEach',
+    '$$("[data-admin-refresh]").forEach',
+  ]) {
+    assert.equal(source.includes(selector), true, `expected collection selector: ${selector}`);
+  }
 });
