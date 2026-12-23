@@ -608,14 +608,15 @@ async def credentials_status():
     key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
     webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
+    checkout_enabled = bool(settings.is_production_environment() and settings.RAZORPAY_CHECKOUT_ENABLED and key_id_set and key_secret_set and webhook_secret_set)
     return {
         "gateway": "RAZORPAY",
         "key_id_configured": key_id_set,
         "key_secret_configured": key_secret_set,
         "webhook_secret_configured": webhook_secret_set,
         "merchant_configured": key_id_set and key_secret_set and webhook_secret_set,
-        "checkout_enabled": False,
-        "mode": "STANDBY_DISABLED",
+        "checkout_enabled": checkout_enabled,
+        "mode": "LIVE_ENABLED" if checkout_enabled else "STANDBY_DISABLED",
         "notice": "Razorpay checkout remains disabled until backend order creation, signature verification, webhook processing and production deployment are verified.",
     }
 
@@ -728,6 +729,8 @@ async def create_payment_order(
     key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
 
+    if settings.is_production_environment() and not settings.RAZORPAY_CHECKOUT_ENABLED:
+        raise HTTPException(status_code=503, detail="Razorpay production checkout is disabled pending final verification.")
     if key_id_set != key_secret_set:
         raise HTTPException(status_code=503, detail="Razorpay credentials are only partially configured.")
     if settings.is_production_environment() and not (key_id_set and key_secret_set):
