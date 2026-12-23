@@ -581,7 +581,7 @@ async function loadAdminLaunchReadiness(){
  const hasOwner=p=>String(p.operator_name||"").trim().toLowerCase()==="roamingiq official"||approvedIds.has(String(p.operator_id||"").trim());
  const ownerCheckAvailable=operators!==null;
  const unassigned=ownerCheckAvailable?published.filter(p=>!hasOwner(p)).length:null;
- const futureBookable=published.filter(p=>hasOwner(p)&&(Array.isArray(p.departures)?p.departures:[]).some(d=>String(d.departure_date||"")>=today&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots||0)>0)));
+ const futureBookable=published.filter(p=>hasOwner(p)&&(Array.isArray(p.departures)?p.departures:[]).some(d=>String(d.departure_date||"")>=today&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots||0)>0));
  const paymentReady=!!payment?.paypur_enabled&&!!payment?.merchant_configured;
  const cells=[
   ["Published packages",published.length+" / "+packages.length],
