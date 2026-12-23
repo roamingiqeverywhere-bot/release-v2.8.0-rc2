@@ -7,8 +7,27 @@ from typing import Any, Dict, FrozenSet
 
 ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
     "SUPERADMIN": frozenset({"*"}),
-    # Normal admins receive operator management by default; additional capabilities remain grant-controlled.
-    "ADMIN": frozenset({"admin.dashboard.read", "operators.read", "operators.manage"}),
+    # ADMIN is the day-to-day RoamingIQ operations role. It can manage customer,
+    # package, activity, booking, support, payment and subscription workflows.
+    # Creating/removing staff accounts and changing permission grants remain
+    # SUPERADMIN-only through their dedicated management guards.
+    "ADMIN": frozenset({
+        "admin.dashboard.read",
+        "users.read", "users.manage",
+        "operators.read", "operators.manage",
+        "bookings.read", "bookings.manage",
+        "payments.read", "payments.reconcile", "payments.manage",
+        "reports.financial.read", "reports.operational.read",
+        "catalog.read", "catalog.manage",
+        "media.read", "media.manage",
+        "community.read", "community.moderate",
+        "support.read", "support.manage",
+        "system.alerts.read",
+        "system.settings.manage",
+        "notifications.manage",
+        "memberships.manage",
+        "staff.accounts.read", "staff.accounts.manage",
+    }),
     "FINANCE": frozenset({
         "admin.dashboard.read",
         "bookings.read",
@@ -62,9 +81,10 @@ def permissions_for_role(role: Any) -> list[str]:
 # Explicit allowlist: wildcard and role-management permissions are never grantable.
 ASSIGNABLE_ADMIN_PERMISSIONS = frozenset({
     "admin.dashboard.read", "users.read", "users.manage", "operators.read", "operators.manage",
-    "bookings.read", "bookings.manage", "payments.read", "payments.reconcile", "refunds.read",
+    "bookings.read", "bookings.manage", "payments.read", "payments.reconcile", "payments.manage", "refunds.read",
     "refunds.manage", "reports.financial.read", "reports.operational.read", "catalog.read",
     "catalog.manage", "media.read", "media.manage", "community.read", "community.moderate",
     "inventory.read", "inventory.manage", "support.read", "support.manage", "system.alerts.read",
     "system.alerts.manage", "system.settings.manage", "notifications.manage", "memberships.manage",
+    "staff.accounts.read", "staff.accounts.manage",
 })

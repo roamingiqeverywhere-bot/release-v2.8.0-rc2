@@ -46,30 +46,43 @@ from ...services.firestore_sync import firestore_sync
 
 router = APIRouter(prefix="/payments", tags=["Payments & Webhooks"])
 
+# Subscription access is time-based; legacy trip-credit allowances are disabled.
 MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
+    "plan_daily": {
+        "plan_id": "plan_daily",
+        "title": "Daily Itinerary Pass",
+        "price_inr": 99,
+        "duration_days": 1,
+        "credits": 0,
+        "description": "Access RoamingIQ itinerary search and custom trip request support for one day.",
+        "features": ["Itinerary search", "Custom trip request support"],
+    },
     "plan_monthly": {
         "plan_id": "plan_monthly",
-        "title": "Monthly Explorer Plan",
-        "price_inr": 499,
+        "title": "Monthly Itinerary Pass",
+        "price_inr": 999,
         "duration_days": 30,
-        "credits": 3,
-        "description": "Unlock curated itineraries, member discounts, and 3 priority trip credits for 30 days.",
+        "credits": 0,
+        "description": "Access RoamingIQ itinerary search and custom trip request support for 30 days.",
+        "features": ["Itinerary search", "Custom trip request support"],
     },
     "plan_six_month": {
         "plan_id": "plan_six_month",
-        "title": "6-Month Explorer Plan",
-        "price_inr": 1999,
-        "duration_days": 180,
-        "credits": 12,
-        "description": "Half-year adventure pass with priority concierge, festival deals, and 12 trip credits.",
-    },
-    "plan_lifetime": {
-        "plan_id": "plan_lifetime",
-        "title": "Lifetime RoamingIQ VIP",
+        "title": "6-Month Itinerary Pass",
         "price_inr": 4999,
-        "duration_days": 36500,
-        "credits": 999,
-        "description": "Lifetime unlimited AI itinerary concierge, offline guides, and VIP group-trip access.",
+        "duration_days": 180,
+        "credits": 0,
+        "description": "Access RoamingIQ itinerary search and custom trip request support for 180 days.",
+        "features": ["Itinerary search", "Custom trip request support"],
+    },
+    "plan_yearly": {
+        "plan_id": "plan_yearly",
+        "title": "1-Year Itinerary Pass",
+        "price_inr": 10999,
+        "duration_days": 365,
+        "credits": 0,
+        "description": "Access RoamingIQ itinerary search and custom trip request support for 365 days.",
+        "features": ["Itinerary search", "Custom trip request support"],
     },
 }
 
@@ -381,6 +394,76 @@ async def _require_verified_admin_jwt(
     return merged
 
 
+def _membership_expiry_timestamp(
+    existing_status: Optional[str],
+    existing_expires_at: Optional[float],
+    duration_days: int,
+    now: float,
+) -> float:
+    """Extend an active subscription, or start a fresh term when expired/cancelled."""
+    duration_seconds = max(1, int(duration_days)) * 86400
+    try:
+        current_expiry = float(existing_expires_at or 0)
+    except (TypeError, ValueError):
+        current_expiry = 0.0
+    renewal_base = current_expiry if str(existing_status or "").upper() == "ACTIVE" and current_expiry > now else now
+    return renewal_base + duration_seconds
+
+
+def has_active_itinerary_subscription(user_id: str, now: Optional[float] = None) -> bool:
+    """Return whether a user has a currently valid itinerary pass.
+
+    Prefer the expiry-aware subscription row. Fall back to legacy entitlements so
+    existing customers keep only the remaining duration they originally purchased.
+    """
+    uid = str(user_id or "").strip()
+    if not uid:
+        return False
+    current_time = float(now if now is not None else time.time())
+    legacy_durations = {"plan_lifetime": 36500}
+    with connect() as c:
+        subscription = c.execute(
+            "SELECT status, expires_at FROM user_subscriptions WHERE user_id=?",
+            (uid,),
+        ).fetchone()
+        if subscription:
+            sub = dict(subscription)
+            try:
+                if str(sub.get("status") or "").upper() == "ACTIVE" and float(sub.get("expires_at") or 0) > current_time:
+                    return True
+            except (TypeError, ValueError):
+                pass
+
+        entitlements = c.execute(
+            """
+            SELECT plan_id, granted_at
+            FROM membership_entitlements
+            WHERE user_id=? AND UPPER(status)='ACTIVE'
+            ORDER BY granted_at DESC
+            """,
+            (uid,),
+        ).fetchall()
+        for row in entitlements:
+            entitlement = dict(row)
+            plan_id = str(entitlement.get("plan_id") or "").strip()
+            plan_row = c.execute(
+                "SELECT duration_days FROM membership_plans WHERE plan_id=?",
+                (plan_id,),
+            ).fetchone()
+            fallback_plan = MEMBERSHIP_PLANS.get(plan_id, {})
+            duration_days = int(
+                (plan_row["duration_days"] if plan_row else fallback_plan.get("duration_days"))
+                or legacy_durations.get(plan_id, 0)
+            )
+            try:
+                granted_at = float(entitlement.get("granted_at") or 0)
+            except (TypeError, ValueError):
+                granted_at = 0.0
+            if duration_days > 0 and granted_at + duration_days * 86400 > current_time:
+                return True
+    return False
+
+
 def _record_paid_settlement_in_tx(
     c,
     booking: Dict[str, Any],
@@ -467,6 +550,41 @@ def _record_paid_settlement_in_tx(
             ))
             existing_ent = c.execute("SELECT * FROM membership_entitlements WHERE id=?", (ent_id,)).fetchone()
         entitlement_dict = dict(existing_ent) if existing_ent else None
+        if cat == "MEMBERSHIP":
+            plan_id = str(booking.get("item_id") or "").strip()
+            plan_row = c.execute(
+                "SELECT duration_days FROM membership_plans WHERE plan_id=?",
+                (plan_id,),
+            ).fetchone()
+            fallback_plan = MEMBERSHIP_PLANS.get(plan_id, {})
+            duration_days = int(
+                (plan_row["duration_days"] if plan_row else fallback_plan.get("duration_days")) or 0
+            )
+            if duration_days < 1:
+                raise ValueError(f"Membership plan '{plan_id}' has no valid subscription duration.")
+            existing_subscription = c.execute(
+                "SELECT status, expires_at FROM user_subscriptions WHERE user_id=?",
+                (booking["user_id"],),
+            ).fetchone()
+            existing_subscription = dict(existing_subscription) if existing_subscription else {}
+            expires_at = _membership_expiry_timestamp(
+                existing_subscription.get("status"),
+                existing_subscription.get("expires_at"),
+                duration_days,
+                now,
+            )
+            c.execute(
+                """
+                INSERT INTO user_subscriptions (user_id, plan_id, status, expires_at, created_at)
+                VALUES (?, ?, 'ACTIVE', ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    plan_id=excluded.plan_id,
+                    status='ACTIVE',
+                    expires_at=excluded.expires_at,
+                    created_at=excluded.created_at
+                """,
+                (booking["user_id"], plan_id, expires_at, now),
+            )
         if cat == "ITINERARY" and booking.get("item_id"):
             c.execute(
                 "INSERT OR IGNORE INTO user_unlocks (user_id, destination_id, unlocked_at) VALUES (?, ?, ?)",
@@ -506,28 +624,26 @@ async def credentials_status():
 @router.get("/memberships/plans")
 async def list_membership_plans():
     """Returns authoritative server-side RoamingIQ membership plans and pricing from the database."""
+    plans_by_id = {plan_id: dict(plan) for plan_id, plan in MEMBERSHIP_PLANS.items()}
     try:
         with connect() as c:
-            rows = c.execute("SELECT * FROM membership_plans WHERE is_active=1 ORDER BY price_inr ASC").fetchall()
-            if rows:
-                plans = []
-                for r in rows:
-                    d = dict(r)
-                    try:
-                        d["features"] = json.loads(d.pop("features_json", "[]") or "[]")
-                    except Exception:
-                        d["features"] = []
-                    d["is_active"] = bool(d.get("is_active", 1))
-                    plans.append(d)
-                return {
-                    "status": "SUCCESS",
-                    "plans": plans,
-                }
+            rows = c.execute("SELECT * FROM membership_plans ORDER BY price_inr ASC").fetchall()
+            for r in rows:
+                d = dict(r)
+                try:
+                    d["features"] = json.loads(d.pop("features_json", "[]") or "[]")
+                except Exception:
+                    d["features"] = []
+                d["is_active"] = bool(d.get("is_active", 1))
+                plans_by_id[str(d.get("plan_id") or "")] = d
     except Exception:
         pass
+    active_plans = [plan for plan in plans_by_id.values() if plan.get("is_active", True)]
+    active_plans.sort(key=lambda plan: int(plan.get("price_inr") or 0))
     return {
         "status": "SUCCESS",
-        "plans": list(MEMBERSHIP_PLANS.values()),
+        "catalog_version": 2,
+        "plans": active_plans,
     }
 
 
@@ -542,6 +658,10 @@ async def get_my_memberships(current_user: Dict[str, Any] = Depends(get_current_
             "SELECT * FROM membership_entitlements WHERE user_id=? ORDER BY granted_at DESC",
             (user_id,),
         ).fetchall()
+        subscription_row = c.execute(
+            "SELECT * FROM user_subscriptions WHERE user_id=?",
+            (user_id,),
+        ).fetchone()
         pending_rows = c.execute(
             """
             SELECT b.id AS booking_id, b.item_id AS plan_id, b.item_title, b.amount_paid_inr,
@@ -558,6 +678,7 @@ async def get_my_memberships(current_user: Dict[str, Any] = Depends(get_current_
         "status": "SUCCESS",
         "user_id": user_id,
         "active_entitlements": [dict(r) for r in ent_rows],
+        "current_subscription": dict(subscription_row) if subscription_row else None,
         "membership_orders": [dict(r) for r in pending_rows],
     }
 

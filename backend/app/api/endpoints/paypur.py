@@ -58,6 +58,7 @@ from .bookings import (
     expire_stale_package_reservations_once,
 )
 from .payments import (
+    MEMBERSHIP_PLANS as DEFAULT_MEMBERSHIP_PLANS,
     TERMINAL_NON_PAYABLE_STATES as NON_PAYABLE_BOOKING_STATUSES,
     WEBHOOK_STATUS_FAILED,
     WEBHOOK_STATUS_PROCESSED,
@@ -72,9 +73,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["PayPur UPI Gateway"])
 
 MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
-    "plan_monthly": {"price_inr": 499, "title": "Monthly Explorer Plan"},
-    "plan_six_month": {"price_inr": 1999, "title": "6-Month Explorer Plan"},
-    "plan_lifetime": {"price_inr": 4999, "title": "Lifetime RoamingIQ VIP"},
+    plan_id: {"price_inr": int(plan["price_inr"]), "title": str(plan["title"])}
+    for plan_id, plan in DEFAULT_MEMBERSHIP_PLANS.items()
 }
 
 
@@ -350,11 +350,23 @@ async def initiate_paypur_payment(
                     authoritative_amount = base_amt
             elif category == "MEMBERSHIP" and (body.plan_id or bk_dict.get("sub_item_id") or bk_dict.get("item_id")):
                 pid = body.plan_id or bk_dict.get("sub_item_id") or bk_dict.get("item_id")
-                plan = MEMBERSHIP_PLANS.get(pid)
-                if plan:
-                    authoritative_amount = float(plan["price_inr"])
+                plan_row = c.execute(
+                    "SELECT price_inr, title, is_active FROM membership_plans WHERE plan_id=?",
+                    (pid,),
+                ).fetchone()
+                if plan_row:
+                    plan_data = dict(plan_row)
+                    if not bool(plan_data.get("is_active", 1)):
+                        raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
+                    authoritative_amount = float(plan_data.get("price_inr") or 0)
+                    item_title = plan_data.get("title") or item_title
                 else:
-                    authoritative_amount = base_amt
+                    plan = MEMBERSHIP_PLANS.get(pid)
+                    if plan:
+                        authoritative_amount = float(plan["price_inr"])
+                        item_title = plan["title"]
+                    else:
+                        authoritative_amount = base_amt
             else:
                 authoritative_amount = base_amt
         else:
@@ -1500,6 +1512,7 @@ async def admin_get_paypur_config(
     raw_key = settings.PAYPUR_API_KEY
     masked_key = f"{raw_key[:4]}****{raw_key[-4:]}" if len(raw_key) > 8 else ("****" if raw_key else "")
     return {
+        "config_control_version": 2,
         "primary_gateway": cfg.get("primary_gateway", "PAYPUR"),
         "paypur_enabled": effective["paypur_enabled"],
         "payu_enabled": False,
@@ -1530,20 +1543,36 @@ async def admin_update_paypur_config(
     admin_role = str(admin_auth.get("role") or "").strip().upper()
     admin_actor = admin_auth.get("user_id") or admin_auth.get("sub") or "admin"
 
+    current_config = _effective_paypur_config()
     if admin_role != "SUPERADMIN":
-        log_security_event(
-            "ADMIN_PAYPUR_CONFIG_FORBIDDEN",
-            admin_actor,
-            admin_role,
-            "FORBIDDEN",
-            f"Non-superadmin '{admin_actor}' ({admin_role}) attempted to modify PayPur gateway settings",
-        )
+        with connect() as c:
+            payment_manage_grant = c.execute(
+                """
+                SELECT 1 FROM admin_permission_grants
+                WHERE staff_user_id=? AND permission_key='payments.manage' AND is_active=1
+                LIMIT 1
+                """,
+                (admin_actor,),
+            ).fetchone()
+        if not payment_manage_grant:
+            log_security_event(
+                "ADMIN_PAYPUR_CONFIG_FORBIDDEN",
+                admin_actor,
+                admin_role,
+                "FORBIDDEN",
+                f"Admin '{admin_actor}' ({admin_role}) attempted to modify PayPur settings without payments.manage",
+            )
+            raise HTTPException(
+                status_code=403,
+                detail="Your admin account does not have permission to manage payment gateway status.",
+            )
+
+    validated_base_url = _validate_paypur_base_url(body.paypur_base_url or current_config["paypur_base_url"])
+    if admin_role != "SUPERADMIN" and validated_base_url != current_config["paypur_base_url"]:
         raise HTTPException(
             status_code=403,
-            detail="Only authorized SUPERADMIN accounts may modify PayPur gateway settings.",
+            detail="Normal admins may enable or disable PayPur but cannot change its gateway URL.",
         )
-
-    validated_base_url = _validate_paypur_base_url(body.paypur_base_url)
     if body.paypur_enabled and (not settings.PAYPUR_API_KEY or not settings.PAYPUR_SIGNING_SECRET):
         raise HTTPException(
             status_code=400,
