@@ -35,7 +35,9 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         cls.original_key_id = settings.RAZORPAY_KEY_ID
         cls.original_key_secret = settings.RAZORPAY_KEY_SECRET
         cls.original_webhook_secret = settings.RAZORPAY_WEBHOOK_SECRET
+        cls.original_checkout_enabled = settings.RAZORPAY_CHECKOUT_ENABLED
         settings.ENVIRONMENT = "preview"
+        settings.RAZORPAY_CHECKOUT_ENABLED = False
         settings.RAZORPAY_KEY_ID = ""
         settings.RAZORPAY_KEY_SECRET = ""
         settings.RAZORPAY_WEBHOOK_SECRET = "unit-test-webhook-secret"
@@ -67,6 +69,7 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         settings.RAZORPAY_KEY_ID = cls.original_key_id
         settings.RAZORPAY_KEY_SECRET = cls.original_key_secret
         settings.RAZORPAY_WEBHOOK_SECRET = cls.original_webhook_secret
+        settings.RAZORPAY_CHECKOUT_ENABLED = cls.original_checkout_enabled
         if os.path.exists(cls.temp_db_path):
             try:
                 os.unlink(cls.temp_db_path)
@@ -156,14 +159,31 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(booking["payment_mode"], "RAZORPAY")
         self.assertEqual(booking["reference_number"], "pay_wh_captured_100")
 
-    async def test_06_webhook_rejects_invalid_signature(self):
+    async def test_06_production_checkout_requires_explicit_activation(self):
+        previous = (settings.ENVIRONMENT, settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET, settings.RAZORPAY_CHECKOUT_ENABLED)
+        try:
+            settings.ENVIRONMENT = "production"
+            settings.RAZORPAY_KEY_ID = "rzp_live_test_key"
+            settings.RAZORPAY_KEY_SECRET = "test-secret"
+            settings.RAZORPAY_CHECKOUT_ENABLED = False
+            with self.assertRaises(HTTPException) as ctx:
+                await create_payment_order(
+                    CreateOrderRequest(booking_id="bk_test_pay_webhook", amount_inr=6499, currency="INR"),
+                    current_user={"user_id": "user_pay_test", "role": "CUSTOMER"},
+                )
+            self.assertEqual(ctx.exception.status_code, 503)
+            self.assertIn("disabled", str(ctx.exception.detail).lower())
+        finally:
+            settings.ENVIRONMENT, settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET, settings.RAZORPAY_CHECKOUT_ENABLED = previous
+
+    async def test_07_webhook_rejects_invalid_signature(self):
         payload = {"event": "payment.failed", "event_id": "evt_bad_signature", "payload": {}}
         body = json.dumps(payload).encode("utf-8")
         with self.assertRaises(HTTPException) as ctx:
             await razorpay_webhook(DummyRequest(body), x_razorpay_signature="invalid")
         self.assertEqual(ctx.exception.status_code, 400)
 
-    async def test_07_payment_history(self):
+    async def test_08_payment_history(self):
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
         res = await get_payment_history("user_pay_test", current_user=owner)
         self.assertTrue(len(res) >= 1)
