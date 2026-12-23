@@ -9,6 +9,7 @@ from backend.app.core.db import connect, init_db
 from backend.app.api.endpoints.admin import get_admin_razorpay_status
 from backend.app.api.endpoints.payments import (
     credentials_status,
+    get_upi_config_in_payments,
     create_payment_order,
     verify_payment,
     get_payment_history,
@@ -118,6 +119,13 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
                 settings.RAZORPAY_WEBHOOK_SECRET,
                 settings.RAZORPAY_CHECKOUT_ENABLED,
             ) = previous
+
+    async def test_legacy_gateway_status_reports_no_active_gateway(self):
+        status = await get_upi_config_in_payments()
+        self.assertTrue(status["gateway_retired"])
+        self.assertEqual(status["active_gateway"], "NONE")
+        self.assertEqual(status["target_gateway"], "RAZORPAY")
+        self.assertFalse(status["live_payments_enabled"])
 
     async def test_02_create_order_remains_disabled(self):
         with self.assertRaises(HTTPException) as ctx:
