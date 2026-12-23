@@ -184,3 +184,6 @@ body.admin-portal-open #adminModal .admin-page-heading{min-width:0!important}
  body.admin-portal-open #adminModal .admin-page-heading{align-items:flex-start!important}
  body.admin-portal-open #adminModal .admin-page-heading>.btn{white-space:nowrap!important}
 }
+
+/* Admin package image manager */
+.package-media-preview{display:flex;flex-wrap:wrap;gap:12px;min-height:72px;padding:12px;border:1px dashed var(--bs-border-color);border-radius:12px}.package-media-thumb{width:112px;margin:0}.package-media-thumb img{display:block;width:112px;height:82px;object-fit:cover;border-radius:9px;background:#f1eee8}.package-media-thumb figcaption{font-size:11px;color:#64748b;margin-top:4px}.package-media-thumb.is-broken img{opacity:.35;outline:2px solid #dc3545}
