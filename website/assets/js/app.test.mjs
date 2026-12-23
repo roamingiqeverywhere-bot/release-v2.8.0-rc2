@@ -194,3 +194,15 @@ test("all collection iterations use querySelectorAll rather than the single-elem
     assert.equal(source.includes(selector), true, `expected collection selector: ${selector}`);
   }
 });
+
+
+test("activity editor preserves real ratings and gallery images instead of inventing or erasing them", () => {
+  const open = source.slice(source.indexOf("function openActivityEditor("), source.indexOf("\nasync function saveActivity("));
+  const save = source.slice(source.indexOf("async function saveActivity("), source.indexOf("\nlet adminStays="));
+  assert.match(open, /gallery_text\.value=\(Array\.isArray\(x\.gallery\)\?x\.gallery:\[\]\)\.join/);
+  assert.match(open, /rating\.value=x\.rating\?\?""/);
+  assert.match(save, /b\.gallery=lines\(f\.elements\.gallery_text\.value\)/);
+  assert.match(save, /if\(String\(f\.elements\.rating\.value\|\|""\)\.trim\(\)\)b\.rating=Number/);
+  assert.doesNotMatch(save, /b\.rating=4\.8/);
+  assert.doesNotMatch(save, /b\.gallery=\[\]/);
+});
