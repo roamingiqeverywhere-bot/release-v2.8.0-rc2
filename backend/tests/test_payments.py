@@ -32,6 +32,9 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         cls.temp_db.close()
         settings.DATABASE_PATH = cls.temp_db_path
         cls.original_environment = settings.ENVIRONMENT
+        cls.original_key_id = settings.RAZORPAY_KEY_ID
+        cls.original_key_secret = settings.RAZORPAY_KEY_SECRET
+        cls.original_webhook_secret = settings.RAZORPAY_WEBHOOK_SECRET
         settings.ENVIRONMENT = "preview"
         settings.RAZORPAY_KEY_ID = ""
         settings.RAZORPAY_KEY_SECRET = ""
@@ -61,9 +64,9 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def tearDownClass(cls):
         settings.ENVIRONMENT = cls.original_environment
-        settings.RAZORPAY_KEY_ID = ""
-        settings.RAZORPAY_KEY_SECRET = ""
-        settings.RAZORPAY_WEBHOOK_SECRET = ""
+        settings.RAZORPAY_KEY_ID = cls.original_key_id
+        settings.RAZORPAY_KEY_SECRET = cls.original_key_secret
+        settings.RAZORPAY_WEBHOOK_SECRET = cls.original_webhook_secret
         if os.path.exists(cls.temp_db_path):
             try:
                 os.unlink(cls.temp_db_path)
@@ -153,14 +156,14 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(booking["payment_mode"], "RAZORPAY")
         self.assertEqual(booking["reference_number"], "pay_wh_captured_100")
 
-    async def test_05_webhook_rejects_invalid_signature(self):
+    async def test_06_webhook_rejects_invalid_signature(self):
         payload = {"event": "payment.failed", "event_id": "evt_bad_signature", "payload": {}}
         body = json.dumps(payload).encode("utf-8")
         with self.assertRaises(HTTPException) as ctx:
             await razorpay_webhook(DummyRequest(body), x_razorpay_signature="invalid")
         self.assertEqual(ctx.exception.status_code, 400)
 
-    async def test_05_payment_history(self):
+    async def test_07_payment_history(self):
         owner = {"user_id": "user_pay_test", "role": "CUSTOMER"}
         res = await get_payment_history("user_pay_test", current_user=owner)
         self.assertTrue(len(res) >= 1)
