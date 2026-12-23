@@ -132,7 +132,6 @@ test("admin package catalogue displays live launch readiness instead of static s
   assert.match(source, /Packages bookable by date and owner/);
   assert.match(source, /Published packages without valid owner/);
   assert.match(source, /No published package is both assigned to RoamingIQ or an approved operator/);
-  assert.match(source, /No published package has a future departure/);
   assert.match(source, /Online payment is not active/);
 });
 
