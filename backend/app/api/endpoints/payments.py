@@ -689,8 +689,8 @@ async def create_payment_order(
     req: CreateOrderRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Legacy payment gateway retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy payment gateway has been retired. PayPur is the sole active payment gateway.")
+    """Legacy payment gateway retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy payment gateway has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
     with connect() as c:
         row = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
@@ -825,8 +825,8 @@ async def verify_payment(
     req: VerifyPaymentRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Legacy payment gateway retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy payment gateway has been retired. PayPur is the sole active payment gateway.")
+    """Legacy payment gateway retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy payment gateway has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
     caller_id = str(current_user.get("user_id") or "").strip()
     caller_role = str(current_user.get("role") or "CUSTOMER").strip().upper()
@@ -1273,8 +1273,8 @@ async def razorpay_webhook(
     request: Request,
     x_razorpay_signature: Optional[str] = Header(None),
 ):
-    """Legacy payment webhook retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy payment webhook has been retired. PayPur is the sole active payment gateway.")
+    """Legacy payment webhook retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy payment webhook has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
     if is_production or key_secret_set:
         if not x_razorpay_signature:
@@ -1757,39 +1757,39 @@ async def handle_webhook_refund_processed(booking_id: str, gateway_refund_id: st
 
 @router.post("/payu/create-order")
 async def retired_payu_create_order():
-    """Legacy PayU Hosted Checkout retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy PayU Hosted Checkout has been retired. PayPur is the sole active payment gateway.")
+    """Legacy PayU Hosted Checkout retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy PayU Hosted Checkout has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
 
 @router.post("/payu/verify")
 async def retired_payu_verify():
-    """Legacy PayU verification retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy PayU verification has been retired. PayPur is the sole active payment gateway.")
+    """Legacy PayU verification retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy PayU verification has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
 
 @router.post("/payu/callback")
 @router.get("/payu/callback")
 async def retired_payu_callback():
-    """Legacy PayU callback retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy PayU callback has been retired. PayPur is the sole active payment gateway.")
+    """Legacy PayU callback retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy PayU callback has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
 
 @router.post("/upi/initiate")
 async def retired_google_pay_upi_initiate():
-    """Legacy Google Pay Direct UPI retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy Google Pay Direct UPI has been retired. PayPur is the sole active payment gateway.")
+    """Legacy Google Pay Direct UPI retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy Google Pay Direct UPI has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
 
 @router.post("/upi/response")
 async def retired_google_pay_upi_response():
-    """Legacy Google Pay Direct UPI callback retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy Google Pay Direct UPI response processing has been retired. PayPur is the sole active payment gateway.")
+    """Legacy Google Pay Direct UPI callback retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy Google Pay Direct UPI response processing has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
 
 @router.post("/observer/credit")
 async def retired_upi_observer_credit():
-    """Legacy UPI notification observer retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy UPI notification observer has been retired. PayPur is the sole active payment gateway.")
+    """Legacy UPI notification observer retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy UPI notification observer has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
 
 @router.get("/upi/config")
@@ -1801,7 +1801,7 @@ async def get_upi_config_in_payments():
         "live_payments_enabled": False,
         "observer_enabled": False,
         "automatic_payment_approval": False,
-        "detail": "Direct UPI and Google Pay Direct UPI have been retired (HTTP 410). PayPur is the sole active gateway.",
+        "detail": "Direct UPI and Google Pay Direct UPI have been retired (HTTP 410). Razorpay checkout remains disabled pending secure lifecycle verification.",
     }
 
 
@@ -1810,8 +1810,8 @@ async def initiate_direct_upi_payment(
     req: DirectUpiInitiateRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Legacy Direct UPI payment retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy Direct UPI payment has been retired. PayPur is the sole active payment gateway.")
+    """Legacy Direct UPI payment retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy Direct UPI payment has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
     now = time.time()
     txn_id = f"UPI-{uuid.uuid4().hex[:8].upper()}"
@@ -2068,8 +2068,8 @@ async def submit_direct_upi_utr(
     req: DirectUpiUtrSubmitRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
-    """Legacy Direct UPI UTR submission retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy Direct UPI UTR submission has been retired. PayPur is the sole active payment gateway.")
+    """Legacy Direct UPI UTR submission retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy Direct UPI UTR submission has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
 
     from ...core.config import normalize_environment
     if normalize_environment(settings.ENVIRONMENT) == "demo" or str(user_id).lower() in ("demo_explorer", "demo_customer_999"):
@@ -2162,8 +2162,8 @@ async def reconcile_direct_upi_payment(
     x_bank_signature: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None),
 ):
-    """Legacy Direct UPI reconciliation retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy Direct UPI bank reconciliation has been retired. PayPur is the sole active payment gateway.")
+    """Legacy Direct UPI reconciliation retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy Direct UPI bank reconciliation has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
     if req.role or req.status:
         log_security_event(
             "DIRECT_UPI_CLIENT_OVERRIDE_ATTEMPT",
@@ -2446,8 +2446,8 @@ async def admin_verify_direct_upi_payment(
     req: AdminDirectUpiVerifyRequest,
     authorization: Optional[str] = Header(default=None),
 ):
-    """Legacy Direct UPI admin verification retired. PayPur is the sole active payment gateway."""
-    raise HTTPException(status_code=410, detail="Legacy Direct UPI admin verification has been retired. PayPur is the sole active payment gateway.")
+    """Legacy Direct UPI admin verification retired. Razorpay checkout remains disabled pending secure lifecycle verification."""
+    raise HTTPException(status_code=410, detail="Legacy Direct UPI admin verification has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.")
     caller = await _require_verified_admin_jwt(authorization, require_db_user=True)
     admin_actor_id = caller.get("user_id") or caller.get("sub") or "admin"
     actor_role = (caller.get("role") or "ADMIN").upper()

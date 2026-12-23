@@ -81,16 +81,21 @@ test("footer legal links resolve to the published policy pages", () => {
 });
 
 
-test("website admin exposes protected PayPur transaction and subscription controls without a raw ledger endpoint", () => {
+test("website admin exposes protected Razorpay read-only transaction and subscription controls", () => {
   assert.equal(source.includes("async function loadAdminPayments("), true);
-  assert.equal(source.includes("/admin/payments/paypur/transactions"), true);
-  assert.equal(source.includes("/admin/payments/paypur/metrics"), true);
+  assert.equal(source.includes("/admin/payments/razorpay/status"), true);
+  assert.equal(source.includes("/admin/payments/transactions"), true);
+  assert.equal(source.includes("/admin/payments/metrics"), true);
+  assert.equal(source.includes("/admin/payments/paypur/"), false);
   assert.equal(source.includes("async function loadAdminSubscriptions("), true);
-  assert.equal(source.includes("/payments/financial-ledger"), false);
+  assert.equal(source.includes("savePayPurConfig"), false);
+  assert.equal(source.includes("reconcilePayPur"), false);
 });
 
-test("customer package and itinerary pass checkout use the verified PayPur flow", () => {
-  assert.match(source, /api\("\/payments\/paypur\/initiate"/);
+
+test("customer package and itinerary pass checkout remain disabled until Razorpay activation", () => {
+  assert.match(source, /gateway:"RAZORPAY",checkout_enabled:false/);
+  assert.doesNotMatch(source, /\/payments\/paypur\//);
   assert.match(source, /async function startMembershipCheckout\(/);
   const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   assert.match(page, /id="itinerary-plans"/);
@@ -115,7 +120,8 @@ test("package booking requests remain available when secure online payments are 
   const body = source.slice(start, end);
   assert.match(body, /const paymentReady=await loadPaymentReadiness\(\)/);
   assert.match(body, /if\(!paymentReady\)[\s\S]*?No payment has been collected/);
-  assert.match(body, /api\("\/payments\/paypur\/initiate"/);
+  assert.match(body, /payment_mode:"UNPAID"/);
+  assert.doesNotMatch(body, /\/payments\/paypur\//);
   assert.match(body, /bookingSubmitted/);
 });
 
@@ -165,7 +171,7 @@ test("activity details expose booking only for scheduled experiences and use ACT
   assert.match(body, /schedules/);
   assert.match(body, /available_slots/);
   assert.match(source, /data-book-activity/);
-  assert.match(source, /category,\s*item_title:item\.title/);
+  assert.match(source, /item_title:item\.title,category/);
   assert.match(source, /if\(!\["PACKAGE","ACTIVITY"\]\.includes\(category\)\)/);
 });
 

@@ -49,6 +49,37 @@ from ...services.firestore_sync import firestore_sync
 
 router = APIRouter(prefix="/admin", tags=["Admin Portal & Platform Management"])
 
+@router.get("/payments/razorpay/status", dependencies=[Depends(require_admin_permission("payments.read"))])
+async def get_admin_razorpay_status():
+    """Read-only Razorpay readiness. Checkout stays disabled until the complete lifecycle is verified."""
+    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
+    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
+    webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
+    return {"gateway": "RAZORPAY", "key_id_configured": key_id_set, "key_secret_configured": key_secret_set, "webhook_secret_configured": webhook_secret_set, "merchant_configured": key_id_set and key_secret_set and webhook_secret_set, "checkout_enabled": False, "mode": "STANDBY_DISABLED", "notice": "Razorpay checkout remains disabled until order creation, signature verification, webhook processing and production deployment are verified."}
+
+
+@router.get("/payments/transactions", dependencies=[Depends(require_admin_permission("payments.read"))])
+async def list_admin_payment_transactions(limit: int = 100, offset: int = 0):
+    """Read-only payment history across current and retired gateways; records remain untouched."""
+    safe_limit = max(1, min(int(limit or 100), 500))
+    safe_offset = max(0, int(offset or 0))
+    with connect() as c:
+        current = c.execute("""SELECT order_id, booking_id, user_id, gateway, amount_inr, currency, status, payment_id, mode, created_at, verified_at FROM payment_orders ORDER BY created_at DESC""").fetchall()
+        legacy_paypur = c.execute("""SELECT order_id, booking_id, user_id, 'PAYPUR' AS gateway, amount_inr, currency, status, txn_id AS payment_id, verification_status AS mode, created_at, verified_at FROM paypur_transactions ORDER BY created_at DESC""").fetchall()
+        legacy_payu = c.execute("""SELECT txnid AS order_id, booking_id, user_id, 'PAYU' AS gateway, amount_inr, currency, status, gateway_reference_id AS payment_id, verification_status AS mode, created_at, verified_at FROM payu_transactions ORDER BY created_at DESC""").fetchall()
+    combined = [dict(row) for row in list(current) + list(legacy_paypur) + list(legacy_payu)]
+    combined.sort(key=lambda row: float(row.get("created_at") or 0), reverse=True)
+    return {"transactions": combined[safe_offset:safe_offset + safe_limit], "total": len(combined), "limit": safe_limit, "offset": safe_offset, "read_only": True}
+
+@router.get("/payments/metrics", dependencies=[Depends(require_admin_permission("payments.read"))])
+async def get_admin_payment_metrics():
+    """Read-only aggregate metrics based on the authoritative financial ledger."""
+    with connect() as c:
+        ledger = c.execute("""SELECT COUNT(*) AS transaction_count, COALESCE(SUM(CASE WHEN UPPER(transaction_type)='CREDIT' THEN amount_inr ELSE 0 END), 0) AS total_collections_inr, COALESCE(SUM(CASE WHEN UPPER(transaction_type)='DEBIT' THEN amount_inr ELSE 0 END), 0) AS total_refunds_inr FROM financial_ledger""").fetchone()
+        orders = c.execute("""SELECT SUM(CASE WHEN UPPER(status) IN ('CREATED','PENDING','AUTHORIZED') THEN 1 ELSE 0 END) AS pending_payments, SUM(CASE WHEN UPPER(status) IN ('FAILED','CANCELLED') THEN 1 ELSE 0 END) AS failed_transactions, SUM(CASE WHEN UPPER(status) IN ('CAPTURED','SUCCESS','PAID','VERIFIED') THEN 1 ELSE 0 END) AS successful_transactions FROM payment_orders""").fetchone()
+    return {"total_collections_inr": int((ledger["total_collections_inr"] if ledger else 0) or 0), "total_refunds_inr": int((ledger["total_refunds_inr"] if ledger else 0) or 0), "ledger_entries": int((ledger["transaction_count"] if ledger else 0) or 0), "pending_payments": int((orders["pending_payments"] if orders else 0) or 0), "failed_transactions": int((orders["failed_transactions"] if orders else 0) or 0), "successful_transactions": int((orders["successful_transactions"] if orders else 0) or 0), "checkout_enabled": False, "read_only": True}
+
+
 class StatusUpdateRequest(BaseModel):
     status: str # ACTIVE, SUSPENDED, APPROVED, REJECTED
     reason: Optional[str] = ""
@@ -975,11 +1006,12 @@ async def update_free_itineraries(
 async def get_admin_upi_configuration_alias():
     return {
         "gateway_retired": True,
-        "active_gateway": "PAYPUR",
+        "gateway": "RAZORPAY",
+        "checkout_enabled": False,
         "live_payments_enabled": False,
         "observer_enabled": False,
         "automatic_payment_approval": False,
-        "detail": "Direct UPI configuration has been retired (HTTP 410). Manage PayPur via /api/v1/admin/payments/paypur/config.",
+        "detail": "Direct UPI configuration has been retired (HTTP 410). Razorpay checkout remains disabled until secure order, verification and webhook processing are verified.",
     }
 
 
@@ -990,7 +1022,7 @@ async def post_admin_upi_configuration_alias(
 ):
     raise HTTPException(
         status_code=410,
-        detail="Legacy Direct UPI configuration has been retired. PayPur is the sole active payment gateway.",
+        detail="Legacy Direct UPI configuration has been retired. Razorpay checkout remains disabled pending secure lifecycle verification.",
     )
 
 
