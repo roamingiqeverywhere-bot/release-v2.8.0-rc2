@@ -81,17 +81,19 @@ test("footer legal links resolve to the published policy pages", () => {
 });
 
 
-test("website admin exposes protected PayPur transaction and subscription controls without a raw ledger endpoint", () => {
+test("website admin uses the protected financial ledger and exposes Razorpay status without legacy gateway controls", () => {
   assert.equal(source.includes("async function loadAdminPayments("), true);
-  assert.equal(source.includes("/admin/payments/paypur/transactions"), true);
-  assert.equal(source.includes("/admin/payments/paypur/metrics"), true);
+  assert.equal(source.includes("/payments/financial-ledger"), true);
+  assert.equal(source.includes("/payments/credentials-status"), true);
+  assert.equal(source.includes("/admin/payments/paypur/"), false);
+  assert.equal(source.includes("data-paypur-reconcile"), false);
   assert.equal(source.includes("async function loadAdminSubscriptions("), true);
-  assert.equal(source.includes("/payments/financial-ledger"), false);
 });
 
-test("customer package and itinerary pass checkout use the verified PayPur flow", () => {
-  assert.match(source, /api\("\/payments\/paypur\/initiate"/);
+test("customer package and itinerary pass checkout stay fail-closed on Razorpay", () => {
   assert.match(source, /async function startMembershipCheckout\(/);
+  assert.match(source, /Razorpay subscription checkout is paused/);
+  assert.doesNotMatch(source, /\/payments\/paypur\//);
   const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   assert.match(page, /id="itinerary-plans"/);
   assert.match(source, /data-membership-plan=/);
@@ -115,7 +117,7 @@ test("package booking requests remain available when secure online payments are 
   const body = source.slice(start, end);
   assert.match(body, /const paymentReady=await loadPaymentReadiness\(\)/);
   assert.match(body, /if\(!paymentReady\)[\s\S]*?No payment has been collected/);
-  assert.match(body, /api\("\/payments\/paypur\/initiate"/);
+  assert.doesNotMatch(body, /\/payments\/(?:paypur|payu|upi)\//);
   assert.match(body, /bookingSubmitted/);
 });
 
