@@ -201,3 +201,27 @@ test("public package catalogue never fabricates a package when the API omits it"
   assert.match(source, /retryPackages/);
   assert.match(source, /aria-busy/);
 });
+
+
+test("admin live website control centre reads the real catalogue and exposes a refreshable preview", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(source, /async function loadAdminWebsite\(/);
+  assert.match(source, /api\("\/packages\?include_all_status=true&limit=200"\)/);
+  assert.match(source, /api\("\/activities\?include_all_status=true&limit=300"\)/);
+  assert.match(source, /if\(name==="website"\)loadAdminWebsite\(\)/);
+  assert.match(page, /data-admin-tab="website"/);
+  assert.match(page, /id="adminWebsiteFrame"/);
+  assert.match(page, /id="adminWebsiteSnapshot"/);
+});
+
+test("admin homepage section visibility persists through the existing homepage_sections branding field", () => {
+  const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  const admin = readFileSync(new URL("../../../backend/app/api/endpoints/admin.py", import.meta.url), "utf8");
+  assert.match(source, /const sectionMap=\{how_it_works:"how-it-works",experiences:"experiences",explore:"explore",partners:"partners",app:"app",contact:"contact"\}/);
+  assert.match(source, /selectedSections\.add\(id\)/);
+  assert.match(source, /selectedSections\.delete\(id\)/);
+  assert.match(page, /name="website_section_how_it_works"/);
+  assert.match(page, /name="website_section_contact"/);
+  assert.match(admin, /"homepage_sections":\s*\[/);
+  assert.doesNotMatch(admin, /website_section_visibility/);
+});
