@@ -1,6 +1,7 @@
 import os
 import re
 import tempfile
+from datetime import date
 import time
 import unittest
 from pathlib import Path
@@ -20,6 +21,7 @@ from backend.app.api.endpoints.operators import (
     HTTPException as OperatorsHTTPException,
     process_booking_action,
 )
+from backend.app.api.endpoints.packages import _has_future_departure_dates
 from backend.app.api.endpoints.payments import (
     MEMBERSHIP_PLANS,
     DirectUpiInitiateRequest,
@@ -114,7 +116,15 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         settings.DATABASE_PATH = cls._orig_db_path
         cls._tmp_dir.cleanup()
 
-    async def test_01_membership_plans_enforce_server_authoritative_pricing(self):
+    def test_01_package_publication_requires_a_future_departure_date(self):
+        today = date(2026, 12, 23)
+        self.assertTrue(_has_future_departure_dates(["2026-12-23"], today=today))
+        self.assertTrue(_has_future_departure_dates(["2027-01-10"], today=today))
+        self.assertFalse(_has_future_departure_dates(["2026-12-22"], today=today))
+        self.assertFalse(_has_future_departure_dates(["not-a-date"], today=today))
+        self.assertFalse(_has_future_departure_dates([], today=today))
+
+    async def test_02_membership_plans_enforce_server_authoritative_pricing(self):
         plans_resp = await list_membership_plans()
         plans_by_id = {p["plan_id"]: p for p in plans_resp["plans"]}
         self.assertEqual(set(plans_by_id), {"plan_daily", "plan_monthly", "plan_six_month", "plan_yearly"})
@@ -153,7 +163,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(ctx.exception.status_code, 410)
 
-    async def test_02_custom_package_request_is_available_without_itinerary_pass(self):
+    async def test_03_custom_package_request_is_available_without_itinerary_pass(self):
         # A customer with no active itinerary subscription can still contact RoamingIQ
         # to request a custom package and discuss the final quote.
         response = await create_support_thread(
@@ -175,7 +185,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(thread["category"], "CUSTOM_TRIP")
         self.assertEqual(thread["subject"], "Custom package request — Hampi")
 
-    async def test_03_operator_register_starts_submitted_and_requires_admin_approval(self):
+    async def test_04_operator_register_starts_submitted_and_requires_admin_approval(self):
         reg = await register_operator(
             OperatorRegisterRequest(
                 business_name="Konkan Voyagers",
@@ -208,7 +218,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(login_ok["role"], "OPERATOR")
         self.assertTrue(login_ok["token"])
 
-    async def test_04_operator_accept_blocked_while_awaiting_upi_verification(self):
+    async def test_05_operator_accept_blocked_while_awaiting_upi_verification(self):
         created = await create_booking(
             CreateBookingRequest(
                 item_id="pkg_pr_catalog",
@@ -253,7 +263,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(rejected["new_status"], "REJECTED")
 
-    async def test_05_booking_enforces_catalog_price_and_pagination(self):
+    async def test_06_booking_enforces_catalog_price_and_pagination(self):
         # Attempt to tamper price_inr down to 1 INR for 2 travelers on pkg_pr_catalog (discounted 8999)
         created = await create_booking(
             CreateBookingRequest(
@@ -292,7 +302,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(page2), 2)
         self.assertTrue({r["id"] for r in page1}.isdisjoint({r["id"] for r in page2}))
 
-    async def test_06_admin_bookings_enforces_admin_jwt_role(self):
+    async def test_07_admin_bookings_enforces_admin_jwt_role(self):
         # Unauthenticated -> 401/403
         with self.assertRaises(HTTPException) as no_auth:
             await require_admin_key(authorization=None, x_admin_key=None)
@@ -315,7 +325,7 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(rows, list)
         self.assertGreaterEqual(len(rows), 1)
 
-    async def test_07_firestore_sync_disabled_by_default_and_refuses_default_db(self):
+    async def test_08_firestore_sync_disabled_by_default_and_refuses_default_db(self):
         orig_mirror = settings.FIRESTORE_MIRROR_ENABLED
         orig_db_id = settings.FIRESTORE_DATABASE_ID
         try:
