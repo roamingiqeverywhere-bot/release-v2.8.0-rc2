@@ -690,6 +690,7 @@ async def create_payment_order(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Create a Razorpay order using only the authoritative booking amount."""
+    raise HTTPException(status_code=410, detail="Razorpay checkout is disabled until production credentials, webhook delivery, and a live test transaction are verified.")
     booking_id = str(req.booking_id or "").strip()
     currency = str(req.currency or "INR").strip().upper()
     if not booking_id:
@@ -832,6 +833,7 @@ async def verify_payment(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Verify a captured Razorpay payment against the persisted order and booking."""
+    raise HTTPException(status_code=410, detail="Razorpay payment verification is disabled until production checkout is approved.")
     caller_id = str(current_user.get("user_id") or "").strip()
     caller_role = str(current_user.get("role") or "CUSTOMER").strip().upper()
 
@@ -1278,6 +1280,7 @@ async def razorpay_webhook(
     x_razorpay_signature: Optional[str] = Header(None),
 ):
     """Verify the Razorpay webhook signature before accepting any event."""
+    raise HTTPException(status_code=410, detail="Razorpay webhook processing is disabled until production webhook configuration is verified.")
     raw_body = await request.body()
     secret = str(settings.RAZORPAY_WEBHOOK_SECRET or "").strip()
     if not secret:
