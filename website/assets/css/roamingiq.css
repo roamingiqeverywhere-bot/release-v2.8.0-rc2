@@ -196,3 +196,7 @@ body.admin-portal-open #adminModal .admin-page-heading{min-width:0!important}
 .trip-foot button{color:#713900;background:#fff0dc}
 .admin-card .table th{color:#59666e}
 .admin-page-heading p,.step-card p,.trip-body p,.partner-panel p{color:#59666e}
+
+/* Ensure package booking actions meet WCAG contrast on pale cards. */
+.trip-foot button[data-book]{background:#173443!important;color:#fff!important;border:1px solid #173443!important}
+.trip-foot button[data-book]:hover,.trip-foot button[data-book]:focus{background:#102936!important;color:#fff!important}
