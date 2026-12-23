@@ -665,7 +665,7 @@ async function createAdminPackageService(e){
  e.preventDefault();const form=e.currentTarget,packageId=$("#adminPackageServicePackage")?.value,date=$("#adminPackageServiceDate")?.value;
  if(!packageId||!date){toast("Select a package and departure date first.","error");return}
  const f=new FormData(form),body={departure_date:date};
- ["service_type","service_name","supplier_name","operator_id","booking_method","service_date","availability_status","inventory_reference","evidence_url","notes"].forEach(k=>{const v=String(f.get(k)||"").trim();if(v)body[k]=v});
+ ["service_type","service_name","supplier_name","operator_id","booking_method","service_date","availability_status","confirmation_status","inventory_reference","evidence_url","notes"].forEach(k=>{const v=String(f.get(k)||"").trim();if(v)body[k]=v});
  ["quantity","unit_cost_inr","customer_price_inr"].forEach(k=>body[k]=Number(f.get(k)||0));
  const btn=form.querySelector('button[type="submit"]');btn.disabled=true;
  try{await api("/admin/package-operations/packages/"+encodeURIComponent(packageId)+"/services",{method:"POST",body:JSON.stringify(body)});form.reset();toast("Package service assignment added.");await loadAdminPackageServices()}catch(error){toast(error.message,"error")}finally{btn.disabled=false}
