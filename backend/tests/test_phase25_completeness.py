@@ -389,7 +389,8 @@ class TestPhase25Completeness(unittest.IsolatedAsyncioTestCase):
             AdminCreditAdjustRequest(user_id="user_p25_cust", adjustment=2, reason="Loyalty bonus"),
             admin_auth=admin_auth,
         )
-        self.assertGreaterEqual(adj_res["available_credits"], 5)
+# Current itinerary passes are time-based and grant no legacy credits; only the explicit +2 adjustment is available.
+        self.assertEqual(adj_res["available_credits"], 2)
 
         cancel_res = await admin_cancel_membership(
             "user_p25_cust",
