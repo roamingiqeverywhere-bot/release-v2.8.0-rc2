@@ -52,7 +52,8 @@ test("package publishing blocks incomplete customer-facing content but permits d
   assert.match(body, /b\.highlights\.length/);
   assert.match(body, /b\.itinerary\.length/);
   assert.match(body, /b\.inclusions\.length/);
-  assert.match(body, /b\.departure_dates\.length/);
+  assert.match(body, /b\.departure_dates\.some\(value=>value>=localDateKey\(\)\)/);
+  assert.match(body, /at least one future departure date/);
   assert.match(body, /YYYY-MM-DD/);
 });
 
