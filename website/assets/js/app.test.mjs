@@ -144,6 +144,16 @@ test("custom package requests do not invoke itinerary pass checks", () => {
   assert.match(body, /category.value="CUSTOM_TRIP"/);
 });
 
+test("existing unassigned platform package records default to RoamingIQ Official in the admin editor", () => {
+  const start = source.indexOf("function openPackageEditor(");
+  const end = source.indexOf("\nasync function savePackage(", start);
+  const body = source.slice(start, end);
+  assert.notEqual(start, -1);
+  assert.match(body, /!String\(p\.operator_id\|\|""\)\.trim\(\)/);
+  assert.match(body, /!String\(p\.operator_name\|\|""\)\.trim\(\)/);
+  assert.match(body, /f\.elements\.operator_name\.value="RoamingIQ Official"/);
+});
+
 test("activity details expose booking only for scheduled experiences and use ACTIVITY bookings", () => {
   const start = source.indexOf("function startActivityBooking(");
   const end = source.indexOf("\nfunction requestActivityEnquiry(", start);
