@@ -96,10 +96,14 @@ test("customer package and itinerary pass checkout use the verified PayPur flow"
   assert.match(source, /data-membership-plan=/);
 });
 
-test("paid checkout fails closed without PayPur credentials and itinerary requests require a pass", () => {
+test("online checkout fails closed while unpaid package requests remain available and itinerary search requires a pass", () => {
   assert.match(source, /async function loadPaymentReadiness\(/);
   assert.match(source, /\/payments\/credentials-status/);
-  assert.match(source, /if\(!await loadPaymentReadiness\(\)\)/);
+  const start = source.indexOf("async function submitBooking(");
+  const end = source.indexOf("\\nasync function adminLogin", start);
+  const body = source.slice(start, end);
+  assert.match(body, /const paymentReady=await loadPaymentReadiness\(\)/);
+  assert.match(body, /if\(!paymentReady\)[\s\S]*?No payment has been collected/);
   assert.match(source, /async function ensureItineraryPass\(/);
   assert.match(source, /if\(!await ensureItineraryPass\(\)\)/);
 });
@@ -128,6 +132,16 @@ test("admin package catalogue displays live launch readiness instead of static s
   assert.match(source, /Packages with future departures/);
   assert.match(source, /No published package has a future departure/);
   assert.match(source, /Online payment is not active/);
+});
+
+
+test("custom package requests do not invoke itinerary pass checks", () => {
+  const start = source.indexOf("async function openCustomTripRequest(");
+  const end = source.indexOf("\nfunction adminTab(", start);
+  const body = source.slice(start, end);
+  assert.notEqual(start, -1);
+  assert.doesNotMatch(body, /ensureItineraryPass/);
+  assert.match(body, /category.value="CUSTOM_TRIP"/);
 });
 
 test("normal admins can access staff account management without exposing superadmin-only RBAC", () => {
