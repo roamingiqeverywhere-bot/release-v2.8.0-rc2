@@ -191,3 +191,8 @@ body.admin-portal-open #adminModal .admin-page-heading{min-width:0!important}
 .destination-card span,.destination-card p,.destination-card h3,.destination-card>i{ text-shadow:0 1px 3px #10212c; }
 .site-footer .footer-about,.site-footer .col-lg-2>a,.footer-bottom,.footer-bottom a,.footer-admin{color:#c4d0d3}
 .admin-topbar small{color:#c4d0d3}
+
+/* Contrast follow-up for package actions and muted copy on tinted surfaces. */
+.trip-foot button{color:#713900;background:#fff0dc}
+.admin-card .table th{color:#59666e}
+.admin-page-heading p,.step-card p,.trip-body p,.partner-panel p{color:#59666e}
