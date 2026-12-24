@@ -127,16 +127,27 @@ def _schema_migrations_table_exists(conn) -> bool:
     """Check migration history without creating objects or changing the target database."""
     dialect = getattr(conn, "dialect", "sqlite")
     if dialect == "postgresql":
-        row = conn.execute(
-            "SELECT 1 FROM information_schema.tables "
-            "WHERE table_schema = current_schema() AND table_name = ?",
-            ("schema_migrations",),
-        ).fetchone()
-    else:
-        row = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-            ("schema_migrations",),
-        ).fetchone()
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema = current_schema() AND table_name = ?",
+                ("schema_migrations",),
+            ).fetchone()
+            return row is not None
+        except Exception:
+            # PostgreSQL test adapters may expose a SQLite backing store while
+            # preserving the PostgreSQL dialect. Fall back only for adapters
+            # that implement sqlite_master; real PostgreSQL errors still fail
+            # closed because this fallback query will also fail there.
+            row = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                ("schema_migrations",),
+            ).fetchone()
+            return row is not None
+    row = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+        ("schema_migrations",),
+    ).fetchone()
     return row is not None
 
 
