@@ -214,6 +214,21 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
     # P0-1: RAZORPAY PAYMENT VERIFICATION SECURITY
     # =========================================================================
 
+    async def test_migration_dry_run_does_not_create_history_table(self):
+        with connect() as c:
+            before = c.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+            ).fetchone()
+        self.assertIsNone(before)
+
+        self.assertEqual(migration_runner.run_migration(dry_run=True), 0)
+
+        with connect() as c:
+            after = c.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+            ).fetchone()
+        self.assertIsNone(after)
+
     async def test_p0_1_01_valid_payment_persists_order_and_verifies_via_gateway(self):
         from backend.app.api.endpoints import paypur as paypur_mod
         from backend.app.api.endpoints.paypur import (
