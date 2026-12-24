@@ -70,11 +70,37 @@ def _package_booking_state(c, package_id: str, departures):
 
 
 def _get_package_booking_window(c, package_id: str):
-    row = c.execute(
-        "SELECT window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?",
-        (package_id,),
-    ).fetchone()
+    """Return an optional booking window; legacy databases may not have migration 017 yet."""
+    try:
+        row = c.execute(
+            "SELECT window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?",
+            (package_id,),
+        ).fetchone()
+    except Exception as exc:
+        message = str(exc).lower()
+        if "package_booking_windows" in message and ("no such table" in message or "does not exist" in message):
+            return None
+        raise
     return dict(row) if row else None
+
+
+def _get_package_booking_windows(c, package_ids: List[str]) -> Dict[str, Dict[str, Any]]:
+    """Load configured windows in one query; tolerate pre-017 databases for read-only catalogues."""
+    if not package_ids:
+        return {}
+    placeholders = ", ".join(["?"] * len(package_ids))
+    try:
+        rows = c.execute(
+            "SELECT package_id, window_start_date, window_end_date, available_slots, total_capacity, status "
+            f"FROM package_booking_windows WHERE package_id IN ({placeholders})",
+            package_ids,
+        ).fetchall()
+    except Exception as exc:
+        message = str(exc).lower()
+        if "package_booking_windows" in message and ("no such table" in message or "does not exist" in message):
+            return {}
+        raise
+    return {str(dict(row)["package_id"]): dict(row) for row in rows}
 
 
 def _has_future_departure_dates(values: Optional[List[str]], today=None) -> bool:
@@ -241,13 +267,15 @@ async def list_packages(
                 item = dict(departure)
                 departures_by_package.setdefault(str(item["package_id"]), []).append(item)
 
+        booking_windows_by_package = _get_package_booking_windows(c, package_ids)
+
         result = []
         for r in rows:
             pkg_dict = dict(r)
             pkg_id = pkg_dict["id"]
             deps = departures_by_package.get(str(pkg_id), [])
             booking_state = _package_booking_state(c, pkg_id, deps)
-            booking_window = _get_package_booking_window(c, pkg_id)
+            booking_window = booking_windows_by_package.get(str(pkg_id))
 
             result.append({
                 "id": pkg_dict["id"],
