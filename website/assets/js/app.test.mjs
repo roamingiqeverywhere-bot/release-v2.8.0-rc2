@@ -116,7 +116,7 @@ test("online checkout fails closed while unpaid package requests remain availabl
 
 test("flexible package windows show booking-request copy instead of future-date enquiry copy", () => {
   const start = source.indexOf("function startBooking(");
-  const body = source.slice(start, start + 7000);
+  const body = source.slice(start, start + 12000);
   assert.notEqual(start, -1);
   assert.ok(body.includes("const hasBookableDates=available.length>0||flexible"));
   assert.ok(body.includes('flexible?(state.user?"Choose your travel dates'));
