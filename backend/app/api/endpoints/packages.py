@@ -581,8 +581,11 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                    LIMIT 1""",
                 (package_id, today_text),
             ).fetchone()
-            if not existing_future and not _has_future_departure_dates(req.departure_dates):
-                raise HTTPException(status_code=422, detail="A published package needs at least one future departure with available seats.")
+            existing_window = _get_package_booking_window(c, package_id)
+            requested_window = bool(req.booking_window_start and req.booking_window_end and int(req.booking_window_capacity or 0) > 0)
+            existing_window_ready = bool(existing_window and str(existing_window.get("status") or "").upper() == "AVAILABLE" and int(existing_window.get("available_slots") or 0) > 0)
+            if not existing_future and not _has_future_departure_dates(req.departure_dates) and not requested_window and not existing_window_ready:
+                raise HTTPException(status_code=422, detail="A published package needs a future departure or an available flexible booking window.")
 
         updates = []
         params = []
