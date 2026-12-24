@@ -4,7 +4,7 @@
  if(!nav)return;
  const account=nav.querySelector("#riMobileAccount");
  account?.addEventListener("click",()=>{
-   const trigger=document.querySelector("#accountBut");
+   const trigger=document.querySelector("#accountButton");
    if(trigger)trigger.click();
    else window.location.hash="#home";
  });
