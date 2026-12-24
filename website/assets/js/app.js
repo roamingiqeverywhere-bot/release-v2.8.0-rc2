@@ -662,7 +662,8 @@ function openPackageEditor(id){
 async function savePackage(e){
  e.preventDefault();const f=e.currentTarget,id=f.elements.id.value,b={};
  new FormData(f).forEach((v,k)=>{if(k!=="id"&&!k.endsWith("_text")&&k!=="itinerary_json"&&k!=="departure_dates")b[k]=v});
- ["price_inr","discounted_price_inr","duration_days","duration_nights","min_group_size","max_group_size","booking_deadline_days","booking_window_capacity"].forEach(k=>b[k]=Number(b[k]||0));
+ ["price_inr","discounted_price_inr","duration_days","duration_nights","min_group_size","max_group_size","booking_deadline_days"].forEach(k=>b[k]=Number(b[k]||0));
+ if(String(b.booking_window_start||"").trim()&&String(b.booking_window_end||"").trim()&&Number(b.booking_window_capacity)>0){b.booking_window_capacity=Number(b.booking_window_capacity)}else{delete b.booking_window_start;delete b.booking_window_end;delete b.booking_window_capacity}
  ["is_featured","is_trending","is_recommended"].forEach(k=>b[k]=f.elements[k].checked);
  const lines=k=>String(f.elements[k]?.value||"").split("\n").map(x=>x.trim()).filter(Boolean);
  b.highlights=lines("highlights_text");b.gallery=lines("gallery_text");b.inclusions=lines("inclusions_text");b.exclusions=lines("exclusions_text");b.terms=lines("terms_text");
