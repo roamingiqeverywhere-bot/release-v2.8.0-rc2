@@ -69,6 +69,14 @@ def _package_booking_state(c, package_id: str, departures):
     }
 
 
+def _get_package_booking_window(c, package_id: str):
+    row = c.execute(
+        "SELECT window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?",
+        (package_id,),
+    ).fetchone()
+    return dict(row) if row else None
+
+
 def _has_future_departure_dates(values: Optional[List[str]], today=None) -> bool:
     """Return true when supplied ISO dates contain at least one date not in the past."""
     current_date = today or date_type.today()
@@ -106,6 +114,9 @@ class PackageCreateRequest(BaseModel):
     status: str = "PUBLISHED"
     booking_deadline_days: int = 3
     departure_dates: List[str] = []
+    booking_window_start: Optional[str] = ""
+    booking_window_end: Optional[str] = ""
+    booking_window_capacity: Optional[int] = 0
     operator_id: Optional[str] = ""
     operator_name: Optional[str] = ""
 
@@ -136,6 +147,9 @@ class PackageUpdateRequest(BaseModel):
     operator_id: Optional[str] = None
     operator_name: Optional[str] = None
     departure_dates: Optional[List[str]] = None
+    booking_window_start: Optional[str] = None
+    booking_window_end: Optional[str] = None
+    booking_window_capacity: Optional[int] = None
 
 @router.get("")
 async def list_packages(
@@ -233,6 +247,7 @@ async def list_packages(
             pkg_id = pkg_dict["id"]
             deps = departures_by_package.get(str(pkg_id), [])
             booking_state = _package_booking_state(c, pkg_id, deps)
+            booking_window = _get_package_booking_window(c, pkg_id)
 
             result.append({
                 "id": pkg_dict["id"],
@@ -263,7 +278,8 @@ async def list_packages(
                 "operator_id": pkg_dict.get("operator_id") or "",
                 "operator_name": pkg_dict.get("operator_name") or "",
                 "departures": booking_state["departures"],
-                "booking_enabled": booking_state["booking_enabled"],
+                "booking_window": booking_window,
+                "booking_enabled": booking_state["booking_enabled"] or bool(booking_window and booking_window.get("status") == "AVAILABLE" and int(booking_window.get("available_slots") or 0) > 0),
                 "payment_enabled": booking_state["payment_enabled"],
                 "booking_method": booking_state["booking_method"],
                 "created_at": pkg_dict["created_at"],
@@ -288,6 +304,7 @@ async def get_package_detail(package_id: str):
             (package_id,)
         ).fetchall()
         booking_state = _package_booking_state(c, package_id, deps)
+        booking_window = _get_package_booking_window(c, package_id)
 
         return {
             "id": pkg_dict["id"],
@@ -318,7 +335,8 @@ async def get_package_detail(package_id: str):
             "operator_id": pkg_dict.get("operator_id") or "",
             "operator_name": pkg_dict.get("operator_name") or "",
             "departures": booking_state["departures"],
-            "booking_enabled": booking_state["booking_enabled"],
+            "booking_window": booking_window,
+            "booking_enabled": booking_state["booking_enabled"] or bool(booking_window and booking_window.get("status") == "AVAILABLE" and int(booking_window.get("available_slots") or 0) > 0),
             "payment_enabled": booking_state["payment_enabled"],
             "booking_method": booking_state["booking_method"],
             "created_at": pkg_dict["created_at"],
@@ -333,23 +351,22 @@ async def get_package_manage_detail(
     """Return a package draft to its owning Package Provider or an administrator."""
     role = str(current_user.get("role") or "").upper()
     operator_id = str(current_user.get("operator_id") or current_user.get("id") or "")
+    is_admin = role in ("ADMIN", "SUPERADMIN")
     with connect() as c:
         row = c.execute("SELECT * FROM packages WHERE id=?", (package_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Package not found")
         package = dict(row)
-        is_admin = role in ("ADMIN", "SUPERADMIN")
         if is_admin:
             assert_admin_actor_permission(current_user, "catalog.read")
-    if is_admin:
-        assert_admin_actor_permission(current_user, "catalog.manage")
-        is_owner = role == "OPERATOR" and str(package.get("operator_id") or "") == operator_id
-        if not is_admin and not is_owner:
+            assert_admin_actor_permission(current_user, "catalog.manage")
+        elif role != "OPERATOR" or str(package.get("operator_id") or "") != operator_id:
             raise HTTPException(status_code=403, detail="Only the package owner or an administrator can view this draft")
         departures = c.execute(
             "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
             (package_id,),
         ).fetchall()
+        booking_window = _get_package_booking_window(c, package_id)
     return {
         "id": package["id"], "title": package["title"], "destination": package["destination"],
         "category": package["category"], "description": package["description"],
@@ -375,6 +392,7 @@ async def get_package_manage_detail(
         "operator_id": package.get("operator_id") or "",
         "operator_name": package.get("operator_name") or "",
         "departures": [dict(item) for item in departures],
+        "booking_window": booking_window,
     }
 
 
@@ -400,10 +418,21 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
     if package_status == "PUBLISHED":
         if int(req.price_inr or 0) <= 0 or not str(req.description or "").strip():
             raise HTTPException(status_code=422, detail="A published package needs a description and a positive per-person price.")
-        if not req.departure_dates:
-            raise HTTPException(status_code=422, detail="Add at least one real departure date before publishing this package.")
-        if not _has_future_departure_dates(req.departure_dates):
-            raise HTTPException(status_code=422, detail="A published package needs at least one future departure date.")
+        has_window = bool(req.booking_window_start and req.booking_window_end and int(req.booking_window_capacity or 0) > 0)
+        if not req.departure_dates and not has_window:
+            raise HTTPException(status_code=422, detail="Add a confirmed departure date or a configured flexible booking window before publishing.")
+        if req.departure_dates and not _has_future_departure_dates(req.departure_dates) and not has_window:
+            raise HTTPException(status_code=422, detail="A published package needs future bookable dates.")
+        if any((req.booking_window_start, req.booking_window_end, req.booking_window_capacity)) and not has_window:
+            raise HTTPException(status_code=422, detail="Flexible booking requires start date, end date and a positive capacity.")
+        if has_window:
+            try:
+                ws = date_type.fromisoformat(req.booking_window_start)
+                we = date_type.fromisoformat(req.booking_window_end)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Flexible booking window dates must use YYYY-MM-DD.")
+            if ws < date_type.today() or we <= ws or (we - ws).days < int(req.duration_nights or 0):
+                raise HTTPException(status_code=422, detail="Flexible booking window must be in the future and long enough for the package duration.")
         if not req.itinerary:
             raise HTTPException(status_code=422, detail="Add the day-wise itinerary before publishing this package.")
         from datetime import date as date_type
@@ -444,6 +473,15 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
             f"INSERT INTO packages ({', '.join(insert_columns)}) VALUES ({placeholders})",
             [package_values[name] for name in insert_columns],
         )
+
+        if req.booking_window_start and req.booking_window_end and int(req.booking_window_capacity or 0) > 0:
+            capacity = int(req.booking_window_capacity)
+            if capacity > 100:
+                raise HTTPException(status_code=422, detail="Flexible booking capacity cannot exceed 100.")
+            c.execute(
+                "INSERT INTO package_booking_windows (id, package_id, window_start_date, window_end_date, available_slots, total_capacity, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'AVAILABLE', ?)",
+                (f"pwin_{uuid.uuid4().hex[:12]}", pkg_id, req.booking_window_start, req.booking_window_end, capacity, capacity, now),
+            )
 
         # Insert departures if provided
         for d in req.departure_dates:
@@ -543,8 +581,11 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                    LIMIT 1""",
                 (package_id, today_text),
             ).fetchone()
-            if not existing_future and not _has_future_departure_dates(req.departure_dates):
-                raise HTTPException(status_code=422, detail="A published package needs at least one future departure with available seats.")
+            existing_window = _get_package_booking_window(c, package_id)
+            requested_window = bool(req.booking_window_start and req.booking_window_end and int(req.booking_window_capacity or 0) > 0)
+            existing_window_ready = bool(existing_window and str(existing_window.get("status") or "").upper() == "AVAILABLE" and int(existing_window.get("available_slots") or 0) > 0)
+            if not existing_future and not _has_future_departure_dates(req.departure_dates) and not requested_window and not existing_window_ready:
+                raise HTTPException(status_code=422, detail="A published package needs a future departure or an available flexible booking window.")
 
         updates = []
         params = []
@@ -639,6 +680,41 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                        VALUES (?, ?, ?, ?, ?, 'AVAILABLE')""",
                     (f"dep_{package_id}_{uuid.uuid4().hex[:8]}", package_id, value, capacity, capacity),
                 )
+        if is_admin and any(value is not None for value in (req.booking_window_start, req.booking_window_end, req.booking_window_capacity)):
+            existing_window = _get_package_booking_window(c, package_id)
+            start_value = str(req.booking_window_start if req.booking_window_start is not None else (existing_window or {}).get("window_start_date") or "").strip()
+            end_value = str(req.booking_window_end if req.booking_window_end is not None else (existing_window or {}).get("window_end_date") or "").strip()
+            try:
+                start_date = date_type.fromisoformat(start_value)
+                end_date = date_type.fromisoformat(end_value)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Flexible booking window requires valid start and end dates.")
+            capacity = int(req.booking_window_capacity if req.booking_window_capacity is not None else (existing_window or {}).get("total_capacity") or 0)
+            if end_date <= start_date or (end_date - start_date).days < int(req.duration_nights if req.duration_nights is not None else orig.get("duration_nights") or 0):
+                raise HTTPException(status_code=422, detail="Flexible booking window must be longer than the package duration.")
+            if start_date < date_type.today() or capacity < 0 or capacity > 100:
+                raise HTTPException(status_code=422, detail="Flexible window start must be in the future and capacity must be between 0 and 100.")
+            if existing_window:
+                booked = int(existing_window.get("total_capacity") or 0) - int(existing_window.get("available_slots") or 0)
+                if capacity < booked:
+                    raise HTTPException(status_code=409, detail="Capacity cannot be reduced below already reserved travellers.")
+                outside_bookings = c.execute(
+                    """SELECT COUNT(*) AS n FROM bookings
+                       WHERE item_id=? AND category='PACKAGE' AND checkout_date<>''
+                         AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','REJECTED','REFUNDED')
+                         AND (date<? OR checkout_date>?)""",
+                    (package_id, start_value, end_value),
+                ).fetchone()
+                if int(outside_bookings["n"] or 0) > 0:
+                    raise HTTPException(status_code=409, detail="The new window would exclude existing active bookings. Keep their travel dates inside the window or resolve those bookings first.")
+                if capacity == 0:
+                    c.execute("UPDATE package_booking_windows SET status='CANCELLED', available_slots=0, updated_at=? WHERE package_id=?", (time.time(), package_id))
+                else:
+                    c.execute("UPDATE package_booking_windows SET window_start_date=?, window_end_date=?, total_capacity=?, available_slots=?, status='AVAILABLE', updated_at=? WHERE package_id=?",
+                        (start_value, end_value, capacity, capacity - booked, time.time(), package_id))
+            elif capacity > 0:
+                c.execute("INSERT INTO package_booking_windows (id, package_id, window_start_date, window_end_date, available_slots, total_capacity, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'AVAILABLE', ?)",
+                    (f"pwin_{uuid.uuid4().hex[:12]}", package_id, start_value, end_value, capacity, capacity, time.time()))
         cache.clear()
 
     log_security_event_strict("PACKAGE_UPDATED", str(current_user.get("user_id") or current_user.get("sub") or op_id or "unknown"),
