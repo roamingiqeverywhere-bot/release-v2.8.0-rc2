@@ -51,6 +51,8 @@ class PackageDraftVisibilityTests(unittest.TestCase):
                 self.calls.append((sql, params))
                 if "FROM packages WHERE" in sql:
                     return Cursor([package_row("pkg_a"), package_row("pkg_b")])
+                if "FROM package_booking_windows WHERE package_id IN" in sql:
+                    return Cursor([])
                 if "FROM package_departures WHERE package_id IN" in sql:
                     return Cursor([
                         {"package_id": "pkg_a", "id": "dep_a", "departure_date": "2027-01-10", "available_slots": 5, "total_capacity": 10, "status": "AVAILABLE"},
@@ -83,8 +85,9 @@ class PackageDraftVisibilityTests(unittest.TestCase):
         self.assertEqual(result["packages"][0]["departures"][0]["departure_date"], "2027-01-10")
         self.assertTrue(result["packages"][0]["booking_enabled"])
         self.assertFalse(result["packages"][1]["booking_enabled"])
-        self.assertEqual(len(connection.calls), 2)
+        self.assertEqual(len(connection.calls), 3)
         self.assertIn("package_id IN", connection.calls[1][0])
+        self.assertIn("package_booking_windows", connection.calls[2][0])
 
 
 if __name__ == "__main__":
