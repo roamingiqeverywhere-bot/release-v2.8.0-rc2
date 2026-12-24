@@ -249,3 +249,10 @@ test("multi-element loops use the collection selector", () => {
     assert.equal(source.includes("$$(" + selector + ").forEach"), true, "collection selector missing: " + selector);
   }
 });
+
+
+test("destination styles do not reference the broken Hampi image", () => {
+  const styles = readFileSync(new URL("../css/roamingiq.css", import.meta.url), "utf8");
+  assert.equal(styles.includes("photo-1600100397608-f010f1f9f7a0"), false);
+  assert.match(styles, /photo-1721195807515-70bcc589bb08/);
+});
