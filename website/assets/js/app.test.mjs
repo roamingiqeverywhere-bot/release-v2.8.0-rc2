@@ -257,3 +257,10 @@ test("destination styles do not reference the broken Hampi image", () => {
   assert.equal(styles.includes("photo-1600100397608-f010f1f9f7a0"), false);
   assert.match(styles, /photo-1721195807515-70bcc589bb08/);
 });
+
+
+test("hero background image uses a bounded responsive delivery size", () => {
+  const styles = readFileSync(new URL("../css/roamingiq.css", import.meta.url), "utf8");
+  assert.equal(styles.includes("w=2200&q=88"), false);
+  assert.ok(styles.includes("w=1400&q=75"));
+});
