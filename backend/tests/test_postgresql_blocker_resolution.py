@@ -238,7 +238,7 @@ class TestPostgreSQLBlockerResolution(unittest.IsolatedAsyncioTestCase):
 
         discovered = migration_runner.discover_migration_files()
         versions = [v for v, _ in discovered]
-        self.assertEqual(versions, ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016"])
+        self.assertEqual(versions, ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017"])
 
         # 2. Dry-run sees 001..006 as pending and writes nothing to schema_migrations
         rc_dry = migration_runner.run_migration(dry_run=True)
@@ -252,7 +252,7 @@ class TestPostgreSQLBlockerResolution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rc_apply1, 0)
         with connect() as c:
             applied_after = migration_runner.get_applied_migrations(c)
-        self.assertEqual(list(applied_after.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016"])
+        self.assertEqual(list(applied_after.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017"])
 
         # 4. Idempotency: re-running --apply executes ZERO statements from 001/002
         log_len_before = len(self.sql_log)
