@@ -245,8 +245,9 @@ test("multi-element loops use the collection selector", () => {
     '"[data-ad-slot]"',
     '"[data-admin-refresh]"'
   ]) {
-    assert.equal(source.includes("$(" + selector + ").forEach"), false, "single-element selector used as a collection: " + selector);
-    assert.equal(source.includes("$$(" + selector + ").forEach"), true, "collection selector missing: " + selector);
+    const badIndex = source.indexOf("$(" + selector + ").forEach");
+    assert.ok(badIndex === -1 || source[badIndex - 1] === "$", "single-element selector used as a collection: " + selector);
+    assert.equal(source.includes("$(" + selector + ").forEach"), true, "collection selector missing: " + selector);
   }
 });
 
