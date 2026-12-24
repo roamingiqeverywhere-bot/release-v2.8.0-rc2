@@ -119,7 +119,7 @@ test("flexible package windows show booking-request copy instead of future-date 
   const body = source.slice(start, start + 7000);
   assert.notEqual(start, -1);
   assert.ok(body.includes("const hasBookableDates=available.length>0||flexible"));
-  assert.ok(body.includes('flexible?(state.user?"Choose your start and end dates'));
+  assert.ok(body.includes('flexible?(state.user?"Choose your travel dates'));
   assert.ok(body.includes('hasBookableDates?"text-muted":"text-warning"'));
 });
 
