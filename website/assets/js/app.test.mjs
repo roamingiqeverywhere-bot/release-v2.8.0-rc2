@@ -257,3 +257,12 @@ test("destination styles do not reference the broken Hampi image", () => {
   assert.equal(styles.includes("photo-1600100397608-f010f1f9f7a0"), false);
   assert.match(styles, /photo-1721195807515-70bcc589bb08/);
 });
+
+ 
+test("package booking carries the selected homepage date into the reservation form", () => {
+  assert.match(source, /const requestedDate=String\(\$\("#dateSearch"\)\?\.value\|\|""\)/);
+  assert.match(source, /dateInput\.value=dateAllowed\?requestedDate:""/);
+  assert.match(source, /dateInput\.dispatchEvent\(new Event\("change"/);
+  assert.match(source, /Reserve my spot/);
+  assert.match(source, /held for up to 30 minutes/);
+});
