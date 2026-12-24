@@ -123,8 +123,30 @@ def ensure_schema_migrations_table(conn) -> None:
     )
 
 
-def get_applied_migrations(conn) -> Dict[str, Dict[str, str]]:
-    ensure_schema_migrations_table(conn)
+def _schema_migrations_table_exists(conn) -> bool:
+    """Check migration history without creating objects or changing the target database."""
+    dialect = getattr(conn, "dialect", "sqlite")
+    if dialect == "postgresql":
+        row = conn.execute(
+            "SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = current_schema() AND table_name = ?",
+            ("schema_migrations",),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+            ("schema_migrations",),
+        ).fetchone()
+    return row is not None
+
+
+def get_applied_migrations(
+    conn, create_if_missing: bool = True
+) -> Dict[str, Dict[str, str]]:
+    if create_if_missing:
+        ensure_schema_migrations_table(conn)
+    elif not _schema_migrations_table_exists(conn):
+        return {}
     rows = conn.execute(
         "SELECT version, filename, checksum_sha256, applied_at FROM schema_migrations ORDER BY version ASC"
     ).fetchall()
@@ -196,7 +218,8 @@ def run_migration(
         print("Dry-run mode: Inspecting migration history without applying changes...")
         try:
             with db.connect() as conn:
-                applied = get_applied_migrations(conn)
+                # A dry run must not create schema_migrations or any other database object.
+                applied = get_applied_migrations(conn, create_if_missing=False)
             for version, file_path, checksum, statements in validated:
                 if version in applied:
                     prev_chk = applied[version]["checksum_sha256"]
