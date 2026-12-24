@@ -70,10 +70,17 @@ def _package_booking_state(c, package_id: str, departures):
 
 
 def _get_package_booking_window(c, package_id: str):
-    row = c.execute(
-        "SELECT window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?",
-        (package_id,),
-    ).fetchone()
+    """Read a package's optional flexible window; tolerate databases awaiting migration 017."""
+    try:
+        row = c.execute(
+            "SELECT window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?",
+            (package_id,),
+        ).fetchone()
+    except Exception as exc:
+        message = str(exc).lower()
+        if "no such table" in message or ("package_booking_windows" in message and "does not exist" in message):
+            return None
+        raise
     return dict(row) if row else None
 
 
@@ -241,13 +248,30 @@ async def list_packages(
                 item = dict(departure)
                 departures_by_package.setdefault(str(item["package_id"]), []).append(item)
 
+        booking_windows_by_package = {}
+        if package_ids:
+            placeholders = ", ".join(["?"] * len(package_ids))
+            try:
+                window_rows = c.execute(
+                    "SELECT package_id, window_start_date, window_end_date, available_slots, total_capacity, status "
+                    f"FROM package_booking_windows WHERE package_id IN ({placeholders})",
+                    package_ids,
+                ).fetchall()
+                booking_windows_by_package = {
+                    str(dict(window)["package_id"]): dict(window) for window in window_rows
+                }
+            except Exception as exc:
+                message = str(exc).lower()
+                if not ("no such table" in message or ("package_booking_windows" in message and "does not exist" in message)):
+                    raise
+
         result = []
         for r in rows:
             pkg_dict = dict(r)
             pkg_id = pkg_dict["id"]
             deps = departures_by_package.get(str(pkg_id), [])
             booking_state = _package_booking_state(c, pkg_id, deps)
-            booking_window = _get_package_booking_window(c, pkg_id)
+            booking_window = booking_windows_by_package.get(str(pkg_id))
 
             result.append({
                 "id": pkg_dict["id"],
