@@ -234,3 +234,26 @@ test("admin homepage section visibility persists through the existing homepage_s
   assert.match(admin, /"homepage_sections":\s*\[/);
   assert.doesNotMatch(admin, /website_section_visibility/);
 });
+
+
+test("multi-element loops use the collection selector", () => {
+  for (const selector of [
+    '".ad-slot-wrap"',
+    '"[data-market-category]"',
+    '".admin-nav[data-admin-tab]"',
+    '".admin-pane"',
+    '"[data-ad-slot]"',
+    '"[data-admin-refresh]"'
+  ]) {
+    const badIndex = source.indexOf("$(" + selector + ").forEach");
+    assert.ok(badIndex === -1 || source[badIndex - 1] === "$", "single-element selector used as a collection: " + selector);
+    assert.equal(source.includes("$$(" + selector + ").forEach"), true, "collection selector missing: " + selector);
+  }
+});
+
+
+test("destination styles do not reference the broken Hampi image", () => {
+  const styles = readFileSync(new URL("../css/roamingiq.css", import.meta.url), "utf8");
+  assert.equal(styles.includes("photo-1600100397608-f010f1f9f7a0"), false);
+  assert.match(styles, /photo-1721195807515-70bcc589bb08/);
+});
