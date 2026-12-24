@@ -6,12 +6,12 @@ preview_urls = true
 
 [previews.vars]
 ENVIRONMENT = "preview"
-UPSTREAM_API_BASE = "https://roamingiq-backend-824410808428.asia-south1.run.app"
+UPSTREAM_API_BASE = "https://roamingiq-backend-uvcd3xpb4a-el.a.run.app"
 
 [vars]
 ENVIRONMENT = "production"
 FIRESTORE_DATABASE_ID = "ai-studio-android-remixroa-2ba76e78-01d8-4822-a356-c4f6b7614b40"
-UPSTREAM_API_BASE = "https://roamingiq-backend-824410808428.asia-south1.run.app"
+UPSTREAM_API_BASE = "https://roamingiq-backend-uvcd3xpb4a-el.a.run.app"
 
 [env.preview]
 name = "release-v2-8-0-rc2-preview"
