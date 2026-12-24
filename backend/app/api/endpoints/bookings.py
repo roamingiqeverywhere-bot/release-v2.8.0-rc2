@@ -418,7 +418,7 @@ async def create_booking(
             booking_operator_id = "platform_roamingiq"
         elif cat_upper == "PACKAGE":
             pkg = c.execute(
-                f"SELECT id, price_inr, discounted_price_inr, operator_id, operator_name, status, min_group_size, max_group_size FROM packages WHERE id=?{lock_row_clause(c)}",
+                f"SELECT id, price_inr, discounted_price_inr, operator_id, operator_name, status, min_group_size, max_group_size, duration_nights, booking_deadline_days FROM packages WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
             if not pkg or str(pkg["status"] or "").upper() != "PUBLISHED":
@@ -480,6 +480,9 @@ async def create_booking(
                     raise HTTPException(status_code=422, detail="Selected date range must match this package's published night duration.")
                 if trip_start < date_type.today():
                     raise HTTPException(status_code=422, detail="Package travel dates cannot be in the past.")
+                deadline_days = max(0, int(pkg["booking_deadline_days"] or 0))
+                if (trip_start - date_type.today()).days < deadline_days:
+                    raise HTTPException(status_code=409, detail="The selected package start date is inside the booking deadline.")
                 window = c.execute(
                     f"SELECT id, window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?{lock_row_clause(c)}",
                     (body.item_id,),
