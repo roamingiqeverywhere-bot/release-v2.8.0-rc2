@@ -123,3 +123,11 @@ hr{border-color:var(--ri-app-border)}
  .ri-booking-dialog .modal-header{padding:22px 20px 8px}
  .ri-booking-dialog .modal-body{padding:8px 20px 24px}
 }
+
+.ri-detail-tabs{position:sticky;top:0;z-index:3;display:flex;justify-content:space-between;gap:8px;overflow-x:auto;padding:12px max(18px,calc((100vw - 900px)/2));background:#132535;border-bottom:1px solid #2a485e;scrollbar-width:none}
+.ri-detail-tabs::-webkit-scrollbar{display:none}.ri-detail-tabs a{flex:0 0 auto;color:#2dd4bf;font-weight:600;padding:7px 8px;text-decoration:none}
+.ri-detail-scroll [id^="ri"]{scroll-margin-top:64px}
+.ri-departure-list{display:grid;gap:12px}
+.ri-departure-card{display:grid;grid-template-columns:1fr auto;gap:5px 12px;text-align:left;padding:16px;border:2px solid #f28c28;border-radius:18px;background:#1b3042;color:#f8fafc}
+.ri-departure-card span{font-size:1rem}.ri-departure-card span i{color:#f28c28}.ri-departure-card strong{grid-column:2;grid-row:1 / span 2;font-size:1.1rem;align-self:center;color:#fff}.ri-departure-card small{color:#94a3b8}
+.ri-flex-window{display:grid;gap:7px;padding:18px;border:1px solid #2a485e;border-radius:16px;background:#1b3042}.ri-flex-window i{color:#f28c28;font-size:1.3rem}.ri-flex-window span{font-size:1.1rem;color:#f8fafc}.ri-flex-window small{color:#94a3b8}
