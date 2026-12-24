@@ -176,7 +176,7 @@ function startBooking(id){
  $("#bookingTitle").textContent=p.title;
  $("#bookingSummary").innerHTML='<div class="package-detail-hero"><div class="package-detail-cover"><img src="'+esc(p.cover_image_url||"")+'" alt="'+esc(p.title||"Package cover")+'" onerror="this.style.display=\'none\'"></div><div class="package-detail-overview"><div class="package-detail-kicker">'+esc(p.category||"CURATED JOURNEY")+' · '+esc(p.destination||"India")+'</div><h5>'+esc(p.title)+'</h5><p>'+esc(p.description||"A curated RoamingIQ travel package.")+'</p><div class="package-detail-price">'+money(price)+' <small>per traveller</small></div><div class="package-detail-facts"><span><i class="bi bi-calendar3"></i>'+esc(p.duration_days||"Flexible")+' days / '+esc(p.duration_nights??"")+' nights</span><span><i class="bi bi-people"></i>'+(Number(p.max_group_size)>1?"Up to "+Number(p.max_group_size)+" travellers":"Flexible group size")+'</span><span><i class="bi bi-calendar-check"></i>'+esc(dateLabel)+'</span></div></div></div>'+highlights+'<div class="package-detail-columns">'+inclusions+exclusions+'</div>'+itinerary+packageDetailFaqs(p)+terms+cancellation+'<div class="package-request-note"><i class="bi bi-info-circle"></i><span>This is a booking request only. The RoamingIQ team will confirm availability and next steps. No payment is collected on this website form.</span></div>'+enquiryCta;
  $("#bookingForm [name=package_id]").value=p.id;$("#bookingForm [name=booking_category]").value="PACKAGE";$("#bookingForm").dataset.submitting="";$("#bookingForm").dataset.bookingSubmitted="";$("#bookingForm").dataset.bookingId="";$("#bookingForm [type=submit]").textContent=state.user?"Send booking request":"Sign in to request this package";$("#bookingViewAccount")?.remove();
- const dateInput=$("#bookingForm [name=date]");const dateField=dateInput.closest(".mb-3");let dateNotice=$("#bookingDateNotice");if(!dateNotice){dateNotice=document.createElement("div");dateNotice.id="bookingDateNotice";dateNotice.className="small rounded-3 p-3 mt-2";dateField?.after(dateNotice)}dateInput.innerHTML=available.map(d=>'<option value="'+esc(d.departure_date)+'">'+esc(d.departure_date)+' · '+Number(d.available_slots)+' seats left</option>').join("");dateInput.disabled=!available.length;dateInput.required=!!available.length;if(dateField)dateField.hidden=!available.length;dateNotice.hidden=!!available.length;dateNotice.textContent=available.length?"":"No departure dates are published yet. You can still enquire about future dates; RoamingIQ will confirm availability.";
+ const dateInput=$("#bookingForm [name=date]"),checkoutInput=$("#bookingForm [name=checkout_date]"),checkoutField=$("#bookingCheckoutField"),dateField=dateInput.closest(".mb-3"),windowData=p.booking_window,flexible=!!(windowData&&String(windowData.status||"").toUpperCase()==="AVAILABLE"&&Number(windowData.available_slots)>0);let dateNotice=$("#bookingDateNotice");if(!dateNotice){dateNotice=document.createElement("div");dateNotice.id="bookingDateNotice";dateNotice.className="small rounded-3 p-3 mt-2";dateField?.after(dateNotice)}dateInput.value="";dateInput.disabled=!(available.length||flexible);dateInput.required=!!(available.length||flexible);dateInput.min=flexible?windowData.window_start_date:(available[0]?.departure_date||localDateKey());dateInput.max=flexible?windowData.window_end_date:(available[available.length-1]?.departure_date||"");checkoutField.hidden=!flexible;checkoutInput.required=flexible;checkoutInput.value="";checkoutInput.min=dateInput.min;checkoutInput.max=flexible?windowData.window_end_date:"";if(dateField)dateField.hidden=!(available.length||flexible);dateNotice.hidden=!!(available.length||flexible);dateNotice.textContent=available.length||flexible?"":"No confirmed date inventory is available. You can still enquire about future dates.";
  $("#bookingForm [name=passenger_count]").max=String(Math.max(1,Math.min(20,Number(p.max_group_size||20))));
  $("#bookingForm [type=submit]").disabled=false;$("#bookingForm [type=submit]").textContent=available.length?(state.user?"Send booking request":"Sign in to request this package"):"Ask about future dates";$("#bookingStatus").textContent=available.length?(state.user?"Choose a departure and traveller count to send your request.":"Sign in after reviewing the details to send a booking request."):"No departure is published yet. You can still send an enquiry; the team will confirm dates and availability.";
  $("#bookingStatus").className="small mt-3 "+(available.length?"text-muted":"text-warning");modal("bookingModal").show()
@@ -199,8 +199,7 @@ function startActivityBooking(id){
  form.dataset.submitting="";form.dataset.bookingSubmitted="";form.dataset.bookingId="";
  const dateInput=form.elements.date;
  const packageDateField=dateInput.closest(".mb-3");if(packageDateField)packageDateField.hidden=false;dateInput.required=true;const packageDateNotice=$("#bookingDateNotice");if(packageDateNotice)packageDateNotice.hidden=true;
- dateInput.innerHTML='<option value="">Choose a published activity date</option>'+schedules.map(date=>'<option value="'+esc(date)+'">'+esc(date)+'</option>').join("");
- dateInput.disabled=false;
+ dateInput.value="";dateInput.min=schedules[0]||today;dateInput.max=schedules[schedules.length-1]||today;const checkoutField=$("#bookingCheckoutField");if(checkoutField)checkoutField.hidden=true;const checkoutInput=form.elements.checkout_date;if(checkoutInput){checkoutInput.required=false;checkoutInput.value="";}
  form.elements.passenger_count.value="1";
  form.elements.passenger_count.max=String(Math.max(1,Math.min(20,slots)));
  form.querySelector('[type=submit]').disabled=false;
@@ -250,16 +249,15 @@ async function submitBooking(e){
   ?state.packages.find(x=>String(x.id)===itemId)
   :serviceItems.find(x=>String(x.id)===itemId);
  if(!item)return;
- if(category==="PACKAGE"&&!availablePackageDepartures(item).length){requestPackageEnquiry(itemId);return}
+ const flexibleWindow=category==="PACKAGE"&&item.booking_window&&String(item.booking_window.status||"").toUpperCase()==="AVAILABLE"&&Number(item.booking_window.available_slots)>0;if(category==="PACKAGE"&&!availablePackageDepartures(item).length&&!flexibleWindow){requestPackageEnquiry(itemId);return}
  const paymentReady=await loadPaymentReadiness();
  const count=Math.max(1,Math.min(20,Number(f.get("passenger_count")||1)));
  const selectedDate=String(f.get("date")||"");
  let bookingId=String(form.dataset.bookingId||"").trim();
  if(!bookingId){
   if(category==="PACKAGE"){
-   const departures=Array.isArray(item.departures)?item.departures:[];
-   const selected=departures.find(d=>String(d.departure_date||"")===selectedDate&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots)>=count);
-   if(!selected){$("#bookingStatus").textContent="This departure no longer has enough available slots. Choose another date or reduce the traveller count.";$("#bookingStatus").className="small mt-3 text-danger";return}
+   if(flexibleWindow){const checkout=String(f.get("checkout_date")||""),start=new Date(selectedDate+"T00:00:00Z"),end=new Date(checkout+"T00:00:00Z");if(!selectedDate||!checkout||Number.isNaN(start.getTime())||Number.isNaN(end.getTime())||end<=start||Math.round((end-start)/86400000)!==Number(item.duration_nights)||selectedDate<item.booking_window.window_start_date||checkout>item.booking_window.window_end_date||selectedDate<localDateKey()){$("#bookingStatus").textContent="Choose a valid start and end date inside the published window. The range must match the package duration.";$("#bookingStatus").className="small mt-3 text-danger";return}if(count>Number(item.booking_window.available_slots)){$("#bookingStatus").textContent="Not enough places remain in this booking window.";$("#bookingStatus").className="small mt-3 text-danger";return}}
+   else{const departures=Array.isArray(item.departures)?item.departures:[];const selected=departures.find(d=>String(d.departure_date||"")===selectedDate&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots)>=count);if(!selected){$("#bookingStatus").textContent="This departure no longer has enough available slots. Choose another date or reduce the traveller count.";$("#bookingStatus").className="small mt-3 text-danger";return}}
   }else{
    const schedules=(Array.isArray(item.schedules)?item.schedules:[]).map(x=>String(x||"").trim().slice(0,10));
    if(!schedules.includes(selectedDate)||selectedDate<localDateKey()){ $("#bookingStatus").textContent="Choose one of the published future activity dates.";$("#bookingStatus").className="small mt-3 text-danger";return}
@@ -270,7 +268,7 @@ async function submitBooking(e){
  const body={
   item_id:item.id,item_title:item.title,category,
   amount_paid_inr:unitPrice*count,operator_id:item.operator_id||"",
-  date:selectedDate,guest_name:f.get("guest_name"),passenger_count:count,
+  date:selectedDate,checkout_date:category==="PACKAGE"&&flexibleWindow?String(f.get("checkout_date")||""):"",guest_name:f.get("guest_name"),passenger_count:count,
   passenger_phone:f.get("passenger_phone")||"",payment_mode:"UNPAID",
   notes:category==="ACTIVITY"?"Website activity booking":"Website package checkout"
  };
@@ -659,12 +657,12 @@ function openPackageEditor(id){
  Object.keys(p).forEach(k=>{if(f.elements[k]){if(f.elements[k].type==="checkbox")f.elements[k].checked=!!p[k];else if(k!=="departures")f.elements[k].value=p[k]??""}});
  Object.entries(map).forEach(([k,v])=>{if(f.elements[k])f.elements[k].value=k==="itinerary_json"?JSON.stringify(v,null,2):v.join("\n")});
  f.elements.id.value=p.id||"";if(f.elements.departure_dates)f.elements.departure_dates.value=(p.departures||[]).map(d=>d.departure_date).join(", ");if(f.elements.operator_name&&!String(p.operator_id||"").trim()&&!String(p.operator_name||"").trim())f.elements.operator_name.value="RoamingIQ Official";
- if(f.elements.status)f.elements.status.value=p.status||"DRAFT";renderPackageItineraryBuilder(p.itinerary||[]);renderPackageMediaPreview(f);modal("packageEditModal").show()
+ if(f.elements.status)f.elements.status.value=p.status||"DRAFT";if(f.elements.booking_window_start)f.elements.booking_window_start.value=p.booking_window?.window_start_date||"";if(f.elements.booking_window_end)f.elements.booking_window_end.value=p.booking_window?.window_end_date||"";if(f.elements.booking_window_capacity)f.elements.booking_window_capacity.value=p.booking_window?.total_capacity??0;renderPackageItineraryBuilder(p.itinerary||[]);renderPackageMediaPreview(f);modal("packageEditModal").show()
 }
 async function savePackage(e){
  e.preventDefault();const f=e.currentTarget,id=f.elements.id.value,b={};
  new FormData(f).forEach((v,k)=>{if(k!=="id"&&!k.endsWith("_text")&&k!=="itinerary_json"&&k!=="departure_dates")b[k]=v});
- ["price_inr","discounted_price_inr","duration_days","duration_nights","min_group_size","max_group_size","booking_deadline_days"].forEach(k=>b[k]=Number(b[k]||0));
+ ["price_inr","discounted_price_inr","duration_days","duration_nights","min_group_size","max_group_size","booking_deadline_days","booking_window_capacity"].forEach(k=>b[k]=Number(b[k]||0));
  ["is_featured","is_trending","is_recommended"].forEach(k=>b[k]=f.elements[k].checked);
  const lines=k=>String(f.elements[k]?.value||"").split("\n").map(x=>x.trim()).filter(Boolean);
  b.highlights=lines("highlights_text");b.gallery=lines("gallery_text");b.inclusions=lines("inclusions_text");b.exclusions=lines("exclusions_text");b.terms=lines("terms_text");
@@ -679,7 +677,7 @@ async function savePackage(e){
   if(!b.highlights.length)missing.push("at least one trip highlight");
   if(!b.itinerary.length)missing.push("a day-wise itinerary");
   if(!b.inclusions.length)missing.push("the inclusions list");
-  if(!b.departure_dates.some(value=>value>=localDateKey()))missing.push("at least one future departure date");
+  const flexibleWindow=!!(b.booking_window_start&&b.booking_window_end&&b.booking_window_capacity>0);if(!b.departure_dates.some(value=>value>=localDateKey())&&!flexibleWindow)missing.push("a future departure date or a configured flexible travel window");
   if(missing.length){$("#packageEditStatus").textContent="Before publishing, add "+missing.join(", ")+". You can save this package as DRAFT meanwhile.";$("#packageEditStatus").className="small text-danger";return}
  }
  try{await api("/packages"+(id?"/"+encodeURIComponent(id):""),{method:id?"PUT":"POST",body:JSON.stringify(b)});$("#packageEditStatus").textContent="Package saved. Refreshing package catalogue…";$("#packageEditStatus").className="small text-success";await loadAdminPackages();await loadPackages();modal("packageEditModal").hide();toast("Package saved successfully.")}catch(err){$("#packageEditStatus").textContent=err.message;$("#packageEditStatus").className="small text-danger"}
