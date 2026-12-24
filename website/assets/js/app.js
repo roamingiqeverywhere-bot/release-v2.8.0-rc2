@@ -678,7 +678,7 @@ async function savePackage(e){
   if(!b.highlights.length)missing.push("at least one trip highlight");
   if(!b.itinerary.length)missing.push("a day-wise itinerary");
   if(!b.inclusions.length)missing.push("the inclusions list");
-  const flexibleWindow=!!(b.booking_window_start&&b.booking_window_end&&b.booking_window_capacity>0);if(!b.departure_dates.some(value=>value>=localDateKey())&&!flexibleWindow)missing.push("a future departure date or a configured flexible travel window");
+  const flexibleWindow=!!(b.booking_window_start&&b.booking_window_end&&b.booking_window_capacity>0);if(!b.departure_dates.some(value=>value>=localDateKey())&&!flexibleWindow)missing.push("at least one future departure date or a configured flexible travel window");
   if(missing.length){$("#packageEditStatus").textContent="Before publishing, add "+missing.join(", ")+". You can save this package as DRAFT meanwhile.";$("#packageEditStatus").className="small text-danger";return}
  }
  try{await api("/packages"+(id?"/"+encodeURIComponent(id):""),{method:id?"PUT":"POST",body:JSON.stringify(b)});$("#packageEditStatus").textContent="Package saved. Refreshing package catalogue…";$("#packageEditStatus").className="small text-success";await loadAdminPackages();await loadPackages();modal("packageEditModal").hide();toast("Package saved successfully.")}catch(err){$("#packageEditStatus").textContent=err.message;$("#packageEditStatus").className="small text-danger"}
