@@ -695,6 +695,15 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                 booked = int(existing_window.get("total_capacity") or 0) - int(existing_window.get("available_slots") or 0)
                 if capacity < booked:
                     raise HTTPException(status_code=409, detail="Capacity cannot be reduced below already reserved travellers.")
+                outside_bookings = c.execute(
+                    """SELECT COUNT(*) AS n FROM bookings
+                       WHERE item_id=? AND category='PACKAGE' AND checkout_date<>''
+                         AND UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','REJECTED','REFUNDED')
+                         AND (date<? OR checkout_date>?)""",
+                    (package_id, start_value, end_value),
+                ).fetchone()
+                if int(outside_bookings["n"] or 0) > 0:
+                    raise HTTPException(status_code=409, detail="The new window would exclude existing active bookings. Keep their travel dates inside the window or resolve those bookings first.")
                 if capacity == 0:
                     c.execute("UPDATE package_booking_windows SET status='CANCELLED', available_slots=0, updated_at=? WHERE package_id=?", (time.time(), package_id))
                 else:
