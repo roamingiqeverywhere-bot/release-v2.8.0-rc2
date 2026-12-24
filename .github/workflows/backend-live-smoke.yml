@@ -1,0 +1,51 @@
+name: RoamingIQ Live Backend Smoke Check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/scripts/smoke_test.py"
+      - ".github/workflows/backend-live-smoke.yml"
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "FastAPI backend base URL"
+        required: false
+        default: "https://roamingiq-backend-uvcd3xpb4a-el.a.run.app"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roamingiq-live-backend-smoke
+  cancel-in-progress: false
+
+jobs:
+  live-backend-smoke:
+    name: Read-only production API smoke tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate backend URL
+        env:
+          INPUT_BASE_URL: ${{ inputs.base_url }}
+        run: |
+          set -euo pipefail
+          BASE_URL="${INPUT_BASE_URL:-https://roamingiq-backend-uvcd3xpb4a-el.a.run.app}"
+          case "$BASE_URL" in
+            https://*) ;;
+            *) echo "Backend URL must use HTTPS"; exit 1 ;;
+          esac
+          echo "BASE_URL=$BASE_URL" >> "$GITHUB_ENV"
+
+      - name: Run read-only backend endpoint checks
+        run: python3 backend/scripts/smoke_test.py --base-url "$BASE_URL"
