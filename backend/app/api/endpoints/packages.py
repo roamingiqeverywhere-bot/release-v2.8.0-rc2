@@ -351,23 +351,22 @@ async def get_package_manage_detail(
     """Return a package draft to its owning Package Provider or an administrator."""
     role = str(current_user.get("role") or "").upper()
     operator_id = str(current_user.get("operator_id") or current_user.get("id") or "")
+    is_admin = role in ("ADMIN", "SUPERADMIN")
     with connect() as c:
         row = c.execute("SELECT * FROM packages WHERE id=?", (package_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Package not found")
         package = dict(row)
-        is_admin = role in ("ADMIN", "SUPERADMIN")
         if is_admin:
             assert_admin_actor_permission(current_user, "catalog.read")
-    if is_admin:
-        assert_admin_actor_permission(current_user, "catalog.manage")
-        is_owner = role == "OPERATOR" and str(package.get("operator_id") or "") == operator_id
-        if not is_admin and not is_owner:
+            assert_admin_actor_permission(current_user, "catalog.manage")
+        elif role != "OPERATOR" or str(package.get("operator_id") or "") != operator_id:
             raise HTTPException(status_code=403, detail="Only the package owner or an administrator can view this draft")
         departures = c.execute(
             "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
             (package_id,),
         ).fetchall()
+        booking_window = _get_package_booking_window(c, package_id)
     return {
         "id": package["id"], "title": package["title"], "destination": package["destination"],
         "category": package["category"], "description": package["description"],
@@ -393,7 +392,7 @@ async def get_package_manage_detail(
         "operator_id": package.get("operator_id") or "",
         "operator_name": package.get("operator_name") or "",
         "departures": [dict(item) for item in departures],
-        "booking_window": _get_package_booking_window(c, package_id),
+        "booking_window": booking_window,
     }
 
 
