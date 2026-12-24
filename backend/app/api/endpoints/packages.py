@@ -393,6 +393,7 @@ async def get_package_manage_detail(
         "operator_id": package.get("operator_id") or "",
         "operator_name": package.get("operator_name") or "",
         "departures": [dict(item) for item in departures],
+        "booking_window": _get_package_booking_window(c, package_id),
     }
 
 
@@ -677,6 +678,32 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                        VALUES (?, ?, ?, ?, ?, 'AVAILABLE')""",
                     (f"dep_{package_id}_{uuid.uuid4().hex[:8]}", package_id, value, capacity, capacity),
                 )
+        if is_admin and any(value is not None for value in (req.booking_window_start, req.booking_window_end, req.booking_window_capacity)):
+            existing_window = _get_package_booking_window(c, package_id)
+            start_value = str(req.booking_window_start if req.booking_window_start is not None else (existing_window or {}).get("window_start_date") or "").strip()
+            end_value = str(req.booking_window_end if req.booking_window_end is not None else (existing_window or {}).get("window_end_date") or "").strip()
+            try:
+                start_date = date_type.fromisoformat(start_value)
+                end_date = date_type.fromisoformat(end_value)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Flexible booking window requires valid start and end dates.")
+            capacity = int(req.booking_window_capacity if req.booking_window_capacity is not None else (existing_window or {}).get("total_capacity") or 0)
+            if end_date <= start_date or (end_date - start_date).days < int(req.duration_nights if req.duration_nights is not None else orig.get("duration_nights") or 0):
+                raise HTTPException(status_code=422, detail="Flexible booking window must be longer than the package duration.")
+            if start_date < date_type.today() or capacity < 0 or capacity > 100:
+                raise HTTPException(status_code=422, detail="Flexible window start must be in the future and capacity must be between 0 and 100.")
+            if existing_window:
+                booked = int(existing_window.get("total_capacity") or 0) - int(existing_window.get("available_slots") or 0)
+                if capacity < booked:
+                    raise HTTPException(status_code=409, detail="Capacity cannot be reduced below already reserved travellers.")
+                if capacity == 0:
+                    c.execute("UPDATE package_booking_windows SET status='CANCELLED', available_slots=0, updated_at=? WHERE package_id=?", (time.time(), package_id))
+                else:
+                    c.execute("UPDATE package_booking_windows SET window_start_date=?, window_end_date=?, total_capacity=?, available_slots=?, status='AVAILABLE', updated_at=? WHERE package_id=?",
+                        (start_value, end_value, capacity, capacity - booked, time.time(), package_id))
+            elif capacity > 0:
+                c.execute("INSERT INTO package_booking_windows (id, package_id, window_start_date, window_end_date, available_slots, total_capacity, status, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'AVAILABLE', ?)",
+                    (f"pwin_{uuid.uuid4().hex[:12]}", package_id, start_value, end_value, capacity, capacity, time.time()))
         cache.clear()
 
     log_security_event_strict("PACKAGE_UPDATED", str(current_user.get("user_id") or current_user.get("sub") or op_id or "unknown"),
