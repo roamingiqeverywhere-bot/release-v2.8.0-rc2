@@ -135,7 +135,8 @@ export default {
           firestore_database_id: namedDatabaseId,
           collection_prefix: collectionPrefix,
           writes_enabled: writesEnabled,
-          real_payments_enabled: runtimeEnv === "production",
+          // Payment processing is intentionally disabled until secure production release verification.
+          real_payments_enabled: false,
           upstream_configured: Boolean(upstreamBase),
         },
         200
