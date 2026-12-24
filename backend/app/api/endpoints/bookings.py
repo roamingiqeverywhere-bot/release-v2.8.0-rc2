@@ -45,6 +45,7 @@ class CreateBookingRequest(BaseModel):
     amount_paid_inr: int
     operator_id: str
     date: str
+    checkout_date: Optional[str] = ""
     guest_name: str
     sub_item_id: Optional[str] = ""
     payment_mode: Optional[str] = "UNPAID"
@@ -207,6 +208,13 @@ def _release_package_departure_inventory(c, booking: Dict[str, Any]) -> int:
     if str(booking.get("category") or "").upper() != "PACKAGE":
         return 0
     pax = max(1, int(booking.get("passenger_count") or 1))
+    checkout_date = str(booking.get("checkout_date") or "").strip()
+    if checkout_date:
+        result = c.execute(
+            "UPDATE package_booking_windows SET available_slots=CASE WHEN available_slots+?>total_capacity THEN total_capacity ELSE available_slots+? END WHERE package_id=? AND window_start_date<=? AND window_end_date>=?",
+            (pax, pax, booking.get("item_id") or "", booking.get("date") or "", checkout_date),
+        )
+        return int(result.rowcount or 0)
     result = c.execute(
         """
         UPDATE package_departures
@@ -460,19 +468,45 @@ async def create_booking(
             server_amount_inr = int(unit_price or 0) * pax
             if server_amount_inr <= 0:
                 raise HTTPException(status_code=422, detail="Package price must be greater than zero.")
-            departure = c.execute(
-                f"SELECT id, available_slots, status FROM package_departures WHERE package_id=? AND departure_date=?{lock_row_clause(c)}",
-                (body.item_id, body.date),
-            ).fetchone()
-            if not departure or str(departure["status"] or "").upper() != "AVAILABLE":
-                raise HTTPException(status_code=409, detail="Selected package departure is unavailable.")
-            reserved = c.execute(
-                "UPDATE package_departures SET available_slots = available_slots - ? "
-                "WHERE id = ? AND status = 'AVAILABLE' AND available_slots >= ?",
-                (pax, departure["id"], pax),
-            )
-            if reserved.rowcount != 1:
-                raise HTTPException(status_code=409, detail="Not enough seats remain for this departure. Please choose another date or reduce the traveller count.")
+            if body.checkout_date:
+                try:
+                    trip_start = date_type.fromisoformat(str(body.date or "").strip())
+                    trip_end = date_type.fromisoformat(str(body.checkout_date or "").strip())
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=422, detail="Choose a valid package start and end date.")
+                if trip_end <= trip_start:
+                    raise HTTPException(status_code=422, detail="Package end date must be after the start date.")
+                if (trip_end - trip_start).days != int(pkg["duration_nights"] or 0):
+                    raise HTTPException(status_code=422, detail="Selected date range must match this package's published night duration.")
+                if trip_start < date_type.today():
+                    raise HTTPException(status_code=422, detail="Package travel dates cannot be in the past.")
+                window = c.execute(
+                    f"SELECT id, window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?{lock_row_clause(c)}",
+                    (body.item_id,),
+                ).fetchone()
+                if not window or str(window["status"] or "").upper() != "AVAILABLE":
+                    raise HTTPException(status_code=409, detail="Flexible date booking is not enabled for this package.")
+                if trip_start.isoformat() < str(window["window_start_date"]) or trip_end.isoformat() > str(window["window_end_date"]):
+                    raise HTTPException(status_code=409, detail="Selected dates must remain inside the package's published travel window.")
+                reserved = c.execute(
+                    "UPDATE package_booking_windows SET available_slots=available_slots-? WHERE id=? AND status='AVAILABLE' AND available_slots>=?",
+                    (pax, window["id"], pax),
+                )
+                if reserved.rowcount != 1:
+                    raise HTTPException(status_code=409, detail="Not enough package places remain in this travel window.")
+            else:
+                departure = c.execute(
+                    f"SELECT id, available_slots, status FROM package_departures WHERE package_id=? AND departure_date=?{lock_row_clause(c)}",
+                    (body.item_id, body.date),
+                ).fetchone()
+                if not departure or str(departure["status"] or "").upper() != "AVAILABLE":
+                    raise HTTPException(status_code=409, detail="Selected package departure is unavailable.")
+                reserved = c.execute(
+                    "UPDATE package_departures SET available_slots = available_slots - ? WHERE id = ? AND status = 'AVAILABLE' AND available_slots >= ?",
+                    (pax, departure["id"], pax),
+                )
+                if reserved.rowcount != 1:
+                    raise HTTPException(status_code=409, detail="Not enough seats remain for this departure. Please choose another date or reduce the traveller count.")
         elif cat_upper == "ACTIVITY" and body.item_id:
             act = c.execute(
                 f"SELECT price_inr, discounted_price_inr, operator_id, status, available_slots, schedules_json FROM activities WHERE id=?{lock_row_clause(c)}",
@@ -592,7 +626,7 @@ async def create_booking(
             cat_upper, server_amount_inr, initial_status, body.date, ref_no,
             body.guest_name, body.sub_item_id, body.payment_mode, pax,
             body.passenger_phone or "", body.notes or "", res_expires_at, now,
-            quote.get("checkout_date", "") if quote else ""
+            (body.checkout_date or "") if cat_upper == "PACKAGE" else (quote.get("checkout_date", "") if quote else "")
         ))
 
     log_security_event_strict("BOOKING_CREATED", user_id, current_user.get("role", "CUSTOMER"), "SUCCESS", f"Booking {booking_id} created for {body.item_title}", target_resource_id=booking_id)
