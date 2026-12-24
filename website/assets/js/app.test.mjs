@@ -119,9 +119,9 @@ test("flexible package windows show booking-request copy instead of future-date 
   const end = source.indexOf("\\nfunction startActivityBooking(", start);
   const body = source.slice(start, end);
   assert.notEqual(start, -1);
-  assert.match(body, /const hasBookableDates=available\\.length>0\\|\\|flexible/);
-  assert.match(body, /flexible\\?\\(state\\.user\\?"Choose your start and end dates/);
-  assert.match(body, /hasBookableDates\\?"text-muted":"text-warning"/);
+  assert.match(body, /const hasBookableDates=available\.length>0\|\|flexible/);
+  assert.match(body, /flexible\?\\(state\.user\?"Choose your start and end dates/);
+  assert.match(body, /hasBookableDates\?"text-muted":"text-warning"/);
 });
 
 test("package booking requests remain available when secure online payments are not configured", () => {
