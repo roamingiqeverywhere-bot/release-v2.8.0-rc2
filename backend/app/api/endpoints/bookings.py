@@ -203,6 +203,36 @@ EXPIRABLE_PACKAGE_BOOKING_STATES = (
     "AWAITING_UPI_VERIFICATION",
 )
 
+def validate_package_booking_window(
+    start_value: str,
+    end_value: str,
+    duration_nights: int,
+    booking_deadline_days: int,
+    window: Dict[str, Any],
+    today: Optional[date_type] = None,
+):
+    """Validate a customer-selected package range against admin window and trip rules."""
+    try:
+        trip_start = date_type.fromisoformat(str(start_value or "").strip())
+        trip_end = date_type.fromisoformat(str(end_value or "").strip())
+        window_start = date_type.fromisoformat(str(window.get("window_start_date") or ""))
+        window_end = date_type.fromisoformat(str(window.get("window_end_date") or ""))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Choose valid package dates and a valid published booking window.")
+    current_date = today or date_type.today()
+    if trip_end <= trip_start:
+        raise HTTPException(status_code=422, detail="Package end date must be after the start date.")
+    if (trip_end - trip_start).days != max(0, int(duration_nights or 0)):
+        raise HTTPException(status_code=422, detail="Selected date range must match this package's published night duration.")
+    if trip_start < current_date:
+        raise HTTPException(status_code=422, detail="Package travel dates cannot be in the past.")
+    if (trip_start - current_date).days < max(0, int(booking_deadline_days or 0)):
+        raise HTTPException(status_code=409, detail="The selected package start date is inside the booking deadline.")
+    if trip_start < window_start or trip_end > window_end:
+        raise HTTPException(status_code=409, detail="Selected dates must remain inside the package's published travel window.")
+    return trip_start, trip_end
+
+
 def _release_package_departure_inventory(c, booking: Dict[str, Any]) -> int:
     """Restore seats once, capped at departure capacity; caller must hold booking lock."""
     if str(booking.get("category") or "").upper() != "PACKAGE":
@@ -469,28 +499,16 @@ async def create_booking(
             if server_amount_inr <= 0:
                 raise HTTPException(status_code=422, detail="Package price must be greater than zero.")
             if body.checkout_date:
-                try:
-                    trip_start = date_type.fromisoformat(str(body.date or "").strip())
-                    trip_end = date_type.fromisoformat(str(body.checkout_date or "").strip())
-                except (TypeError, ValueError):
-                    raise HTTPException(status_code=422, detail="Choose a valid package start and end date.")
-                if trip_end <= trip_start:
-                    raise HTTPException(status_code=422, detail="Package end date must be after the start date.")
-                if (trip_end - trip_start).days != int(pkg["duration_nights"] or 0):
-                    raise HTTPException(status_code=422, detail="Selected date range must match this package's published night duration.")
-                if trip_start < date_type.today():
-                    raise HTTPException(status_code=422, detail="Package travel dates cannot be in the past.")
-                deadline_days = max(0, int(pkg["booking_deadline_days"] or 0))
-                if (trip_start - date_type.today()).days < deadline_days:
-                    raise HTTPException(status_code=409, detail="The selected package start date is inside the booking deadline.")
                 window = c.execute(
                     f"SELECT id, window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?{lock_row_clause(c)}",
                     (body.item_id,),
                 ).fetchone()
                 if not window or str(window["status"] or "").upper() != "AVAILABLE":
                     raise HTTPException(status_code=409, detail="Flexible date booking is not enabled for this package.")
-                if trip_start.isoformat() < str(window["window_start_date"]) or trip_end.isoformat() > str(window["window_end_date"]):
-                    raise HTTPException(status_code=409, detail="Selected dates must remain inside the package's published travel window.")
+                validate_package_booking_window(
+                    body.date, body.checkout_date, pkg["duration_nights"],
+                    pkg["booking_deadline_days"], dict(window),
+                )
                 reserved = c.execute(
                     "UPDATE package_booking_windows SET available_slots=available_slots-? WHERE id=? AND status='AVAILABLE' AND available_slots>=?",
                     (pax, window["id"], pax),
