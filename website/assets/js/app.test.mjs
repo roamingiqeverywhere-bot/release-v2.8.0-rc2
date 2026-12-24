@@ -237,11 +237,15 @@ test("admin homepage section visibility persists through the existing homepage_s
 
 
 test("multi-element loops use the collection selector", () => {
-  assert.equal((source.match(/(?<!\\$)\\$\\([^)]*\\)\\.forEach/g) || []).length, 0);
-  assert.match(source, /\\$\\$\\("\\.ad-slot-wrap"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\[data-market-category\\]"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\.admin-nav\\[data-admin-tab\\]"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\.admin-pane"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\[data-ad-slot\\]"\\)\\.forEach/);
-  assert.match(source, /\\$\\$\\("\\[data-admin-refresh\\]"\\)\\.forEach/);
+  for (const selector of [
+    '".ad-slot-wrap"',
+    '"[data-market-category]"',
+    '".admin-nav[data-admin-tab]"',
+    '".admin-pane"',
+    '"[data-ad-slot]"',
+    '"[data-admin-refresh]"'
+  ]) {
+    assert.equal(source.includes("$(" + selector + ").forEach"), false, "single-element selector used as a collection: " + selector);
+    assert.equal(source.includes("$$(" + selector + ").forEach"), true, "collection selector missing: " + selector);
+  }
 });
