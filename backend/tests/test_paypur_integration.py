@@ -683,7 +683,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         self.assertNotIn('"><script>alert(1)</script>', html_content)
 
     def test_11_migrations_001_to_017_fresh_and_upgrade_safety(self):
-        """Validates migrations 001-013 are strictly additive and apply cleanly to a fresh SQLite DB while preserving historical rows."""
+        """Validates the ordered migrations through 017 are strictly additive and apply cleanly to a fresh SQLite DB while preserving historical rows."""
         self.assertEqual(migration_runner.run_migration(validate_only=True), 0)
         with tempfile.TemporaryDirectory() as mig_dir:
             fresh_db = os.path.join(mig_dir, "fresh_migrations.db")
