@@ -116,12 +116,11 @@ test("online checkout fails closed while unpaid package requests remain availabl
 
 test("flexible package windows show booking-request copy instead of future-date enquiry copy", () => {
   const start = source.indexOf("function startBooking(");
-  const end = source.indexOf("\\nfunction startActivityBooking(", start);
-  const body = source.slice(start, end);
+  const body = source.slice(start, start + 7000);
   assert.notEqual(start, -1);
-  assert.match(body, /const hasBookableDates=available\.length>0\|\|flexible/);
-  assert.match(body, /flexible\?\\(state\.user\?"Choose your start and end dates/);
-  assert.match(body, /hasBookableDates\?"text-muted":"text-warning"/);
+  assert.ok(body.includes("const hasBookableDates=available.length>0||flexible"));
+  assert.ok(body.includes('flexible?(state.user?"Choose your start and end dates'));
+  assert.ok(body.includes('hasBookableDates?"text-muted":"text-warning"'));
 });
 
 test("package booking requests remain available when secure online payments are not configured", () => {
