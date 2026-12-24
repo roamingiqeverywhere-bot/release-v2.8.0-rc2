@@ -69,8 +69,30 @@ async def list_admin_payment_transactions(limit: int = 100, offset: int = 0):
     safe_offset = max(0, int(offset or 0))
     with connect() as c:
         current = c.execute("""SELECT order_id, booking_id, user_id, gateway, amount_inr, currency, status, payment_id, mode, created_at, verified_at FROM payment_orders ORDER BY created_at DESC""").fetchall()
-        legacy_paypur = c.execute("""SELECT order_id, booking_id, user_id, 'PAYPUR' AS gateway, amount_inr, currency, status, txn_id AS payment_id, verification_status AS mode, created_at, verified_at FROM paypur_transactions ORDER BY created_at DESC""").fetchall()
-        legacy_payu = c.execute("""SELECT txnid AS order_id, booking_id, user_id, 'PAYU' AS gateway, amount_inr, currency, status, gateway_reference_id AS payment_id, verification_status AS mode, created_at, verified_at FROM payu_transactions ORDER BY created_at DESC""").fetchall()
+        # Current payment_orders already contains mirrored PayPur rows for historical
+        # compatibility. Exclude those mirrors here to avoid duplicate admin entries.
+        legacy_paypur = c.execute("""
+            SELECT pt.order_id, pt.booking_id, pt.user_id, 'PAYPUR' AS gateway,
+                   pt.amount_inr, pt.currency, pt.status, pt.txn_id AS payment_id,
+                   pt.verification_status AS mode, pt.created_at, pt.verified_at
+            FROM paypur_transactions pt
+            WHERE NOT EXISTS (
+                SELECT 1 FROM payment_orders po
+                WHERE po.paypur_order_id = pt.order_id OR po.order_id = pt.order_id
+            )
+            ORDER BY pt.created_at DESC
+        """).fetchall()
+        # Some production baselines never created the retired PayU history table.
+        # It is optional legacy data; a missing table must not break the whole
+        # read-only payment history endpoint.
+        try:
+            legacy_payu = c.execute("""SELECT txnid AS order_id, booking_id, user_id, 'PAYU' AS gateway, amount_inr, currency, status, gateway_reference_id AS payment_id, verification_status AS mode, created_at, verified_at FROM payu_transactions ORDER BY created_at DESC""").fetchall()
+        except Exception as exc:
+            message = str(exc).lower()
+            if "payu_transactions" in message and ("no such table" in message or "does not exist" in message):
+                legacy_payu = []
+            else:
+                raise
     combined = [dict(row) for row in list(current) + list(legacy_paypur) + list(legacy_payu)]
     combined.sort(key=lambda row: float(row.get("created_at") or 0), reverse=True)
     return {"transactions": combined[safe_offset:safe_offset + safe_limit], "total": len(combined), "limit": safe_limit, "offset": safe_offset, "read_only": True}

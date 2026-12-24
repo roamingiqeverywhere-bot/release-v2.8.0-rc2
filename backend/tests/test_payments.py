@@ -6,7 +6,7 @@ import hmac
 import hashlib
 from backend.app.core.config import settings
 from backend.app.core.db import connect, init_db
-from backend.app.api.endpoints.admin import get_admin_razorpay_status
+from backend.app.api.endpoints.admin import get_admin_razorpay_status, list_admin_payment_transactions
 from backend.app.api.endpoints.payments import (
     credentials_status,
     get_upi_config_in_payments,
@@ -77,6 +77,34 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
                 os.unlink(cls.temp_db_path)
             except Exception:
                 pass
+
+    async def test_admin_payment_history_handles_missing_payu_table_and_deduplicates_paypur(self):
+        with connect() as c:
+            c.execute("DELETE FROM payment_orders")
+            c.execute("DELETE FROM paypur_transactions")
+            c.execute(
+                """INSERT INTO payment_orders (
+                    order_id, booking_id, user_id, gateway, amount_inr, amount_paise,
+                    currency, status, payment_id, mode, created_at, verified_at,
+                    paypur_order_id, paypur_txn_id
+                ) VALUES (?, ?, ?, 'PAYPUR', 2500, 250000, 'INR', 'CREATED', '',
+                          'PROD', 1000, NULL, ?, '')""",
+                ("po_mirror_1", "bk_mirror_1", "user_pay_test", "pp_order_1"),
+            )
+            c.execute(
+                """INSERT INTO paypur_transactions (
+                    id, order_id, booking_id, user_id, amount_inr, currency,
+                    product_info, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 2500, 'INR', 'Goa package', 1000, 1000)""",
+                ("pt_mirror_1", "pp_order_1", "bk_mirror_1", "user_pay_test"),
+            )
+            c.execute("DROP TABLE payu_transactions")
+
+        result = await list_admin_payment_transactions()
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(len(result["transactions"]), 1)
+        self.assertEqual(result["transactions"][0]["gateway"], "PAYPUR")
+        self.assertEqual(result["transactions"][0]["booking_id"], "bk_mirror_1")
 
     async def test_01_credentials_status(self):
         res = await credentials_status()
