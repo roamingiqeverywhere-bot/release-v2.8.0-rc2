@@ -831,6 +831,7 @@ class KnowledgeService:
                         SELECT id, title, destination_id, destination_name, duration_days, summary, tags_json
                         FROM itineraries
                         WHERE status = 'PUBLISHED' AND ({i_where})
+                        ORDER BY updated_at DESC
                         LIMIT ?
                         """,
                         i_params,
