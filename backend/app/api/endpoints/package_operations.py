@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from ...core.auth import log_security_event_strict
 from ...core.admin_permissions import require_admin_permission
 from ...core.db import connect, connect_write_tx
+from ...core.config import settings
 
 router = APIRouter(
     prefix="/admin/package-operations",
@@ -208,6 +209,18 @@ async def update_booking_config(package_id: str, payload: Dict[str, Any], admin:
     enable_payment = bool(payload.get("payment_enabled", False))
     if enable_payment and not enable_booking:
         raise HTTPException(status_code=422, detail="Payment cannot be enabled while customer booking is disabled")
+    if enable_payment:
+        # Package checkout requires an explicitly enabled PayPur gateway and
+        # both merchant credentials present only in the backend environment.
+        if not settings.PAYPUR_API_KEY or not settings.PAYPUR_SIGNING_SECRET:
+            raise HTTPException(status_code=503, detail="PayPur server credentials are not configured; package payments remain disabled.")
+        with connect() as gateway_conn:
+            gateway_row = gateway_conn.execute(
+                "SELECT paypur_enabled FROM payment_gateway_settings WHERE id='global_gateway_config'"
+            ).fetchone()
+        gateway_enabled = bool(gateway_row["paypur_enabled"]) if gateway_row else bool(settings.PAYPUR_ENABLED)
+        if not gateway_enabled:
+            raise HTTPException(status_code=503, detail="Enable and verify PayPur in Admin → Payments before enabling package payments.")
     now = time.time()
     actor = admin.get("sub") or "admin"
     try:
