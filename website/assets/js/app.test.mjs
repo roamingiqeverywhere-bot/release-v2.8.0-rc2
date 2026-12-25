@@ -278,3 +278,17 @@ test("destination map only plots verified coordinates returned by RoamingIQ", ()
   assert.match(source, /rows\.filter\(x=>resolveDestinationCoords\(x\)\)/);
   assert.doesNotMatch(source, /destinationGeocodeCache/);
 });
+
+
+test("destination results expose guide details and only offer routing for verified coordinates", () => {
+  const start = source.indexOf("function renderDestinationMapResults(rows)");
+  const end = source.indexOf("\\nasync function openPaidDestinationGuide", start);
+  assert.notEqual(start, -1);
+  const body = source.slice(start, end);
+  assert.match(body, /data-destination-guide/);
+  assert.match(body, /data-map-route-to/);
+  assert.match(body, /resolveDestinationCoords\(d\)/);
+  assert.match(body, /verified coordinates not provided/);
+  assert.match(body, /d\.opening_hours/);
+  assert.match(body, /d\.best_time/);
+});
