@@ -282,7 +282,7 @@ test("destination map only plots verified coordinates returned by RoamingIQ", ()
 
 test("destination results expose guide details and only offer routing for verified coordinates", () => {
   const start = source.indexOf("function renderDestinationMapResults(rows)");
-  const end = source.indexOf("\\nasync function openPaidDestinationGuide", start);
+  const end = source.indexOf("\nasync function openPaidDestinationGuide", start);
   assert.notEqual(start, -1);
   const body = source.slice(start, end);
   assert.match(body, /data-destination-guide/);
