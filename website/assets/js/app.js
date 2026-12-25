@@ -76,7 +76,44 @@ async function openPaidDestinationGuide(id,name){
  catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+'</div><p class="small text-muted">An active daily, monthly, 6-month or annual itinerary pass is required for full guides.</p><a class="btn btn-brand" href="#itinerary-plans" data-bs-dismiss="modal">View itinerary passes</a>';}
 }
 
-async function searchDestinationMap(query=""){const host=$("#destinationMapResults");if(host)host.innerHTML='<p class="text-muted">Searching published destination guides…</p>';try{const d=await api("/destinations/catalog?page=1&limit=50"+(query?"&search="+encodeURIComponent(query):""),{auth:false});const rows=d.destinations||[];renderDestinationMapResults(rows);renderExploreDestinations(rows);const map=ensureDestinationMap();if(map){destinationMapMarkers.forEach(m=>map.removeLayer(m));destinationMapMarkers=[];const bounds=[];rows.forEach(x=>{const lat=Number(x.latitude??x.lat),lng=Number(x.longitude??x.lng);if(!Number.isFinite(lat)||!Number.isFinite(lng))return;const marker=L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(x.name)+"</strong><br>"+esc(x.state||"India"));destinationMapMarkers.push(marker);bounds.push([lat,lng])});if(bounds.length)map.fitBounds(bounds,{padding:[24,24],maxZoom:10});else map.setView([20.5937,78.9629],4)}}catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+' <button type="button" class="btn btn-sm btn-outline-dark" id="retryDestinationMap">Retry</button></div>';}}
+const destinationGeocodeCache=new Map();
+async function resolveDestinationCoords(item){
+ const knownLat=Number(item.latitude??item.lat),knownLng=Number(item.longitude??item.lng);
+ if(Number.isFinite(knownLat)&&Number.isFinite(knownLng)&&Math.abs(knownLat)<=90&&Math.abs(knownLng)<=180)return [knownLat,knownLng];
+ const query=[item.name,item.district,item.state,item.country||"India"].filter(Boolean).join(", ");
+ if(!query)return null;
+ if(destinationGeocodeCache.has(query))return destinationGeocodeCache.get(query);
+ try{
+  const response=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(query),{headers:{Accept:"application/json"}});
+  if(!response.ok)return null;
+  const rows=await response.json(),hit=rows?.[0];if(!hit)return null;
+  const coords=[Number(hit.lat),Number(hit.lon)];
+  if(!Number.isFinite(coords[0])||!Number.isFinite(coords[1]))return null;
+  destinationGeocodeCache.set(query,coords);return coords;
+ }catch(error){console.warn("Destination geocoding unavailable",error);return null;}
+}
+async function searchDestinationMap(query=""){
+ const host=$("#destinationMapResults");if(host)host.innerHTML='<p class="text-muted">Searching RoamingIQ destination guides…</p>';
+ try{
+  const d=await api("/destinations/catalog?page=1&limit=50"+(query?"&search="+encodeURIComponent(query):""),{auth:false});
+  const rows=d.destinations||[];renderDestinationMapResults(rows);renderExploreDestinations(rows);
+  const map=ensureDestinationMap();
+  if(map){
+   destinationMapMarkers.forEach(m=>map.removeLayer(m));destinationMapMarkers=[];
+   const bounds=[];
+   const mapRows=query?rows.slice(0,8):rows.filter(x=>x.latitude!=null&&x.longitude!=null).slice(0,12);
+   for(const item of mapRows){
+    const coords=await resolveDestinationCoords(item);if(!coords)continue;
+    const [lat,lng]=coords;
+    const marker=L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(item.name)+"</strong><br>"+esc([item.district,item.state].filter(Boolean).join(", ")||"India")+"<br><span>RoamingIQ destination guide</span>");
+    destinationMapMarkers.push(marker);bounds.push(coords);
+   }
+   if(bounds.length)map.fitBounds(bounds,{padding:[28,28],maxZoom:query?12:8});
+   else if(query)map.setView([20.5937,78.9629],4);
+   else map.setView([20.5937,78.9629],4);
+  }
+ }catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+' <button type="button" class="btn btn-sm btn-outline-dark" id="retryDestinationMap">Retry</button></div>';}
+}
 async function loadAdminOperatorApplications(){const host=$("#adminOperatorApplications");if(!host)return;host.innerHTML='<tr><td colspan="6">Loading applications…</td></tr>';try{const d=await api("/operators/admin/applications");const rows=d.applications||[];host.innerHTML=rows.map(a=>'<tr><td><strong>'+esc(a.business_name)+'</strong><small class="d-block text-muted">'+esc(a.website||"")+'</small></td><td>'+esc(a.contact_name)+'<small class="d-block text-muted">'+esc(a.contact_email)+' · '+esc(a.phone)+'</small></td><td>'+esc(a.category)+'<small class="d-block text-muted">'+esc(a.city)+'</small></td><td class="small">'+esc(a.message)+'</td><td><span class="badge text-bg-light">'+esc(a.status)+'</span></td><td><div class="d-flex gap-1 flex-wrap">'+(a.status==="PENDING"||a.status==="IN_REVIEW"?'<button class="btn btn-sm btn-success" data-operator-application-status="'+esc(a.id)+'" data-status="APPROVED">Approve</button><button class="btn btn-sm btn-outline-danger" data-operator-application-status="'+esc(a.id)+'" data-status="REJECTED">Reject</button>':"Reviewed")+'</div></td></tr>').join("")||'<tr><td colspan="6">No partner applications received.</td></tr>'}catch(e){host.innerHTML='<tr><td colspan="6" class="text-danger">'+esc(e.message)+'</td></tr>';}}
 async function submitOperatorApplication(e){e.preventDefault();const form=e.currentTarget,button=form.querySelector('[type="submit"]'),status=$("#operatorApplicationStatus"),body=Object.fromEntries(new FormData(form).entries());button.disabled=true;status.textContent="Submitting application…";status.className="small mt-3 text-muted";try{const d=await api("/operators/applications",{method:"POST",auth:false,body:JSON.stringify(body)});status.textContent="Application submitted. Reference: "+(d.application_id||"received")+". The RoamingIQ admin team will review it before onboarding.";status.className="small mt-3 text-success";form.reset()}catch(err){status.textContent=err.message;status.className="small mt-3 text-danger"}finally{button.disabled=false;}}
 
