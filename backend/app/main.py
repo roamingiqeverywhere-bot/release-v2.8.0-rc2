@@ -69,7 +69,7 @@ from .api.endpoints import (
     ai, chat, planner, destinations, admin, admin_rbac, admin_management, research, knowledge, trips,
     bus_routes, auth, bookings, operators, payments, expenses,
     packages, activities, community, chat_community, support, media, notifications,
-    itineraries, excel, private_storage, wallet, package_operations, admin_ai, travel_search
+    itineraries, excel, private_storage, wallet, package_operations, admin_ai, travel_search, paypur
 )
 import asyncio
 import logging
@@ -99,9 +99,11 @@ async def lifespan(app_instance: FastAPI):
         except Exception:
             pass
     reservation_expiry_task = asyncio.create_task(run_package_reservation_expiry_worker())
+    paypur_reconciliation_task = asyncio.create_task(paypur.run_paypur_background_reconciliation())
     yield
     reservation_expiry_task.cancel()
-    await asyncio.gather(reservation_expiry_task, return_exceptions=True)
+    paypur_reconciliation_task.cancel()
+    await asyncio.gather(reservation_expiry_task, paypur_reconciliation_task, return_exceptions=True)
 
 app = FastAPI(
     title="RoamingIQ Backend API",
@@ -619,6 +621,7 @@ app.include_router(wallet.router, prefix="/api/v1")
 app.include_router(bookings.router, prefix="/api/v1")
 app.include_router(operators.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")
+app.include_router(paypur.router, prefix="/api/v1")
 
 # Packages & Activities Endpoints
 app.include_router(packages.router, prefix="/api/v1")
