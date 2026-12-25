@@ -2,7 +2,7 @@
 "use strict";
 const CFG=window.ROAMINGIQ_CONFIG||{},API=(CFG.apiBase||"/api/v1").replace(/\/$/,"");
 const state={token:"",user:null,adminToken:"",operatorToken:"",branding:{},packages:[],adminPackages:[],bookings:[],users:[],operators:[],settings:{},authMode:"login",adsAccepted:false,pendingPackageEnquiryId:"",pendingPackageBookingId:""};
-const DEFAULT_ITINERARY_PLANS=[
+window.DEFAULT_ITINERARY_PLANS=[
  {plan_id:"plan_daily",title:"Daily Itinerary Pass",price_inr:99,duration_days:1,credits:0,description:"Access RoamingIQ itinerary search for one day.",features:["Itinerary search"],is_active:true},
  {plan_id:"plan_monthly",title:"Monthly Itinerary Pass",price_inr:999,duration_days:30,credits:0,description:"Access RoamingIQ itinerary search for 30 days.",features:["Itinerary search"],is_active:true},
  {plan_id:"plan_six_month",title:"6-Month Itinerary Pass",price_inr:4999,duration_days:180,credits:0,description:"Access RoamingIQ itinerary search for 180 days.",features:["Itinerary search"],is_active:true},
@@ -433,7 +433,7 @@ async function loadAdminSubscriptions(){
   $("#membershipGrantCard")?.classList.toggle("d-none",!controlsReady);
   if(!controlsReady&&$("#adminMembershipStatus"))$("#adminMembershipStatus").textContent="Subscription grants and cancellations will activate after the backend release. Plan editing and existing subscription review are available now.";
   const returnedPlans=data.plans||[];
-  const plansById=Object.fromEntries(DEFAULT_ITINERARY_PLANS.map(p=>[p.plan_id,p]));
+  const plansById=Object.fromEntries(window.DEFAULT_ITINERARY_PLANS.map(p=>[p.plan_id,p]));
   returnedPlans.forEach(p=>{plansById[p.plan_id]=p});
   const plans=Object.values(plansById);
   const subs=data.subscribers||[],audit=data.audit_logs||[];
@@ -474,7 +474,7 @@ function renderPublicMembershipPlans(plans,catalogReady=false,paymentReady=false
 }
 async function loadPublicMembershipPlans(){
  const box=$("#itineraryPlanCards");if(!box)return;
- const defaults=DEFAULT_ITINERARY_PLANS;state.publicMembershipPlans=defaults;state.membershipCheckoutEnabled=false;
+ const defaults=window.DEFAULT_ITINERARY_PLANS;state.publicMembershipPlans=defaults;state.membershipCheckoutEnabled=false;
  renderPublicMembershipPlans(defaults,false,false);
  if($("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent="Showing available itinerary passes. Checking the latest catalogue and secure checkout status…";
  try{
