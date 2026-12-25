@@ -105,6 +105,36 @@ async function routeToMapPoint(lat,lng){
   }catch(error){if(status)status.textContent=error.message;}
  },error=>{if(status)status.textContent=error.code===1?"Allow location access to calculate a route.":"Could not get your current location.";},{enableHighAccuracy:true,timeout:12000,maximumAge:60000});
 }
+async function searchExternalCityOverview(query){
+ const clean=String(query||"").trim();
+ if(clean.length<2)return null;
+ const url="https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q="+encodeURIComponent(clean);
+ const geoResponse=await fetch(url,{headers:{Accept:"application/json"}});
+ if(!geoResponse.ok)throw new Error("External place lookup is temporarily unavailable.");
+ const places=await geoResponse.json();
+ if(!Array.isArray(places)||!places.length)return null;
+ const place=places[0],address=place.address||{},name=address.city||address.town||address.village||address.municipality||address.county||place.name||clean;
+ const country=address.country||"",state=address.state||address.region||"",lat=Number(place.lat),lng=Number(place.lon);
+ let summary="",articleUrl="";
+ try{
+  const searchUrl="https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch="+encodeURIComponent(name+" "+(state||country))+"&srlimit=1&format=json&origin=*";
+  const searchResponse=await fetch(searchUrl,{headers:{Accept:"application/json"}});
+  if(searchResponse.ok){
+   const searchData=await searchResponse.json(),hit=searchData?.query?.search?.[0];
+   if(hit?.title){
+    const pageUrl="https://en.wikipedia.org/api/rest_v1/page/summary/"+encodeURIComponent(hit.title.replaceAll(" ","_"));
+    const pageResponse=await fetch(pageUrl,{headers:{Accept:"application/json"}});
+    if(pageResponse.ok){const page=await pageResponse.json();summary=String(page.extract||"");articleUrl=String(page.content_urls?.desktop?.page||"");}
+   }
+  }
+ }catch(error){console.warn("External city summary unavailable",error?.message||error)}
+ return {name,state,country,lat:Number.isFinite(lat)?lat:null,lng:Number.isFinite(lng)?lng:null,displayName:String(place.display_name||[name,state,country].filter(Boolean).join(", ")),summary,articleUrl,source:"OpenStreetMap and Wikipedia"};
+}
+function renderExternalCityFallback(city){
+ const host=$("#destinationMapResults");if(!host||!city)return;
+ const location=[city.state,city.country].filter(Boolean).join(", ");
+ host.innerHTML='<article class="destination-result-card destination-external-fallback"><div class="destination-result-top"><div class="destination-result-icon"><i class="bi bi-globe-asia-australia"></i></div><div class="destination-result-title"><div class="destination-result-kicker">CITY OVERVIEW · EXTERNAL REFERENCE</div><h5>'+esc(city.name)+'</h5><div class="destination-result-location"><i class="bi bi-geo-alt"></i> '+esc(location||city.displayName)+'</div></div></div><p class="destination-result-description">'+esc(city.summary||("We found "+city.name+" on the map, but RoamingIQ does not yet have a published editorial guide for this city. The location is shown below; a curated guide can be added in Admin CMS."))+'</p><div class="destination-result-facts"><span><i class="bi bi-database"></i> '+(city.summary?"Wikipedia city summary":"OpenStreetMap location")+'</span><span><i class="bi bi-info-circle"></i> Not a RoamingIQ-verified guide</span></div><div class="destination-result-actions">'+(city.articleUrl?'<a class="btn btn-outline-dark btn-sm" href="'+esc(city.articleUrl)+'" target="_blank" rel="noopener noreferrer">Read source <i class="bi bi-box-arrow-up-right ms-1"></i></a>':"")+'<a class="btn btn-brand btn-sm" href="https://www.openstreetmap.org/?mlat='+encodeURIComponent(city.lat??"")+'&mlon='+encodeURIComponent(city.lng??"")+'#map=12/'+encodeURIComponent(city.lat??"")+'/'+encodeURIComponent(city.lng??"")+'" target="_blank" rel="noopener noreferrer">Open map <i class="bi bi-arrow-up-right ms-1"></i></a></div></article>';
+}
 async function searchDestinationMap(query=""){
  const host=$("#destinationMapResults"),status=$("#destinationMapStatus");
  if(host)host.innerHTML='<p class="text-muted">Searching RoamingIQ database…</p>';
@@ -119,6 +149,20 @@ async function searchDestinationMap(query=""){
    const response=await api("/destinations/catalog?page=1&limit=50",{auth:false});
    destinationRows=response.destinations||[];
    rows=destinationRows.map(x=>({...x,type:"destination"}));
+  }
+  if(!rows.length&&query.trim()){
+   const external=await searchExternalCityOverview(query.trim());
+   if(external){
+    renderExternalCityFallback(external);
+    const map=ensureDestinationMap();
+    if(map&&external.lat!==null&&external.lng!==null){
+     destinationMapMarkers.forEach(marker=>map.removeLayer(marker));destinationMapMarkers=[];
+     const marker=L.marker([external.lat,external.lng]).addTo(map).bindPopup("<strong>"+esc(external.name)+"</strong><br>"+esc([external.state,external.country].filter(Boolean).join(", ")||external.displayName));
+     destinationMapMarkers.push(marker);map.setView([external.lat,external.lng],12);
+    }
+    if(status)status.textContent="City found via external reference; no published RoamingIQ guide exists yet.";
+    return;
+   }
   }
   renderDestinationMapResults(rows);renderExploreDestinations(destinationRows);
   const map=ensureDestinationMap();
