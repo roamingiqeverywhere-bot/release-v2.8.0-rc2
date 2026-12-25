@@ -292,3 +292,15 @@ test("destination results expose guide details and only offer routing for verifi
   assert.match(body, /d\.opening_hours/);
   assert.match(body, /d\.best_time/);
 });
+
+
+test("API timeout message reports seconds, not raw milliseconds", () => {
+  assert.match(source, /Math\.ceil\(timeoutMs\/1000\)/);
+  assert.doesNotMatch(source, /within \"\+timeoutMs\+\" seconds/);
+});
+
+test("destination map reports tile loading failures instead of silently showing a blank map", () => {
+  assert.match(source, /destinationTileLayer\.on\("tileerror"/);
+  assert.match(source, /Map tiles could not be loaded/);
+  assert.match(source, /destinationTileLayer\.on\("load"/);
+});

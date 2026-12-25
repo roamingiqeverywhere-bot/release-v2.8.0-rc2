@@ -336,3 +336,11 @@ body{background:#fff;color:#172b3a}
 @media(max-width:991.98px){.destination-map-results{max-height:480px}}
 @media(max-width:575.98px){.destination-map-search{padding:7px;border-radius:16px}.destination-map-search .form-control{min-height:48px}.destination-map-results{max-height:none}.destination-result-card{padding:14px}.destination-results-heading{align-items:flex-start;flex-direction:column;gap:2px}}
 @media(prefers-reduced-motion:reduce){.destination-result-card{transition:none}}
+
+/* Resilient mobile map and payment workspace sizing. */
+#destinationMap{display:block;width:100%;min-width:0;position:relative;isolation:isolate}
+#admin-payments .admin-card{min-width:0;max-width:100%}
+#admin-payments .table-responsive{width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+#admin-payments table{min-width:680px;white-space:nowrap}
+#adminPaymentMetrics>[class*="col-"]{min-width:0}
+@media(max-width:575.98px){#admin-payments .admin-page-heading{align-items:flex-start}#admin-payments .admin-page-heading>button{flex:0 0 auto}#admin-payments .admin-card{padding:14px!important}#adminPaymentMetrics{margin-inline:0}}
