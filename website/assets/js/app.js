@@ -513,7 +513,8 @@ async function loadAdminOverview(){
  const bounded=(promise,label)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(label+" timed out after 18 seconds. Retry when the API is responsive.")),18000))]);
  // Update each dashboard card as its own request completes; a slow aggregate report
  // must never hold the health panel or recent bookings in a loading state.
- const reportsTask=bounded(api("/admin/dashboard/summary"),"Business metrics").then(value=>{
+ const summaryRequest=api("/admin/dashboard/summary").catch(error=>{if(/404|not found|no route/i.test(String(error.message||"")))return api("/admin/reports");throw error});
+ const reportsTask=bounded(summaryRequest,"Business metrics").then(value=>{
   if(!metricsHost)return;const r=value.stats||value;
   const kpis=[["Customers",r.total_registered_users??r.total_users??r.total_customers??"—","bi-people"],["Bookings",r.total_bookings_count??r.total_bookings??"—","bi-ticket-perforated"],["Confirmed trips",r.confirmed_bookings_count??r.confirmed_bookings??"—","bi-check2-circle"],["Verified collections",r.verified_ledger_credits_inr==null?"—":money(r.verified_ledger_credits_inr),"bi-cash-stack"],["Approved partners",r.active_verified_operators??r.total_operators??r.total_ops??"—","bi-shop"]];
   metricsHost.innerHTML=kpis.map(x=>'<div class="col-6 col-xl-3"><div class="admin-kpi"><i class="bi '+x[2]+'"></i><span>'+x[0]+'</span><strong>'+esc(x[1])+'</strong></div></div>').join("");
