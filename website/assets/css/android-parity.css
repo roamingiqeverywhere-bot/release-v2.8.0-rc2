@@ -131,3 +131,103 @@ hr{border-color:var(--ri-app-border)}
 .ri-departure-card{display:grid;grid-template-columns:1fr auto;gap:5px 12px;text-align:left;padding:16px;border:2px solid #f28c28;border-radius:18px;background:#1b3042;color:#f8fafc}
 .ri-departure-card span{font-size:1rem}.ri-departure-card span i{color:#f28c28}.ri-departure-card strong{grid-column:2;grid-row:1 / span 2;font-size:1.1rem;align-self:center;color:#fff}.ri-departure-card small{color:#94a3b8}
 .ri-flex-window{display:grid;gap:7px;padding:18px;border:1px solid #2a485e;border-radius:16px;background:#1b3042}.ri-flex-window i{color:#f28c28;font-size:1.3rem}.ri-flex-window span{font-size:1.1rem;color:#f8fafc}.ri-flex-window small{color:#94a3b8}
+
+
+/* WEBSITE BRAND OVERRIDE — warm orange/cream palette, intentionally not Android midnight theme.
+   This file loads after roamingiq.css, so these rules must own the public website palette. */
+:root{
+ --ri-app-bg:#fffaf3!important;--ri-app-panel:#fff6e9!important;--ri-app-card:#ffffff!important;
+ --ri-app-card-raised:#fff0dc!important;--ri-app-card-surface:#fffdf9!important;
+ --ri-app-border:#eadfce!important;--ri-orange:#f28c28!important;--ri-orange-dark:#d97706!important;
+ --ri-cream:#fff6e9!important;--ri-teal:#153f3a!important;--ri-verified:#168575!important;
+ --ri-purple-ai:#8056c7!important;--ri-ink:#172b3a!important;--ri-muted:#64717a!important;
+ --ri-secondary:#7b8790!important;--bs-body-color:#172b3a!important;--bs-body-bg:#fffaf3!important;
+ --bs-border-color:#eadfce!important;--bs-secondary-color:#64717a!important;
+ --bs-primary:#f28c28!important;--bs-primary-rgb:242,140,40!important;
+}
+html,body{background:#fffaf3!important;color:#172b3a!important}
+h1,h2,h3,h4,h5,.navbar-brand{color:#172b3a!important}
+p,.text-muted,.form-text{color:#64717a!important}
+section:not(.hero-section),section:nth-of-type(even){background:#fffaf3!important;color:#172b3a!important}
+.section-soft,.trust-strip,.feature-section{background:#fff6e9!important}
+.site-nav{background:rgba(255,250,243,.97)!important;border-color:#eadfce!important}
+.announcement-bar,footer,.site-footer{background:#153f3a!important;color:#fff6e9!important}
+.navbar .nav-link,.brand-lockup,.nav-login{color:#172b3a!important}
+.hero-section{background:#153f3a!important}
+.hero-shade{background:linear-gradient(90deg,rgba(21,63,58,.82),rgba(21,63,58,.45) 58%,rgba(21,63,58,.08))!important}
+.card,.package-card,.activity-card,.search-panel,.floating-search .search-card,.feature-card,.experience-card,.plan-card,.dropdown-menu,.offcanvas,.accordion-item{
+ background:#fff!important;color:#172b3a!important;border:1px solid #eadfce!important;box-shadow:0 8px 28px rgba(23,43,58,.07)
+}
+.card h1,.card h2,.card h3,.card h4,.card h5{color:#172b3a!important}
+.card-body{color:#465761!important}
+.btn-brand,.btn-primary,.btn-warning{background:#f28c28!important;border-color:#f28c28!important;color:#fff!important}
+.btn-brand:hover,.btn-primary:hover,.btn-warning:hover{background:#d97706!important;border-color:#d97706!important;color:#fff!important}
+.btn-outline-dark,.btn-outline-secondary{color:#172b3a!important;border-color:#d8cbb9!important}
+.btn-outline-dark:hover,.btn-outline-secondary:hover{background:#fff0dc!important;color:#172b3a!important;border-color:#f28c28!important}
+.form-control,.form-select,.input-group-text{background:#fff!important;border-color:#e3d8c9!important;color:#172b3a!important}
+.form-control::placeholder{color:#879198!important}
+.form-control:focus,.form-select:focus{background:#fff!important;color:#172b3a!important;border-color:#f28c28!important;box-shadow:0 0 0 .2rem #f28c2830!important}
+.form-select option{background:#fff!important;color:#172b3a!important}
+.modal-content{background:#fff!important;color:#172b3a!important;border:1px solid #eadfce!important}
+.modal-header,.modal-footer,.accordion-button{background:#fff6e9!important;border-color:#eadfce!important;color:#172b3a!important}
+.modal-title,.modal-body{color:#172b3a!important}
+.accordion-button:not(.collapsed){background:#fff0dc!important;color:#172b3a!important}
+.accordion-button::after{filter:none!important}
+.table{--bs-table-color:#172b3a;--bs-table-bg:transparent;--bs-table-border-color:#eadfce}
+.table thead th{color:#64717a!important}
+.badge.text-bg-light{background:#fff0dc!important;color:#465761!important}
+a{color:#b85f0b}
+a:hover{color:#d97706}
+hr{border-color:#eadfce}
+.eyebrow,.section-kicker{color:#c96c12!important}
+.toast{background:#fff!important;color:#172b3a!important;border:1px solid #eadfce!important}
+.cookie-consent{background:#fff!important;color:#172b3a!important;border:1px solid #eadfce!important;box-shadow:0 12px 40px #172b3a18}
+.ri-mobile-nav{background:rgba(255,250,243,.98)!important;border-top:1px solid #eadfce!important}
+.ri-mobile-nav a,.ri-mobile-nav button{color:#64717a!important}
+.ri-mobile-nav .active,.ri-mobile-nav a:hover,.ri-mobile-nav button:hover{color:#c96c12!important}
+
+/* Package details and reservation modal: warm surfaces and readable controls. */
+.ri-detail-content{background:#fffaf3!important;color:#172b3a!important}
+.ri-detail-topbar{background:#fff6e9!important;border-bottom:1px solid #eadfce!important}
+.ri-icon-button{color:#172b3a!important}
+.ri-detail-heading h4{color:#172b3a!important}
+.ri-detail-heading span{color:#64717a!important}
+.ri-detail-tabs{background:#fff6e9!important;border-color:#eadfce!important}
+.ri-detail-tabs a{color:#b85f0b!important}
+.ri-detail-scroll .package-detail-hero{background:#fff!important;border-color:#eadfce!important}
+.ri-detail-scroll .package-detail-cover{background:#fff0dc!important}
+.ri-detail-scroll .package-detail-kicker{color:#b85f0b!important}
+.ri-detail-scroll .package-detail-overview h5{color:#172b3a!important}
+.ri-detail-scroll .package-detail-overview p{color:#64717a!important}
+.ri-detail-scroll .package-detail-price,.ri-detail-bottom strong{color:#c96c12!important}
+.ri-detail-scroll .package-detail-facts{border-color:#eadfce!important}
+.ri-detail-scroll .package-detail-facts span{color:#465761!important}
+.ri-detail-scroll .package-detail-section h6{color:#172b3a!important}
+.ri-detail-scroll .package-highlight-grid span{background:#fff6e9!important;border-color:#eadfce!important;color:#172b3a!important}
+.ri-detail-scroll .package-highlight-grid i{color:#168575!important}
+.ri-detail-scroll .package-detail-columns .package-detail-section{background:#fff!important;border-color:#eadfce!important}
+.ri-detail-scroll .package-detail-section ul{color:#465761!important}
+.ri-detail-scroll .package-request-note{background:#edf7f2!important;border-color:#b8dfd1!important;color:#315c4e!important}
+.ri-detail-bottom{background:#fff!important;border-color:#eadfce!important}
+.ri-detail-bottom small{color:#64717a!important}
+.ri-detail-bottom .btn{background:#f28c28!important;border-color:#f28c28!important;color:#fff!important}
+.ri-booking-dialog{background:#fff!important;border-color:#eadfce!important;color:#172b3a!important}
+.ri-booking-dialog .modal-header{background:#fff6e9!important}
+.ri-booking-dialog .modal-title{color:#172b3a!important}
+.ri-booking-dialog .modal-body{background:#fff!important;color:#172b3a!important}
+.ri-booking-dialog .form-label,.ri-booking-dialog .ri-traveller-row label{color:#465761!important}
+.ri-booking-dialog .form-control{background:#fff!important;border-color:#e3d8c9!important;color:#172b3a!important}
+.ri-booking-package-name{color:#b85f0b!important}
+.ri-selected-departure{color:#172b3a!important}
+.ri-stepper button{background:#f28c28!important;color:#fff!important}
+.ri-stepper input{background:#fff!important;color:#172b3a!important}
+.ri-price-summary{background:#fff6e9!important;color:#465761!important}
+.ri-price-line strong,.ri-price-total{color:#172b3a!important}
+.ri-price-promo{color:#168575!important}
+.ri-price-total{border-color:#eadfce!important}
+.ri-price-total strong{color:#c96c12!important}
+.ri-departure-card{background:#fff!important;border-color:#f28c28!important;color:#172b3a!important}
+.ri-departure-card strong{color:#172b3a!important}
+.ri-departure-card small,.ri-flex-window small{color:#64717a!important}
+.ri-flex-window{background:#fff6e9!important;border-color:#eadfce!important}
+.ri-flex-window span{color:#172b3a!important}
