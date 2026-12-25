@@ -98,6 +98,20 @@ async def lifespan(app_instance: FastAPI):
             bus_route_service.ensure_tables()
         except Exception:
             pass
+    # Synchronize missing Android-curated destination guides into the live DB.
+    # Existing CMS records are never overwritten by this import.
+    try:
+        from ..scripts.seed_android_curated_destinations import seed_missing_android_curated_destinations
+        seed_result = seed_missing_android_curated_destinations()
+        logger.info(
+            "Android destination catalogue sync: imported=%s skipped=%s source=%s",
+            seed_result.get("imported_count", 0),
+            seed_result.get("skipped_count", 0),
+            seed_result.get("source_record_count", 0),
+        )
+    except Exception:
+        logger.exception("Android destination catalogue sync failed; API startup will continue")
+
     reservation_expiry_task = asyncio.create_task(run_package_reservation_expiry_worker())
     yield
     reservation_expiry_task.cancel()
