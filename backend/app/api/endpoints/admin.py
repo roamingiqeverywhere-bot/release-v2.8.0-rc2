@@ -373,6 +373,38 @@ async def get_security_audit_logs():
         rows = c.execute("SELECT * FROM security_audit_logs ORDER BY id DESC LIMIT 200").fetchall()
     return [dict(r) for r in rows]
 
+@router.get("/dashboard/summary", dependencies=[Depends(require_admin_permission("reports.financial.read"))])
+async def get_admin_dashboard_summary():
+    """Fast, read-only dashboard KPIs; avoid the full cross-module report scan."""
+    with connect() as c:
+        total_users = int(c.execute("SELECT COUNT(*) FROM users").fetchone()[0] or 0)
+        total_bookings = int(c.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] or 0)
+        confirmed_bookings = int(c.execute(
+            "SELECT COUNT(*) FROM bookings WHERE status IN ('CONFIRMED', 'PAID')"
+        ).fetchone()[0] or 0)
+        approved_operators = int(c.execute(
+            "SELECT COUNT(*) FROM operators WHERE status='APPROVED'"
+        ).fetchone()[0] or 0)
+        verified_ledger_credits = 0
+        try:
+            row = c.execute(
+                "SELECT COALESCE(SUM(amount_inr), 0) AS total FROM financial_ledger WHERE transaction_type='CREDIT'"
+            ).fetchone()
+            verified_ledger_credits = int((row["total"] if row and "total" in row.keys() else row[0]) or 0)
+        except Exception:
+            # Ledger data is optional for the dashboard; core business counts
+            # remain available without fabricating a financial total.
+            verified_ledger_credits = 0
+    return {
+        "total_registered_users": total_users,
+        "total_bookings_count": total_bookings,
+        "confirmed_bookings_count": confirmed_bookings,
+        "active_verified_operators": approved_operators,
+        "verified_ledger_credits_inr": verified_ledger_credits,
+        "summary_source": "read_only_database_aggregates",
+    }
+
+
 @router.get("/reports", dependencies=[Depends(require_admin_permission("reports.financial.read"))])
 async def get_business_reports(
     start_date: Optional[float] = None,
