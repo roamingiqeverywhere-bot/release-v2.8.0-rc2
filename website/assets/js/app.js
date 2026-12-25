@@ -161,8 +161,19 @@ function requestPackageEnquiry(id){
   form.elements.message.value="I'd like to enquire about this RoamingIQ package.\n\nPackage: "+(p.title||"") +"\nDestination: "+(p.destination||"") +"\nDisplayed indicative price: "+money(Number(p.discounted_price_inr)>0?p.discounted_price_inr:p.price_inr)+" per person\n\nPlease confirm the next available departure, transport, accommodation, activity suppliers, final inclusions and confirmed price before accepting payment.";
  }
 }
-function startBooking(id){
- const p=state.packages.find(x=>String(x.id)===String(id));if(!p)return;
+async function startBooking(id){
+ let p=state.packages.find(x=>String(x.id)===String(id));if(!p)return;
+ // Refresh the authoritative package record before opening the reservation form.
+ // The catalogue card can be cached/stale and omit a newly configured flexible window.
+ try{
+  const latest=await api("/packages/"+encodeURIComponent(id),{auth:false});
+  if(latest&&String(latest.id)===String(id)){
+   p={...p,...latest};
+   state.packages=state.packages.map(item=>String(item.id)===String(id)?p:item);
+  }
+ }catch(error){
+  console.warn("Could not refresh package booking availability; using the published catalogue record.",error.message);
+ }
  const available=availablePackageDepartures(p),windowData=p.booking_window,flexible=!!(windowData&&String(windowData.status||"").toUpperCase()==="AVAILABLE"&&Number(windowData.available_slots)>0);
  const price=Number(p.discounted_price_inr||p.price_inr||0);
  const itinerary=Array.isArray(p.itinerary)&&p.itinerary.length?'<section class="package-detail-section"><h6>Day-by-day journey</h6><div class="package-itinerary">'+p.itinerary.map((d,i)=>'<article class="package-itinerary-day"><span class="package-day-number">DAY '+esc(d.day||i+1)+'</span><div><strong>'+esc(d.title||d.name||"Explore")+'</strong>'+(d.description?'<p>'+esc(d.description)+'</p>':"")+(Array.isArray(d.activities)&&d.activities.length?packageDetailList(d.activities):"")+'</div></article>').join("")+'</div></section>':'';
