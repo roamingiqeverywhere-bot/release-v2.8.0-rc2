@@ -16,9 +16,8 @@ concurrency:
 
 jobs:
   android-build:
-    # Android APK builds must run outside GitHub-hosted runners (Cloudflare/local free-tier path).
-    if: ${{ false }}
     name: Android Build & APK Delivery
+    timeout-minutes: 60
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -68,6 +67,25 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           echo "DEBUG_KEYSTORE_PATH=$CI_DEBUG_KEYSTORE" >> "$GITHUB_ENV"
+
+          # The Android Gradle script validates its release signing config during
+          # project configuration, even for debug-only tasks. Supply a throwaway
+          # CI-only keystore so debug tests/build can configure; never build or
+          # publish a release variant from this job.
+          CI_CONFIG_KEYSTORE="${RUNNER_TEMP:-/tmp}/ci-only-placeholder.jks"
+          keytool -genkeypair -v \
+            -keystore "$CI_CONFIG_KEYSTORE" \
+            -storepass ci-only-placeholder \
+            -alias ci-only-placeholder \
+            -keypass ci-only-placeholder \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 2 \
+            -dname "CN=RoamingIQ CI Placeholder,O=CI Only,C=US"
+          echo "RELEASE_STORE_FILE=$CI_CONFIG_KEYSTORE" >> "$GITHUB_ENV"
+          echo "RELEASE_STORE_PASSWORD=ci-only-placeholder" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=ci-only-placeholder" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=ci-only-placeholder" >> "$GITHUB_ENV"
 
       - name: Run Unit Tests & Build Debug APK
         env:
@@ -134,6 +152,7 @@ jobs:
 
   backend-tests:
     name: Backend & Worker Tests
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
