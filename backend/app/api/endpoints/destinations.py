@@ -128,7 +128,7 @@ async def list_destinations_catalog(
 @router.post("/admin/seed-android", dependencies=[Depends(require_admin_key)])
 async def admin_seed_android_destinations(admin_auth: Dict[str, Any] = Depends(require_admin_key)):
     """Idempotently import the Android app's curated destination records and day-wise guides."""
-    from ...scripts.seed_android_curated_destinations import seed_android_curated_destinations
+    from ....scripts.seed_android_curated_destinations import seed_android_curated_destinations
     result = seed_android_curated_destinations()
     actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
     log_security_event("ANDROID_DESTINATIONS_IMPORTED", actor_id, "ADMIN", "SUCCESS",
@@ -174,7 +174,7 @@ async def admin_seed_india_destinations(
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
 ):
     """Admin-only endpoint to seed the 30 popular India destinations idempotently."""
-    from ...scripts.seed_destinations import seed_30_india_destinations
+    from ....scripts.seed_destinations import seed_30_india_destinations
     count = seed_30_india_destinations()
     actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
     log_security_event(
