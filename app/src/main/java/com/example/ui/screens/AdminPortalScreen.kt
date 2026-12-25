@@ -41,6 +41,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Composable
+private fun PaymentReadinessRow(label: String, value: String, valueColor: Color = TextPrimary) {
+  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Text(label, fontSize = 11.sp, color = TextMuted)
+    Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = valueColor)
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AdminPortalScreen(
@@ -1887,172 +1895,75 @@ fun AdminPortalScreen(
           }
         }
 
-        108 -> { // PAYMENT MANAGEMENT: PAYPUR GATEWAY GOVERNANCE & HISTORICAL ARCHIVE
+        108 -> { // PAYMENT MANAGEMENT: RAZORPAY READINESS & HISTORICAL ARCHIVE
           item {
-            val payPurCfg by RoamingRepository.payPurAdminConfigFlow.collectAsState()
-            val payPurTxns by RoamingRepository.payPurAdminTransactionsFlow.collectAsState()
-            var isRefreshingPayPur by remember { mutableStateOf(false) }
-            var reconcilingOrderId by remember { mutableStateOf<String?>(null) }
-            var payPurStatusMessage by remember { mutableStateOf<String?>(null) }
-            var payPurErrorMessage by remember { mutableStateOf<String?>(null) }
+            var razorpayStatus by remember { mutableStateOf<com.example.data.BackendRazorpayCredentialsStatusResponse?>(null) }
+            var isRefreshingRazorpay by remember { mutableStateOf(false) }
+            var razorpayError by remember { mutableStateOf<String?>(null) }
 
-            LaunchedEffect(Unit) {
-              RoamingRepository.fetchAdminPayPurConfigWithBackend()
-              RoamingRepository.fetchAdminPayPurTransactionsWithBackend()
+            fun refreshRazorpayStatus() {
+              isRefreshingRazorpay = true
+              razorpayError = null
+              adminScope.launch {
+                RoamingRepository.fetchRazorpayCredentialsStatus()
+                  .onSuccess { razorpayStatus = it }
+                  .onFailure { razorpayError = it.message ?: "Unable to load Razorpay readiness." }
+                isRefreshingRazorpay = false
+              }
             }
+
+            LaunchedEffect(Unit) { refreshRazorpayStatus() }
 
             Card(
               shape = RoundedCornerShape(14.dp),
               colors = CardDefaults.cardColors(containerColor = DarkNavyCard),
               border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
-              modifier = Modifier.fillMaxWidth().testTag("admin_paypur_settings_card")
+              modifier = Modifier.fillMaxWidth().testTag("admin_razorpay_readiness_card")
             ) {
-              Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+              ) {
+                Text("Payment Management · Razorpay", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = TextPrimary)
+                Text(
+                  "Razorpay is the only approved payment gateway for package purchases and itinerary subscriptions. Checkout remains disabled until server-side credentials, signature verification, webhook processing and production verification are complete.",
+                  fontSize = 12.sp,
+                  color = TextSecondary
+                )
+                Surface(
+                  color = AccentOrange.copy(alpha = 0.14f),
+                  shape = RoundedCornerShape(8.dp),
+                  border = androidx.compose.foundation.BorderStroke(1.dp, AccentOrange.copy(alpha = 0.65f)),
+                  modifier = Modifier.fillMaxWidth()
                 ) {
-                  Column(modifier = Modifier.weight(1f)) {
-                    Text("Payment Management → PayPur Gateway", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
-                    Text("PayPur is the sole active checkout gateway. Direct UPI, PayU, and Razorpay are retired (HTTP 410).", fontSize = 11.sp, color = TextSecondary)
-                  }
-                  Surface(
-                    color = if (payPurCfg.paypur_enabled) StatusGreen.copy(alpha = 0.15f) else AccentOrange.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(6.dp)
-                  ) {
-                    Text(
-                      if (payPurCfg.paypur_enabled) "PAYPUR LIVE" else "PAYPUR STANDBY",
-                      color = if (payPurCfg.paypur_enabled) StatusGreen else AccentOrange,
-                      fontSize = 11.sp,
-                      fontWeight = FontWeight.Bold,
-                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                  }
+                  Text(
+                    "CHECKOUT DISABLED · VERIFICATION REQUIRED",
+                    color = AccentOrange,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(10.dp)
+                  )
                 }
                 HorizontalDivider(color = CardBorder)
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                  Text("Primary Gateway", fontSize = 12.sp, color = TextSecondary)
-                  Text(payPurCfg.primary_gateway.ifBlank { "PAYPUR" }, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = PrimaryTeal)
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                  Text("PAYPUR_ENABLED", fontSize = 12.sp, color = TextSecondary)
-                  Text(
-                    if (payPurCfg.paypur_enabled) "true" else "false",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (payPurCfg.paypur_enabled) StatusGreen else AccentOrange
-                  )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                  Text("API Key / Signing Secret", fontSize = 12.sp, color = TextSecondary)
-                  Text(
-                    "${if (payPurCfg.api_key_configured) "Key OK (${payPurCfg.masked_api_key})" else "Key Missing"} • ${if (payPurCfg.signing_secret_configured) "Secret OK" else "Secret Missing"}",
-                    fontSize = 11.sp,
-                    color = TextPrimary
-                  )
-                }
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                  Text("Legacy Gateways (Razorpay / PayU / Direct UPI)", fontSize = 12.sp, color = TextSecondary)
-                  Text("Read-Only Archive (410)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = TextMuted)
-                }
-
+                val status = razorpayStatus
+                PaymentReadinessRow("Gateway", status?.gateway ?: "Razorpay")
+                PaymentReadinessRow("Merchant credentials", if (status?.merchant_configured == true) "Configured on server" else "Not verified / missing", if (status?.merchant_configured == true) StatusGreen else AccentOrange)
+                readinessRow("Key ID", if (status?.key_id_present == true) "Present (masked)" else "Missing", if (status?.key_id_present == true) StatusGreen else AccentOrange)
+                readinessRow("Key secret", if (status?.key_secret_present == true) "Present (server-side)" else "Missing", if (status?.key_secret_present == true) StatusGreen else AccentOrange)
+                readinessRow("Environment", status?.mode ?: "Checking…")
+                status?.notice?.takeIf { it.isNotBlank() }?.let { readinessRow("Server notice", it, TextSecondary) }
+                status?.supported_methods?.takeIf { it.isNotEmpty() }?.let { readinessRow("Supported methods", it.joinToString(" · "), TextSecondary) }
                 OutlinedButton(
-                  onClick = {
-                    isRefreshingPayPur = true
-                    payPurErrorMessage = null
-                    adminScope.launch {
-                      RoamingRepository.fetchAdminPayPurConfigWithBackend()
-                        .onFailure { payPurErrorMessage = it.message }
-                      RoamingRepository.fetchAdminPayPurTransactionsWithBackend()
-                        .onFailure { payPurErrorMessage = it.message }
-                      isRefreshingPayPur = false
-                    }
-                  },
-                  enabled = !isRefreshingPayPur,
+                  onClick = { refreshRazorpayStatus() },
+                  enabled = !isRefreshingRazorpay,
                   border = androidx.compose.foundation.BorderStroke(1.dp, PrimaryTeal),
-                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_paypur_refresh_btn")
+                  modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_razorpay_refresh_btn")
                 ) {
-                  Text(
-                    if (isRefreshingPayPur) "Refreshing PayPur Status..." else "Refresh PayPur Config & Transactions",
-                    color = PrimaryTeal,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                  )
+                  Text(if (isRefreshingRazorpay) "Checking Razorpay readiness…" else "Refresh Razorpay readiness", color = PrimaryTeal, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
-
-                payPurStatusMessage?.let { msg ->
-                  Surface(
-                    color = StatusGreen.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusGreen)
-                  ) {
-                    Text(msg, fontSize = 11.sp, color = StatusGreen, modifier = Modifier.padding(8.dp))
-                  }
-                }
-                payPurErrorMessage?.let { err ->
-                  Surface(
-                    color = StatusRed.copy(alpha = 0.14f),
-                    shape = RoundedCornerShape(8.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, StatusRed)
-                  ) {
-                    Text(err, fontSize = 11.sp, color = StatusRed, modifier = Modifier.padding(8.dp))
-                  }
-                }
-
-                if (payPurTxns.isNotEmpty()) {
-                  HorizontalDivider(color = CardBorder)
-                  Text("Recent PayPur Transactions (${payPurTxns.size})", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = TextPrimary)
-                  payPurTxns.take(10).forEach { ppTx ->
-                    val ppUpper = ppTx.status.uppercase()
-                    val isPending = ppUpper in setOf("INITIATED", "PENDING")
-                    Surface(
-                      color = DarkNavyBg,
-                      shape = RoundedCornerShape(10.dp),
-                      border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        if (ppUpper == "SUCCESS" || ppUpper == "PAID") StatusGreen.copy(alpha = 0.45f) else AccentOrange.copy(alpha = 0.45f)
-                      ),
-                      modifier = Modifier.fillMaxWidth().testTag("admin_paypur_txn_${ppTx.order_id}")
-                    ) {
-                      Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                          Text(ppTx.order_id, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TextPrimary)
-                          Text("₹${ppTx.amount_inr.toInt()} • $ppUpper", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = if (ppUpper == "SUCCESS") StatusGreen else AccentOrange)
-                        }
-                        Text("Booking: ${ppTx.booking_id} • Verification: ${ppTx.verification_status}", fontSize = 11.sp, color = TextSecondary)
-                        if (isPending) {
-                          Button(
-                            onClick = {
-                              reconcilingOrderId = ppTx.order_id
-                              payPurStatusMessage = null
-                              payPurErrorMessage = null
-                              adminScope.launch {
-                                RoamingRepository.reconcileAdminPayPurWithBackend(ppTx.order_id)
-                                  .onSuccess { res ->
-                                    payPurStatusMessage = "PayPur ${ppTx.order_id}: ${res.status} (booking: ${res.booking_status ?: "unchanged"})"
-                                  }
-                                  .onFailure { err ->
-                                    payPurErrorMessage = err.message ?: "PayPur reconciliation failed."
-                                  }
-                                reconcilingOrderId = null
-                              }
-                            },
-                            enabled = reconcilingOrderId == null,
-                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryTeal),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                          ) {
-                            Text(
-                              if (reconcilingOrderId == ppTx.order_id) "Verifying with PayPur..." else "Reconcile via PayPur Merchant Status",
-                              color = DarkNavyBg,
-                              fontWeight = FontWeight.Bold,
-                              fontSize = 12.sp
-                            )
-                          }
-                        }
-                      }
-                    }
+                razorpayError?.let { err ->
+                  Surface(color = StatusRed.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp), border = androidx.compose.foundation.BorderStroke(1.dp, StatusRed), modifier = Modifier.fillMaxWidth()) {
+                    Text(err, fontSize = 11.sp, color = StatusRed, modifier = Modifier.padding(10.dp))
                   }
                 }
               }
@@ -2121,7 +2032,7 @@ fun AdminPortalScreen(
                 modifier = Modifier.fillMaxWidth()
               ) {
                 Text(
-                  "Historical Direct UPI & Razorpay records are preserved read-only for financial audit. All new payments settle exclusively via PayPur.",
+                  "Historical payment records are preserved read-only for financial audit. New checkout is reserved for Razorpay and remains disabled until secure production verification is complete.",
                   color = PrimaryTeal,
                   fontSize = 11.sp,
                   fontWeight = FontWeight.SemiBold,

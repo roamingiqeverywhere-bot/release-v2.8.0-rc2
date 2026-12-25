@@ -292,3 +292,10 @@ test("destination results expose guide details and only offer routing for verifi
   assert.match(body, /d\.opening_hours/);
   assert.match(body, /d\.best_time/);
 });
+
+
+test("request timeout messaging uses seconds and map tiles have a fallback", () => {
+  assert.match(source, /Math\.round\(timeoutMs\/1000\)/);
+  assert.match(source, /destinationTileFallbackAttempted/);
+  assert.match(source, /setDestinationMapLayer\("voyager"\)/);
+});

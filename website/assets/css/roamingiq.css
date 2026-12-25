@@ -336,3 +336,17 @@ body{background:#fff;color:#172b3a}
 @media(max-width:991.98px){.destination-map-results{max-height:480px}}
 @media(max-width:575.98px){.destination-map-search{padding:7px;border-radius:16px}.destination-map-search .form-control{min-height:48px}.destination-map-results{max-height:none}.destination-result-card{padding:14px}.destination-results-heading{align-items:flex-start;flex-direction:column;gap:2px}}
 @media(prefers-reduced-motion:reduce){.destination-result-card{transition:none}}
+
+/* Mobile reliability and legibility corrections from release-device QA */
+@media(max-width:767.98px){
+ .hero-section{overflow:hidden}
+ .hero-shade{background:linear-gradient(90deg,rgba(10,27,39,.88),rgba(10,27,39,.62)),linear-gradient(0deg,rgba(10,27,39,.48),rgba(10,27,39,.12))}
+ .hero-section h1,.hero-section .hero-lead{color:#fff;text-shadow:0 2px 12px rgba(0,0,0,.48)}
+ .hero-section h1 em{color:#ffc17c}
+ body.admin-portal-open #adminModal .admin-main{padding:12px!important}
+ body.admin-portal-open #adminModal .admin-card{width:100%;padding:16px!important;overflow-wrap:anywhere}
+ body.admin-portal-open #adminModal .admin-card .row{--bs-gutter-x:1rem}
+ body.admin-portal-open #adminModal .admin-card .table-responsive{display:block;width:100%;max-width:100%;overflow-x:auto}
+ body.admin-portal-open #adminModal .admin-card .d-flex{min-width:0;flex-wrap:wrap}
+ body.admin-portal-open #adminModal .admin-card [class*="col-"]{min-width:0}
+}
