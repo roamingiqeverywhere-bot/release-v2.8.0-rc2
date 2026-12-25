@@ -85,21 +85,11 @@ async function openPaidDestinationGuide(id,name){
  catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+'</div><p class="small text-muted">An active daily, monthly, 6-month or annual itinerary pass is required for full guides.</p><a class="btn btn-brand" href="#itinerary-plans" data-bs-dismiss="modal">View itinerary passes</a>';}
 }
 
-const destinationGeocodeCache=new Map();
-async function resolveDestinationCoords(item, searchTerm=""){
- const knownLat=Number(item.latitude??item.lat),knownLng=Number(item.longitude??item.lng);
- if(Number.isFinite(knownLat)&&Number.isFinite(knownLng)&&Math.abs(knownLat)<=90&&Math.abs(knownLng)<=180)return [knownLat,knownLng];
- const query=[searchTerm||item.name,item.state,item.country||"India"].filter(Boolean).join(", ");
- if(!query)return null;
- if(destinationGeocodeCache.has(query))return destinationGeocodeCache.get(query);
- try{
-  const response=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(query),{headers:{Accept:"application/json"}});
-  if(!response.ok)return null;
-  const rows=await response.json(),hit=rows?.[0];if(!hit)return null;
-  const coords=[Number(hit.lat),Number(hit.lon)];
-  if(!Number.isFinite(coords[0])||!Number.isFinite(coords[1]))return null;
-  destinationGeocodeCache.set(query,coords);return coords;
- }catch(error){console.warn("Destination geocoding unavailable",error);return null;}
+function resolveDestinationCoords(item){
+ const lat=Number(item.latitude??item.lat),lng=Number(item.longitude??item.lng);
+ if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return null;
+ if(lat===0&&lng===0)return null;
+ return [lat,lng];
 }
 async function routeToMapPoint(lat,lng){
  const status=$("#destinationMapStatus"),map=ensureDestinationMap();if(!navigator.geolocation){if(status)status.textContent="Location is not supported by this browser.";return;}
@@ -135,9 +125,9 @@ async function searchDestinationMap(query=""){
   const map=ensureDestinationMap();
   if(map){
    destinationMapMarkers.forEach(marker=>map.removeLayer(marker));destinationMapMarkers=[];
-   const bounds=[],mapRows=rows.filter(x=>x.latitude!=null&&x.longitude!=null||x.map_query||x.name).slice(0,40);
+   const bounds=[],mapRows=rows.filter(x=>resolveDestinationCoords(x)).slice(0,60);
    for(const item of mapRows){
-    const coords=await resolveDestinationCoords(item,item.map_query||item.name||"");
+    const coords=resolveDestinationCoords(item);
     if(!coords)continue;
     const [lat,lng]=coords;
     const label=item.name||"RoamingIQ place",area=[item.location_label,item.destination_name,item.state,item.country].filter(Boolean).join(", ");
