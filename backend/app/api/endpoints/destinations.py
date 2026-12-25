@@ -124,12 +124,57 @@ async def list_destinations_catalog(
     }
 
 
+
+@router.post("/admin/seed-android", dependencies=[Depends(require_admin_key)])
+async def admin_seed_android_destinations(admin_auth: Dict[str, Any] = Depends(require_admin_key)):
+    """Idempotently import the Android app's curated destination records and day-wise guides."""
+    from ....scripts.seed_android_curated_destinations import seed_android_curated_destinations
+    result = seed_android_curated_destinations()
+    actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
+    log_security_event("ANDROID_DESTINATIONS_IMPORTED", actor_id, "ADMIN", "SUCCESS",
+                       f"Imported {result.get('imported_count', 0)} Android destination guides")
+    return result
+
+
+@router.get("/guides/{dest_id}")
+async def get_paid_destination_guide(dest_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Detailed curated itineraries are available only to active itinerary-pass holders or admins."""
+    user_id = str(current_user.get("user_id") or "").strip()
+    role = str(current_user.get("role") or "").upper()
+    allowed = role in ("ADMIN", "SUPERADMIN")
+    if not allowed:
+        if not user_id:
+            raise HTTPException(status_code=401, detail="Sign in to access destination itineraries.")
+        now = time.time()
+        with connect() as c:
+            sub = c.execute("SELECT status, expires_at FROM user_subscriptions WHERE user_id=?", (user_id,)).fetchone()
+            if sub:
+                item = dict(sub)
+                allowed = str(item.get("status") or "").upper() == "ACTIVE" and float(item.get("expires_at") or 0) > now
+            if not allowed:
+                rows = c.execute("SELECT plan_id, granted_at FROM membership_entitlements WHERE user_id=? AND UPPER(status)='ACTIVE'", (user_id,)).fetchall()
+                fallback_days = {"plan_daily": 1, "plan_monthly": 30, "plan_six_month": 180, "plan_yearly": 365}
+                for row in rows:
+                    item = dict(row)
+                    plan = c.execute("SELECT duration_days FROM membership_plans WHERE plan_id=?", (item.get("plan_id"),)).fetchone()
+                    days = int(plan["duration_days"] if plan else fallback_days.get(str(item.get("plan_id") or ""), 0))
+                    if days > 0 and float(item.get("granted_at") or 0) + days * 86400 > now:
+                        allowed = True
+                        break
+    if not allowed:
+        raise HTTPException(status_code=403, detail="An active RoamingIQ itinerary pass is required to unlock the full destination guide.")
+    destination = destination_service.get_by_id_or_slug(dest_id, include_drafts=role in ("ADMIN", "SUPERADMIN"), include_guide=True)
+    if not destination:
+        raise HTTPException(status_code=404, detail="Published destination guide not found.")
+    return {"status": "SUCCESS", "destination": destination, "guide": destination.get("guide") or {}}
+
+
 @router.post("/admin/seed-india", dependencies=[Depends(require_admin_key)])
 async def admin_seed_india_destinations(
     admin_auth: Dict[str, Any] = Depends(require_admin_key),
 ):
     """Admin-only endpoint to seed the 30 popular India destinations idempotently."""
-    from ...scripts.seed_destinations import seed_30_india_destinations
+    from ....scripts.seed_destinations import seed_30_india_destinations
     count = seed_30_india_destinations()
     actor_id = (admin_auth.get("sub") or "admin") if isinstance(admin_auth, dict) else "admin"
     log_security_event(

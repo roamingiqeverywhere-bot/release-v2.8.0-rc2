@@ -25,7 +25,7 @@ def _safe_json_list(raw: Any) -> List[Any]:
         return []
 
 
-def _row_to_destination(row: Any) -> Dict[str, Any]:
+def _row_to_destination(row: Any, include_guide: bool = False) -> Dict[str, Any]:
     d = dict(row)
     categories = _safe_json_list(d.get("categories_json"))
     primary_category = str(categories[0]) if categories else "Explore"
@@ -75,6 +75,7 @@ def _row_to_destination(row: Any) -> Dict[str, Any]:
         "is_published": bool(d.get("is_published", 0)) and (d.get("status") or "PUBLISHED").upper() == "PUBLISHED",
         "created_at": d.get("created_at"),
         "updated_at": d.get("updated_at"),
+        **({"guide": (json.loads(d.get("guide_json") or "{}") if isinstance(d.get("guide_json"), str) else (d.get("guide_json") or {}))} if include_guide else {}),
     }
 
 
@@ -121,6 +122,7 @@ class DestinationKnowledgeService:
             is_published INTEGER NOT NULL DEFAULT 0,
             avg_cost_per_day_inr INTEGER NOT NULL DEFAULT 2500,
             rating REAL NOT NULL DEFAULT 4.6,
+            guide_json TEXT NOT NULL DEFAULT '{}',
             created_at REAL NOT NULL,
             updated_at REAL NOT NULL
         )
@@ -130,6 +132,8 @@ class DestinationKnowledgeService:
             c.execute("ALTER TABLE destinations ADD COLUMN avg_cost_per_day_inr INTEGER NOT NULL DEFAULT 2500")
         if "rating" not in existing_cols:
             c.execute("ALTER TABLE destinations ADD COLUMN rating REAL NOT NULL DEFAULT 4.6")
+        if "guide_json" not in existing_cols:
+            c.execute("ALTER TABLE destinations ADD COLUMN guide_json TEXT NOT NULL DEFAULT '{}' ")
         seed_fresh_start_destinations(c)
 
     def list_destinations(
@@ -180,7 +184,7 @@ class DestinationKnowledgeService:
         items, _ = self.list_destinations(include_drafts=include_drafts, limit=200, offset=0)
         return items
 
-    def get_by_id_or_slug(self, identifier: str, include_drafts: bool = False) -> Optional[Dict[str, Any]]:
+    def get_by_id_or_slug(self, identifier: str, include_drafts: bool = False, include_guide: bool = False) -> Optional[Dict[str, Any]]:
         key = (identifier or "").strip()
         if not key:
             return None
@@ -203,7 +207,7 @@ class DestinationKnowledgeService:
                 ).fetchone()
         if not row:
             return None
-        dest = _row_to_destination(row)
+        dest = _row_to_destination(row, include_guide=include_guide)
         if not include_drafts and (dest["status"] != "PUBLISHED" or not dest["is_published"]):
             return None
         return dest
@@ -311,8 +315,8 @@ class DestinationKnowledgeService:
                     gallery_json, top_attractions_json, famous_foods_json, popular_stay_areas_json,
                     best_seasons, weather_notes, local_experiences_json, transport_access,
                     safety_tips_json, source_url, license_attribution, verified_date,
-                    status, review_status, is_published, avg_cost_per_day_inr, rating, created_at, updated_at
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    status, review_status, is_published, avg_cost_per_day_inr, rating, guide_json, created_at, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
                 (
                     dest_id,
@@ -346,6 +350,7 @@ class DestinationKnowledgeService:
                     is_published,
                     avg_cost_per_day_inr,
                     rating_val,
+                    json.dumps(payload.get("guide") or {}, ensure_ascii=False),
                     created_at,
                     now,
                 ),
@@ -355,7 +360,7 @@ class DestinationKnowledgeService:
         return _row_to_destination(saved)
 
     def update_destination(self, dest_id: str, updated_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        existing = self.get_by_id_or_slug(dest_id, include_drafts=True)
+        existing = self.get_by_id_or_slug(dest_id, include_drafts=True, include_guide=True)
         if not existing:
             return None
         merged = {**existing, **updated_data}
