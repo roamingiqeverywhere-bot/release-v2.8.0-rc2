@@ -67,7 +67,14 @@ function renderExploreDestinations(rows){
  grid.innerHTML=cards.length?cards.map((d,i)=>{const name=d.name||"Explore India",image=d.cover_image_url||d.image_url||"",tag=d.category||"DESTINATION GUIDE",description=d.overview||d.short_description||d.description||"Explore local highlights and curated travel information.";return '<a class="destination-card" href="#trips" data-destination="'+esc(name)+'" style="'+(image?'background-image:url(&quot;'+esc(image)+'&quot;)':'')+'"><div><span>'+esc(String(tag).toUpperCase())+'</span><h3>'+esc(name)+'</h3><p>'+esc(description.slice(0,92))+(description.length>92?"…":"")+'</p></div><i class="bi bi-arrow-up-right-circle"></i></a>'}).join(""):'<div class="destination-loading">Published destination guides will appear here when added in Admin CMS.</div>';
 }
 
-function renderDestinationMapResults(rows){const host=$("#destinationMapResults");if(!host)return;host.innerHTML=rows.length?rows.map(d=>{const name=d.name||"Destination",location=[d.state,d.country].filter(Boolean).join(", "),highlights=(d.highlights||d.top_attractions||[]).slice(0,4);return '<article class="destination-result-card"><div class="d-flex justify-content-between gap-2 align-items-start"><div><h5>'+esc(name)+'</h5><small class="text-muted">'+esc(location||"India")+'</small></div><span class="badge text-bg-light">'+esc(d.category||"Explore")+'</span></div><p>'+esc(d.overview||d.description||"RoamingIQ destination guide.")+'</p>'+(highlights.length?'<ul class="small mb-2">'+highlights.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"")+'<div class="small text-muted">'+(d.best_seasons?'Best season: '+esc(d.best_seasons)+' · ':"")+(d.avg_cost_per_day_inr?'Guide budget from '+money(d.avg_cost_per_day_inr)+'/day':"")+'</div><button type="button" class="btn btn-sm btn-outline-dark mt-3" data-destination-guide="'+esc(d.id)+'" data-destination-name="'+esc(name)+'">Open full destination guide</button></article>'}).join(""):'<div class="alert alert-light mb-0">No published RoamingIQ guide matches this search yet. Try a nearby destination or submit a custom trip request.</div>';}
+function renderDestinationMapResults(rows){
+ const host=$("#destinationMapResults");if(!host)return;
+ host.innerHTML=rows.length?rows.map(d=>{
+  const attraction=d.type==="attraction",name=d.name||"Place",location=[d.location_label,d.destination_name,d.state,d.country].filter(Boolean).join(", "),guideId=attraction?d.destination_id:d.id,guideName=attraction?(d.destination_name||name):name;
+  const meta=[d.category,d.visit_duration,d.entry_fee,d.opening_hours].filter(Boolean).join(" · ");
+  return '<article class="destination-result-card"><div class="d-flex justify-content-between gap-2 align-items-start"><div><h5>'+esc(name)+'</h5><small class="text-muted">'+esc(location||"Location details in RoamingIQ guide")+'</small></div><span class="badge text-bg-light">'+esc(attraction?(d.category||"Attraction"):"Destination")+'</span></div><p>'+esc(d.description||"Explore this RoamingIQ-curated place.")+'</p>'+(meta?'<div class="small text-muted">'+esc(meta)+'</div>':"")+(d.best_time?'<div class="small text-muted mt-1">Best time: '+esc(d.best_time)+'</div>':"")+'<button type="button" class="btn btn-sm btn-outline-dark mt-3" data-destination-guide="'+esc(guideId||"")+'" data-destination-name="'+esc(guideName)+'">Open full destination guide</button></article>';
+ }).join(""):'<div class="alert alert-light mb-0">No matching RoamingIQ destination or attraction was found. Try another place name or landmark.</div>';
+}
 
 async function openPaidDestinationGuide(id,name){
  const host=$("#destinationGuideContent"),title=$("#destinationGuideTitle");if(title)title.textContent=name+" · Full guide";
@@ -110,27 +117,41 @@ async function routeToMapPoint(lat,lng){
  },error=>{if(status)status.textContent=error.code===1?"Allow location access to calculate a route.":"Could not get your current location.";},{enableHighAccuracy:true,timeout:12000,maximumAge:60000});
 }
 async function searchDestinationMap(query=""){
- const host=$("#destinationMapResults");if(host)host.innerHTML='<p class="text-muted">Searching RoamingIQ guides and live OpenStreetMap places…</p>';
+ const host=$("#destinationMapResults"),status=$("#destinationMapStatus");
+ if(host)host.innerHTML='<p class="text-muted">Searching RoamingIQ database…</p>';
+ if(status)status.textContent="Searching curated destinations and attractions";
  try{
-  const d=await api("/destinations/catalog?page=1&limit=50"+(query?"&search="+encodeURIComponent(query):""),{auth:false});
-  const rows=d.destinations||[];renderDestinationMapResults(rows);renderExploreDestinations(rows);
-  const map=ensureDestinationMap();if(map){destinationMapMarkers.forEach(m=>map.removeLayer(m));destinationMapMarkers=[];}
-  const bounds=[];
-  if(map)for(const item of rows.filter(x=>x.latitude!=null&&x.longitude!=null).slice(0,30)){
-   const coords=await resolveDestinationCoords(item);if(!coords)continue;const [lat,lng]=coords;
-   destinationMapMarkers.push(L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(item.name)+"</strong><br>"+esc([item.district,item.state,item.country].filter(Boolean).join(", ")||"India")+"<br><span>RoamingIQ destination guide · database coordinates</span>"));bounds.push(coords);
+  let rows=[],destinationRows=[];
+  if(query.trim()){
+   const response=await api("/destinations/places/search?q="+encodeURIComponent(query.trim())+"&limit=60",{auth:false});
+   rows=response.results||[];
+   destinationRows=rows.filter(x=>x.type==="destination").map(x=>x.destination||x);
+  }else{
+   const response=await api("/destinations/catalog?page=1&limit=50",{auth:false});
+   destinationRows=response.destinations||[];
+   rows=destinationRows.map(x=>({...x,type:"destination"}));
   }
-  if(query&&query.trim().length>=2){
-   const response=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&namedetails=1&limit=8&q="+encodeURIComponent(query.trim()),{headers:{Accept:"application/json"}});
-   const live=response.ok?await response.json():[];
-   if(Array.isArray(live)&&live.length&&host){
-    const cards=live.map(p=>{const lat=Number(p.lat),lng=Number(p.lon),name=p.name||p.namedetails?.name||String(p.display_name||"").split(",")[0]||"Place",address=p.display_name||"Address not provided",category=[p.type,p.addresstype].filter(Boolean).join(" · "),mapUrl="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(lat+","+lng);return '<article class="destination-result-card"><div class="d-flex justify-content-between gap-2 align-items-start"><div><h5>'+esc(name)+'</h5><small class="text-muted">'+esc(address)+'</small></div><span class="badge text-bg-light">Live place</span></div><p class="small mb-2">'+esc(category||"OpenStreetMap place search")+'</p><div class="small text-muted">Coordinates: '+lat.toFixed(6)+', '+lng.toFixed(6)+'</div><div class="d-flex flex-wrap gap-2 mt-3"><a class="btn btn-sm btn-outline-dark" href="'+esc(mapUrl)+'" target="_blank" rel="noopener noreferrer">Open exact location</a><button class="btn btn-sm btn-brand" type="button" data-map-route-to="'+lat+','+lng+'">Route from my location</button></div></article>'}).join("");
-    host.insertAdjacentHTML("beforeend",'<h6 class="mt-3 mb-2">Live places from OpenStreetMap</h6>'+cards);
+  renderDestinationMapResults(rows);renderExploreDestinations(destinationRows);
+  const map=ensureDestinationMap();
+  if(map){
+   destinationMapMarkers.forEach(marker=>map.removeLayer(marker));destinationMapMarkers=[];
+   const bounds=[],mapRows=rows.filter(x=>x.latitude!=null&&x.longitude!=null||x.map_query||x.name).slice(0,40);
+   for(const item of mapRows){
+    const coords=await resolveDestinationCoords(item,item.map_query||item.name||"");
+    if(!coords)continue;
+    const [lat,lng]=coords;
+    const label=item.name||"RoamingIQ place",area=[item.location_label,item.destination_name,item.state,item.country].filter(Boolean).join(", ");
+    const marker=L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(label)+"</strong><br>"+esc(area||"RoamingIQ destination")+(item.type==="attraction"?"<br><span>"+esc(item.category||"Attraction")+"</span>":""));
+    destinationMapMarkers.push(marker);bounds.push(coords);
    }
-   if(map&&Array.isArray(live))for(const p of live){const lat=Number(p.lat),lng=Number(p.lon);if(!Number.isFinite(lat)||!Number.isFinite(lng))continue;const name=p.name||String(p.display_name||"").split(",")[0]||"Place";destinationMapMarkers.push(L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(name)+"</strong><br>"+esc(p.display_name||"")+"<br><small>Live OpenStreetMap result</small>"));bounds.push([lat,lng]);}
+   if(bounds.length)map.fitBounds(bounds,{padding:[28,28],maxZoom:query?13:8});
+   else map.setView([20.5937,78.9629],4);
   }
-  if(map&&bounds.length)map.fitBounds(bounds,{padding:[28,28],maxZoom:query?14:8});else if(map&&query)map.setView([20.5937,78.9629],4);
- }catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+' <button type="button" class="btn btn-sm btn-outline-dark" id="retryDestinationMap">Retry</button></div>';}
+  if(status)status.textContent=rows.length?rows.length+" RoamingIQ place results":"No matching RoamingIQ places";
+ }catch(e){
+  if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+' <button type="button" class="btn btn-sm btn-outline-dark" id="retryDestinationMap">Retry</button></div>';
+  if(status)status.textContent="Place search unavailable";
+ }
 }
 
 async function loadPackages(){
