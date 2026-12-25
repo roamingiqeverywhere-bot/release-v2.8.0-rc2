@@ -236,6 +236,17 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attractions[0]["latitude"], 15.2993)
         self.assertEqual(attractions[0]["longitude"], 74.1240)
 
+    def test_destination_detail_includes_full_curated_guide_payload(self):
+        from backend.app.services.destination_service import destination_service
+        full_guide = {"rich_attractions": [{"name": "Kankaleshwar Temple"}],
+                      "day_itinerary": [{"day_number": 1, "title": "Beed heritage"}]}
+        with patch.object(destination_service, "get_by_id_or_slug",
+                          return_value={"id": "dest_beed", "guide": full_guide}) as lookup:
+            result = destination_service.get_destination("dest_beed")
+        lookup.assert_called_once_with("dest_beed", include_drafts=True, include_guide=True)
+        self.assertEqual(result["guide"]["rich_attractions"][0]["name"], "Kankaleshwar Temple")
+        self.assertEqual(result["guide"]["day_itinerary"][0]["day_number"], 1)
+
     def test_android_catalog_sync_imports_missing_without_overwriting_existing(self):
         payload = {"destinations": [
             {"id": "dest_existing", "name": "Existing", "guide": {"rich_attractions": []}},
