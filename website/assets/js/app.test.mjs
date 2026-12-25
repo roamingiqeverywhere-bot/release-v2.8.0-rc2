@@ -304,3 +304,10 @@ test("destination map reports tile loading failures instead of silently showing 
   assert.match(source, /Map tiles could not be loaded/);
   assert.match(source, /destinationTileLayer\.on\("load"/);
 });
+
+
+test("destination search falls back to the live legacy endpoint when place search is unavailable", () => {
+  assert.match(source, /\/destinations\?search=/);
+  assert.match(source, /Array\.isArray\(legacy\)\?legacy/);
+  assert.match(source, /\/destinations\/"\+encodeURIComponent\(id\)/);
+});
