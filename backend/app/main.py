@@ -58,6 +58,7 @@ import time
 from .core.config import settings
 from .core.db import (
     init_db,
+    connect,
     get_database_status,
     validate_database_engine,
     is_database_ready,
@@ -98,6 +99,16 @@ async def lifespan(app_instance: FastAPI):
             bus_route_service.ensure_tables()
         except Exception:
             pass
+    # Ensure the guide payload column exists before the catalogue importer writes it.
+    # This additive guard is idempotent and is needed when an older production database
+    # has not yet received migration 020/20261225_android_destination_guides.sql.
+    if is_production_environment():
+        try:
+            with connect() as db:
+                db.execute("ALTER TABLE destinations ADD COLUMN IF NOT EXISTS guide_json TEXT NOT NULL DEFAULT '{}'")
+        except Exception:
+            logger.exception("Destination guide schema check failed")
+
     # Synchronize missing Android-curated destination guides into the live DB.
     # Existing CMS records are never overwritten by this import.
     try:
