@@ -2,6 +2,7 @@ import os
 import tempfile
 import time
 import unittest
+from datetime import date, timedelta
 
 from backend.app.core.config import settings
 from backend.app.core.db import init_db, connect
@@ -93,7 +94,7 @@ class TestStrategicProductTransformation(unittest.IsolatedAsyncioTestCase):
             duration_days=3,
             duration_nights=2,
             inclusions=["All Meals", "Houseboat Stay"],
-            departure_dates=["2026-12-10", "2026-12-24"],
+            departure_dates=[(date.today() + timedelta(days=14)).isoformat(), (date.today() + timedelta(days=28)).isoformat()],
             itinerary=[
                 {"day": 1, "title": "Arrival and houseboat check-in", "activities": ["Backwater cruise"]},
                 {"day": 2, "title": "Village exploration", "activities": ["Local village visit"]},
