@@ -1,13 +1,16 @@
 #!/bin/bash
 # ==============================================================================
-# RoamingIQ 2.0 — Google Cloud Run Deployment Script
-# Run directly from Google Cloud Shell in your web browser:
+# RoamingIQ — Google Cloud Run deployment
+#
+# Run from Google Cloud Shell:
 # https://shell.cloud.google.com/
-# No local PC required.
+#
+# This deploys the existing backend source. It does not create, print, or
+# replace application secrets. Verify required Secret Manager bindings on the
+# Cloud Run service before relying on production features.
 # ==============================================================================
-set -e
+set -Eeuo pipefail
 
-# Always build from this script's directory so --source . uses backend/Dockerfile.
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
@@ -21,13 +24,19 @@ echo " Deploying RoamingIQ Backend to Google Cloud Run"
 echo " Project: $PROJECT_ID | Region: $REGION"
 echo "=========================================================="
 
-echo "[1/4] Setting active GCP project..."
+echo "[1/5] Checking Google Cloud authentication..."
+gcloud auth list --filter=status:ACTIVE --format='value(account)' | grep -q . || {
+  echo "ERROR: No active gcloud account. Run 'gcloud auth login' first."
+  exit 1
+}
+
+echo "[2/5] Setting active GCP project..."
 gcloud config set project "$PROJECT_ID"
 
-echo "[2/4] Enabling required Google Cloud APIs..."
+echo "[3/5] Enabling required Google Cloud APIs..."
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com
 
-echo "[3/4] Deploying to Cloud Run from container source..."
+echo "[4/5] Deploying backend source to Cloud Run..."
 gcloud run deploy "$SERVICE_NAME" \
   --source . \
   --region "$REGION" \
@@ -40,14 +49,19 @@ gcloud run deploy "$SERVICE_NAME" \
   --min-instances 0 \
   --max-instances 10
 
-echo "[4/4] Verifying live service health..."
-SERVICE_URL=$(gcloud run services describe "$SERVICE_NAME" --region "$REGION" --format 'value(status.url)')
-echo "Backend Live URL: $SERVICE_URL"
+SERVICE_URL="$(gcloud run services describe "$SERVICE_NAME" --region "$REGION" --format='value(status.url)')"
+if [[ -z "$SERVICE_URL" ]]; then
+  echo "ERROR: Cloud Run did not return a service URL."
+  exit 1
+fi
 
-echo "Checking /health endpoint..."
-curl -s "$SERVICE_URL/health" || true
-echo ""
+echo "[5/5] Running live API smoke tests against $SERVICE_URL ..."
+# The smoke test checks /api/v1/health, the public catalogue, the website's
+# curated place-search route, and the public guide route, plus other read-only
+# API and authorization checks. It exits non-zero on any failed check.
+python3 scripts/smoke_test.py --base-url "$SERVICE_URL"
+
 echo "=========================================================="
-echo " Cloud Run deployment successful!"
-echo " Note: Ensure secrets (JWT_SECRET_KEY, CLOUDINARY_URL, GEMINI_API_KEY, etc.) are configured in Cloud Run."
+echo " Cloud Run deployment and live API smoke tests passed."
+echo " Service URL: $SERVICE_URL"
 echo "=========================================================="
