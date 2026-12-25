@@ -400,7 +400,7 @@ async def get_admin_dashboard_summary():
         "total_bookings_count": total_bookings,
         "confirmed_bookings_count": confirmed_bookings,
         "active_verified_operators": approved_operators,
-        "verified_ledger_credits_inr": verified_ledger_credits,
+        "ledger_credit_total_inr": verified_ledger_credits,
         "summary_source": "read_only_database_aggregates",
     }
 
