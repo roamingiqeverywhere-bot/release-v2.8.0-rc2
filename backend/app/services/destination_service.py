@@ -360,7 +360,7 @@ class DestinationKnowledgeService:
         return _row_to_destination(saved)
 
     def update_destination(self, dest_id: str, updated_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        existing = self.get_by_id_or_slug(dest_id, include_drafts=True)
+        existing = self.get_by_id_or_slug(dest_id, include_drafts=True, include_guide=True)
         if not existing:
             return None
         merged = {**existing, **updated_data}
