@@ -56,8 +56,10 @@ function normalizePackageResponse(payload){
  return rows;
 }
 
-let destinationMapInstance=null,destinationMapMarkers=[];
-function ensureDestinationMap(){const host=$("#destinationMap");if(!host||!window.L)return null;if(!destinationMapInstance){destinationMapInstance=L.map(host,{scrollWheelZoom:false}).setView([20.5937,78.9629],4);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(destinationMapInstance);}setTimeout(()=>destinationMapInstance?.invalidateSize(),120);return destinationMapInstance;}
+let destinationMapInstance=null,destinationMapMarkers=[],destinationTileLayer=null;
+const destinationMapLayers={street:"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",terrain:"https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",voyager:"https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png"};
+function setDestinationMapLayer(style){if(!destinationMapInstance||!window.L)return;const url=destinationMapLayers[style]||destinationMapLayers.street;if(destinationTileLayer)destinationMapInstance.removeLayer(destinationTileLayer);destinationTileLayer=L.tileLayer(url,{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(destinationMapInstance);}
+function ensureDestinationMap(){const host=$("#destinationMap");if(!host||!window.L)return null;if(!destinationMapInstance){destinationMapInstance=L.map(host,{scrollWheelZoom:false}).setView([20.5937,78.9629],4);setDestinationMapLayer($("#destinationMapLayer")?.value||"street");}setTimeout(()=>destinationMapInstance?.invalidateSize(),120);return destinationMapInstance;}
 
 function renderExploreDestinations(rows){
  const grid=$("#exploreDestinationGrid");if(!grid)return;
@@ -93,29 +95,28 @@ async function resolveDestinationCoords(item, searchTerm=""){
  }catch(error){console.warn("Destination geocoding unavailable",error);return null;}
 }
 async function searchDestinationMap(query=""){
- const host=$("#destinationMapResults");if(host)host.innerHTML='<p class="text-muted">Searching RoamingIQ destination guides…</p>';
+ const host=$("#destinationMapResults");if(host)host.innerHTML='<p class="text-muted">Searching RoamingIQ guides and live OpenStreetMap places…</p>';
  try{
   const d=await api("/destinations/catalog?page=1&limit=50"+(query?"&search="+encodeURIComponent(query):""),{auth:false});
   const rows=d.destinations||[];renderDestinationMapResults(rows);renderExploreDestinations(rows);
-  const map=ensureDestinationMap();
-  if(map){
-   destinationMapMarkers.forEach(m=>map.removeLayer(m));destinationMapMarkers=[];
-   const bounds=[];
-   const mapRows=query?rows.slice(0,1):rows.filter(x=>x.latitude!=null&&x.longitude!=null).slice(0,12);
-   for(const item of mapRows){
-    const coords=await resolveDestinationCoords(item,query);if(!coords)continue;
-    const [lat,lng]=coords;
-    const marker=L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(item.name)+"</strong><br>"+esc([item.district,item.state].filter(Boolean).join(", ")||"India")+"<br><span>RoamingIQ destination guide</span>");
-    destinationMapMarkers.push(marker);bounds.push(coords);
-   }
-   if(bounds.length)map.fitBounds(bounds,{padding:[28,28],maxZoom:query?12:8});
-   else if(query)map.setView([20.5937,78.9629],4);
-   else map.setView([20.5937,78.9629],4);
+  const map=ensureDestinationMap();if(map){destinationMapMarkers.forEach(m=>map.removeLayer(m));destinationMapMarkers=[];}
+  const bounds=[];
+  if(map)for(const item of rows.filter(x=>x.latitude!=null&&x.longitude!=null).slice(0,30)){
+   const coords=await resolveDestinationCoords(item);if(!coords)continue;const [lat,lng]=coords;
+   destinationMapMarkers.push(L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(item.name)+"</strong><br>"+esc([item.district,item.state,item.country].filter(Boolean).join(", ")||"India")+"<br><span>RoamingIQ destination guide · database coordinates</span>"));bounds.push(coords);
   }
+  if(query&&query.trim().length>=2){
+   const response=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&namedetails=1&limit=8&q="+encodeURIComponent(query.trim()),{headers:{Accept:"application/json"}});
+   const live=response.ok?await response.json():[];
+   if(Array.isArray(live)&&live.length&&host){
+    const cards=live.map(p=>{const lat=Number(p.lat),lng=Number(p.lon),name=p.name||p.namedetails?.name||String(p.display_name||"").split(",")[0]||"Place",address=p.display_name||"Address not provided",category=[p.type,p.addresstype].filter(Boolean).join(" · "),mapUrl="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(lat+","+lng);return '<article class="destination-result-card"><div class="d-flex justify-content-between gap-2 align-items-start"><div><h5>'+esc(name)+'</h5><small class="text-muted">'+esc(address)+'</small></div><span class="badge text-bg-light">Live place</span></div><p class="small mb-2">'+esc(category||"OpenStreetMap place search")+'</p><div class="small text-muted">Coordinates: '+lat.toFixed(6)+', '+lng.toFixed(6)+'</div><a class="btn btn-sm btn-outline-dark mt-3" href="'+esc(mapUrl)+'" target="_blank" rel="noopener noreferrer">Open exact location</a></article>'}).join("");
+    host.insertAdjacentHTML("beforeend",'<h6 class="mt-3 mb-2">Live places from OpenStreetMap</h6>'+cards);
+   }
+   if(map&&Array.isArray(live))for(const p of live){const lat=Number(p.lat),lng=Number(p.lon);if(!Number.isFinite(lat)||!Number.isFinite(lng))continue;const name=p.name||String(p.display_name||"").split(",")[0]||"Place";destinationMapMarkers.push(L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(name)+"</strong><br>"+esc(p.display_name||"")+"<br><small>Live OpenStreetMap result</small>"));bounds.push([lat,lng]);}
+  }
+  if(map&&bounds.length)map.fitBounds(bounds,{padding:[28,28],maxZoom:query?14:8});else if(map&&query)map.setView([20.5937,78.9629],4);
  }catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+' <button type="button" class="btn btn-sm btn-outline-dark" id="retryDestinationMap">Retry</button></div>';}
 }
-async function loadAdminOperatorApplications(){const host=$("#adminOperatorApplications");if(!host)return;host.innerHTML='<tr><td colspan="6">Loading applications…</td></tr>';try{const d=await api("/operators/admin/applications");const rows=d.applications||[];host.innerHTML=rows.map(a=>'<tr><td><strong>'+esc(a.business_name)+'</strong><small class="d-block text-muted">'+esc(a.website||"")+'</small></td><td>'+esc(a.contact_name)+'<small class="d-block text-muted">'+esc(a.contact_email)+' · '+esc(a.phone)+'</small></td><td>'+esc(a.category)+'<small class="d-block text-muted">'+esc(a.city)+'</small></td><td class="small">'+esc(a.message)+'</td><td><span class="badge text-bg-light">'+esc(a.status)+'</span></td><td><div class="d-flex gap-1 flex-wrap">'+(a.status==="PENDING"||a.status==="IN_REVIEW"?'<button class="btn btn-sm btn-success" data-operator-application-status="'+esc(a.id)+'" data-status="APPROVED">Approve</button><button class="btn btn-sm btn-outline-danger" data-operator-application-status="'+esc(a.id)+'" data-status="REJECTED">Reject</button>':"Reviewed")+'</div></td></tr>').join("")||'<tr><td colspan="6">No partner applications received.</td></tr>'}catch(e){host.innerHTML='<tr><td colspan="6" class="text-danger">'+esc(e.message)+'</td></tr>';}}
-async function submitOperatorApplication(e){e.preventDefault();const form=e.currentTarget,button=form.querySelector('[type="submit"]'),status=$("#operatorApplicationStatus"),body=Object.fromEntries(new FormData(form).entries());button.disabled=true;status.textContent="Submitting application…";status.className="small mt-3 text-muted";try{const d=await api("/operators/applications",{method:"POST",auth:false,body:JSON.stringify(body)});status.textContent="Application submitted. Reference: "+(d.application_id||"received")+". The RoamingIQ admin team will review it before onboarding.";status.className="small mt-3 text-success";form.reset()}catch(err){status.textContent=err.message;status.className="small mt-3 text-danger"}finally{button.disabled=false;}}
 
 async function loadPackages(){
  const grid=$("#tripGrid");if(!grid)return;
