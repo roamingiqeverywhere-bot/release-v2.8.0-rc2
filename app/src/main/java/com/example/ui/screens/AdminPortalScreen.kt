@@ -41,6 +41,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@Composable
+private fun PaymentReadinessRow(label: String, value: String, valueColor: Color = TextPrimary) {
+  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Text(label, fontSize = 11.sp, color = TextMuted)
+    Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = valueColor)
+  }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AdminPortalScreen(
@@ -1938,14 +1946,8 @@ fun AdminPortalScreen(
                 }
                 HorizontalDivider(color = CardBorder)
                 val status = razorpayStatus
-                @Composable fun readinessRow(label: String, value: String, valueColor: androidx.compose.ui.graphics.Color = TextPrimary) {
-                  Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(label, fontSize = 11.sp, color = TextMuted)
-                    Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = valueColor)
-                  }
-                }
-                readinessRow("Gateway", status?.gateway ?: "Razorpay")
-                readinessRow("Merchant credentials", if (status?.merchant_configured == true) "Configured on server" else "Not verified / missing", if (status?.merchant_configured == true) StatusGreen else AccentOrange)
+                PaymentReadinessRow("Gateway", status?.gateway ?: "Razorpay")
+                PaymentReadinessRow("Merchant credentials", if (status?.merchant_configured == true) "Configured on server" else "Not verified / missing", if (status?.merchant_configured == true) StatusGreen else AccentOrange)
                 readinessRow("Key ID", if (status?.key_id_present == true) "Present (masked)" else "Missing", if (status?.key_id_present == true) StatusGreen else AccentOrange)
                 readinessRow("Key secret", if (status?.key_secret_present == true) "Present (server-side)" else "Missing", if (status?.key_secret_present == true) StatusGreen else AccentOrange)
                 readinessRow("Environment", status?.mode ?: "Checking…")
