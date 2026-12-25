@@ -313,14 +313,13 @@ function requestActivityEnquiry(id){
  }
 }
 async function loadPaymentReadiness(){
- // Razorpay is the only approved gateway. The current backend payment routes
- // are explicitly retired (HTTP 410), so never enable checkout based on legacy
- // Require explicit backend activation; credentials alone never enable checkout.
+ // PayPur is the currently approved checkout provider. Razorpay remains
+ // visible in Admin but is deliberately not activated by this customer flow.
  try{
-  const readiness=await api("/payments/credentials-status",{auth:false});
-  state.paymentReadiness={gateway:"RAZORPAY",checkout_enabled:false,backend_activation_required:true};
-  state.paymentReady=false;
-  return false;
+  const readiness=await api("/payments/paypur/availability",{auth:false});
+  state.paymentReadiness=readiness;
+  state.paymentReady=readiness.gateway==="PAYPUR"&&readiness.checkout_enabled===true;
+  return state.paymentReady;
  }catch(err){
   state.paymentReady=false;state.paymentReadiness=null;return false;
  }
@@ -380,7 +379,10 @@ async function submitBooking(e){
    $("#bookingStatus").className="small mt-3 text-success";
    return;
   }
-  throw new Error("Razorpay checkout is not activated. Your booking request was saved without collecting payment.");
+  const checkout=await api("/payments/paypur/initiate",{method:"POST",body:JSON.stringify({booking_id:bookingId,category,item_title:item.title,phone:String(f.get("passenger_phone")||"")})});
+  if(checkout.gateway!=="PAYPUR"||!checkout.pay_url||!/^https:\/\//i.test(checkout.pay_url))throw new Error("PayPur did not return a valid secure checkout URL.");
+  $("#bookingStatus").textContent="Redirecting to secure PayPur checkout for booking "+bookingId+"…";
+  window.location.assign(checkout.pay_url);
  }catch(err){
   form.dataset.submitting="";
   submit.disabled=false;
