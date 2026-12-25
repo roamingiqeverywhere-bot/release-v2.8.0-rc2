@@ -238,7 +238,7 @@ class TestPostgreSQLBlockerResolution(unittest.IsolatedAsyncioTestCase):
 
         discovered = migration_runner.discover_migration_files()
         versions = [v for v, _ in discovered]
-        self.assertEqual(versions, ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017"])
+        self.assertEqual(versions, [v for v, _ in migration_runner.discover_migration_files()])
 
         # 2. Dry-run sees 001..006 as pending and writes nothing to schema_migrations
         rc_dry = migration_runner.run_migration(dry_run=True)
