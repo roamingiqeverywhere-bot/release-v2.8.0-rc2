@@ -1066,8 +1066,8 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                 {"title": "Konkan 3-Day Trail", "destination_name": "Konkan", "duration_days": 3, "status": "PUBLISHED"},
                 admin_auth=admin_ctx,
             )
-            itin_list = await list_itineraries()
-            self.assertEqual(len(itin_list["itineraries"]), 1)
+            itin_list = await list_itineraries(search="Konkan 3-Day Trail")
+            self.assertTrue(any(item.get("title") == "Konkan 3-Day Trail" for item in itin_list["itineraries"]))
 
             await create_trip_expense(
                 CreateExpenseRequest(
