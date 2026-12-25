@@ -30,6 +30,12 @@ class WebsiteCatalogueContractTests(unittest.TestCase):
         self.assertIn("Not a RoamingIQ-verified guide", self.app)
         self.assertIn("if(!rows.length&&query.trim())", self.app)
 
+    def test_places_without_verified_coordinates_link_to_exact_map_search(self):
+        self.assertIn("mapSearchQuery=[d.map_query,name,d.destination_name,d.location_label,d.state,d.country]", self.app)
+        self.assertIn("https://www.google.com/maps/search/?api=1&query=", self.app)
+        self.assertIn("Find exact place on map", self.app)
+        self.assertIn("In-app pin awaits verified coordinates", self.app)
+
     def test_startup_does_not_seed_unverified_showcase_packages(self):
         self.assertNotIn("ensure_goa_escape_package", self.main)
         self.assertNotIn("roamingiq-goa-escape-001", self.main)
