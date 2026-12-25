@@ -77,10 +77,10 @@ async function openPaidDestinationGuide(id,name){
 }
 
 const destinationGeocodeCache=new Map();
-async function resolveDestinationCoords(item){
+async function resolveDestinationCoords(item, searchTerm=""){
  const knownLat=Number(item.latitude??item.lat),knownLng=Number(item.longitude??item.lng);
  if(Number.isFinite(knownLat)&&Number.isFinite(knownLng)&&Math.abs(knownLat)<=90&&Math.abs(knownLng)<=180)return [knownLat,knownLng];
- const query=[item.name,item.district,item.state,item.country||"India"].filter(Boolean).join(", ");
+ const query=[searchTerm||item.name,item.state,item.country||"India"].filter(Boolean).join(", ");
  if(!query)return null;
  if(destinationGeocodeCache.has(query))return destinationGeocodeCache.get(query);
  try{
@@ -101,9 +101,9 @@ async function searchDestinationMap(query=""){
   if(map){
    destinationMapMarkers.forEach(m=>map.removeLayer(m));destinationMapMarkers=[];
    const bounds=[];
-   const mapRows=query?rows.slice(0,8):rows.filter(x=>x.latitude!=null&&x.longitude!=null).slice(0,12);
+   const mapRows=query?rows.slice(0,1):rows.filter(x=>x.latitude!=null&&x.longitude!=null).slice(0,12);
    for(const item of mapRows){
-    const coords=await resolveDestinationCoords(item);if(!coords)continue;
+    const coords=await resolveDestinationCoords(item,query);if(!coords)continue;
     const [lat,lng]=coords;
     const marker=L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(item.name)+"</strong><br>"+esc([item.district,item.state].filter(Boolean).join(", ")||"India")+"<br><span>RoamingIQ destination guide</span>");
     destinationMapMarkers.push(marker);bounds.push(coords);
