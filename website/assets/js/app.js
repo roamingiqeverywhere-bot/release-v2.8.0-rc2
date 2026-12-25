@@ -2,6 +2,12 @@
 "use strict";
 const CFG=window.ROAMINGIQ_CONFIG||{},API=(CFG.apiBase||"/api/v1").replace(/\/$/,"");
 const state={token:"",user:null,adminToken:"",operatorToken:"",branding:{},packages:[],adminPackages:[],bookings:[],users:[],operators:[],settings:{},authMode:"login",adsAccepted:false,pendingPackageEnquiryId:"",pendingPackageBookingId:""};
+const DEFAULT_ITINERARY_PLANS=[
+ {plan_id:"plan_daily",title:"Daily Itinerary Pass",price_inr:99,duration_days:1,credits:0,description:"Access RoamingIQ itinerary search for one day.",features:["Itinerary search"],is_active:true},
+ {plan_id:"plan_monthly",title:"Monthly Itinerary Pass",price_inr:999,duration_days:30,credits:0,description:"Access RoamingIQ itinerary search for 30 days.",features:["Itinerary search"],is_active:true},
+ {plan_id:"plan_six_month",title:"6-Month Itinerary Pass",price_inr:4999,duration_days:180,credits:0,description:"Access RoamingIQ itinerary search for 180 days.",features:["Itinerary search"],is_active:true},
+ {plan_id:"plan_yearly",title:"1-Year Itinerary Pass",price_inr:10999,duration_days:365,credits:0,description:"Access RoamingIQ itinerary search for 365 days.",features:["Itinerary search"],is_active:true}
+];
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>Array.from(r.querySelectorAll(s));
 const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
