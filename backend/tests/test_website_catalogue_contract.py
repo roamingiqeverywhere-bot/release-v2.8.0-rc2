@@ -41,8 +41,8 @@ class WebsiteCatalogueContractTests(unittest.TestCase):
 
     def test_public_package_endpoint_filters_to_published_records(self):
         self.assertIn("status = 'PUBLISHED'", self.packages)
-        self.assertIn("id <> ?", self.packages)
-        self.assertIn("roamingiq-goa-escape-001", self.packages)
+        self.assertNotIn("id <> ?", self.packages)
+        self.assertNotIn("roamingiq-goa-escape-001", self.packages)
 
     def test_admin_and_operator_directory_rewrites_do_not_loop(self):
         redirects = (ROOT / "website/_redirects").read_text(encoding="utf-8")
