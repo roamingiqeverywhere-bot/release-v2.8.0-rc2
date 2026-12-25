@@ -701,7 +701,7 @@ async function setPackageRequestBooking(enabled){
  const buttons=[$("#enablePackageRequestBooking"),$("#disablePackageRequestBooking")].filter(Boolean);buttons.forEach(b=>b.disabled=true);
  try{
   const result=await api("/admin/package-operations/packages/"+encodeURIComponent(packageId)+"/booking-config",{method:"PUT",body:JSON.stringify({booking_method:"ADMIN_CONFIRMED",customer_booking_enabled:!!enabled,payment_enabled:!!enabled,minimum_confirmed_services:1,customer_terms:enabled?"PayPur checkout is available only while the verified gateway is enabled. Package services and availability must be confirmed before payment.":"Customer booking disabled."})});
-  toast(enabled?"Unpaid package booking requests enabled.":"Customer package booking disabled.");
+  toast(enabled?"PayPur-backed package booking enabled, subject to gateway verification.":"Customer package booking disabled.");
   await loadAdminPackageServices();
  }catch(error){toast(error.message,"error")}finally{buttons.forEach(b=>b.disabled=false)}
 }
