@@ -471,10 +471,10 @@ async function loadPublicMembershipPlans(){
  renderPublicMembershipPlans(defaults,false,false);
  if($("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent="Showing available itinerary passes. Checking the latest catalogue and secure checkout status…";
  try{
-  const data=await api("/payments/memberships/plans",{auth:false}),returnedPlans=data.plans||[],catalogReady=Number(data.catalog_version||0)>=2,savedCatalog=returnedPlans.some(p=>Number(p.catalog_version||0)>=2),byId=Object.fromEntries(defaults.map(p=>[p.plan_id,p]));
+  const data=await Promise.race([api("/payments/memberships/plans",{auth:false}),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Plan catalogue refresh timed out.")),12000))]),returnedPlans=data.plans||[],catalogReady=Number(data.catalog_version||0)>=2,savedCatalog=returnedPlans.some(p=>Number(p.catalog_version||0)>=2),byId=Object.fromEntries(defaults.map(p=>[p.plan_id,p]));
   if(savedCatalog)returnedPlans.forEach(p=>{byId[p.plan_id]=p});
   const plans=catalogReady?returnedPlans:(savedCatalog?Object.values(byId):defaults);state.publicMembershipPlans=plans;renderPublicMembershipPlans(plans,catalogReady,false);
-  const paymentReady=await loadPaymentReadiness();state.membershipCheckoutEnabled=catalogReady&&paymentReady;renderPublicMembershipPlans(plans,catalogReady,paymentReady);
+  const paymentReady=await Promise.race([loadPaymentReadiness(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Razorpay readiness check timed out. Checkout remains disabled.")),12000))]);state.membershipCheckoutEnabled=catalogReady&&paymentReady;renderPublicMembershipPlans(plans,catalogReady,paymentReady);
   if($("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent=!catalogReady?"Current itinerary passes are displayed. Checkout remains disabled pending the verified backend catalogue release.":(!paymentReady?"Razorpay checkout is not activated on the backend yet. Package and subscription checkout remain paused.":"");
  }catch(err){state.membershipCheckoutEnabled=false;if($("#itineraryPlanStatus"))$("#itineraryPlanStatus").textContent="Showing available pass information. Live catalogue status could not be refreshed: "+err.message;renderPublicMembershipPlans(state.publicMembershipPlans||defaults,false,false)}
 }
@@ -733,7 +733,7 @@ async function ensureItineraryPass(){
  const role=String(state.user?.role||"CUSTOMER").toUpperCase();
  if(["ADMIN","SUPERADMIN"].includes(role))return true;
  try{
-  const [membership,planResult]=await Promise.all([api("/payments/memberships/me"),api("/payments/memberships/plans",{auth:false})]);
+  const membershipCheck=Promise.all([api("/payments/memberships/me"),api("/payments/memberships/plans",{auth:false})]);const [membership,planResult]=await Promise.race([membershipCheck,new Promise((_,reject)=>setTimeout(()=>reject(new Error("Membership verification timed out. Please retry.")),12000))]);
   const now=Date.now()/1000,subscription=membership.current_subscription;
   if(subscription&&String(subscription.status||"").toUpperCase()==="ACTIVE"&&Number(subscription.expires_at||0)>now)return true;
   const durations=Object.fromEntries((planResult.plans||[]).map(p=>[p.plan_id,Number(p.duration_days||0)]));
