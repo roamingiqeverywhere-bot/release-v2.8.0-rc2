@@ -24,6 +24,12 @@ class WebsiteCatalogueContractTests(unittest.TestCase):
             self.config,
         )
 
+    def test_destination_search_has_external_city_fallback_without_fabricating_roamingiq_guides(self):
+        self.assertIn("searchExternalCityOverview", self.app)
+        self.assertIn("OpenStreetMap and Wikipedia", self.app)
+        self.assertIn("Not a RoamingIQ-verified guide", self.app)
+        self.assertIn("if(!rows.length&&query.trim())", self.app)
+
     def test_startup_does_not_seed_unverified_showcase_packages(self):
         self.assertNotIn("ensure_goa_escape_package", self.main)
         self.assertNotIn("roamingiq-goa-escape-001", self.main)
