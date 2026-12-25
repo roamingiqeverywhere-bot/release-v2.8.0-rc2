@@ -238,3 +238,11 @@ body{background:#fff;color:#172b3a}
  .modal-content,.modal-body{background:#fff;color:#172b3a}
  .form-control,.form-select{background:#fff;color:#172b3a}
 }
+
+/* Keep every admin destination discoverable on touch screens. */
+@media(max-width:1100px){
+ body.admin-portal-open #adminModal .admin-sidebar{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;justify-content:flex-start!important;align-items:stretch!important;overflow-x:auto!important;overflow-y:hidden!important;overscroll-behavior-x:contain!important;-webkit-overflow-scrolling:touch!important;scroll-snap-type:x proximity!important;scrollbar-width:thin!important;}
+ body.admin-portal-open #adminModal .admin-nav{flex:0 0 auto!important;width:max-content!important;max-width:none!important;min-width:max-content!important;white-space:nowrap!important;scroll-snap-align:start!important;}
+ body.admin-portal-open #adminModal .admin-nav:focus-visible{outline:2px solid #f28c28!important;outline-offset:2px!important;}
+ body.admin-portal-open #adminModal .admin-main{min-width:0!important;}
+}
