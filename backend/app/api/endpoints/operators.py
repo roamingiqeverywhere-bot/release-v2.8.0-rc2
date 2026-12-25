@@ -1,4 +1,5 @@
 import time
+import uuid
 from typing import Dict, Any, Optional
 try:
     from fastapi import APIRouter, HTTPException, Depends, Header
@@ -29,7 +30,9 @@ from ...core.auth import (
     require_operator_role,
     get_current_user,
     check_operator_ownership,
-    log_security_event
+    log_security_event,
+    require_admin_key,
+    HTTPException,
 )
 
 router = APIRouter(prefix="/operators", tags=["Operator Portal & Inventory"])
@@ -544,3 +547,67 @@ async def delete_stay(
         c.execute("UPDATE stays SET status='DELETED', updated_at=? WHERE id=?", (time.time(), stay_id))
     return {"status": "SUCCESS", "stay_id": stay_id, "message": "Property archived"}
 
+
+
+# Public operator applications are separate from active operator accounts.
+def _ensure_operator_applications_table(c):
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS operator_applications (
+            id TEXT PRIMARY KEY, business_name TEXT NOT NULL, category TEXT NOT NULL,
+            contact_name TEXT NOT NULL, contact_email TEXT NOT NULL, phone TEXT NOT NULL,
+            city TEXT NOT NULL, website TEXT NOT NULL DEFAULT '', message TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'PENDING', admin_notes TEXT NOT NULL DEFAULT '',
+            reviewed_by TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL,
+            updated_at REAL NOT NULL, reviewed_at REAL
+        )
+    """)
+    c.execute("CREATE INDEX IF NOT EXISTS idx_operator_applications_status_created ON operator_applications(status, created_at)")
+
+
+@router.post("/applications")
+async def submit_operator_application(payload: Dict[str, Any]):
+    business_name=str(payload.get("business_name") or "").strip()[:120]
+    category=str(payload.get("category") or "").strip()[:80]
+    contact_name=str(payload.get("contact_name") or "").strip()[:120]
+    contact_email=str(payload.get("contact_email") or "").strip().lower()[:254]
+    phone=str(payload.get("phone") or "").strip()[:24]
+    city=str(payload.get("city") or "").strip()[:120]
+    website=str(payload.get("website") or "").strip()[:500]
+    message=str(payload.get("message") or "").strip()[:2000]
+    if not all((business_name,category,contact_name,contact_email,phone,city,message)):
+        raise HTTPException(status_code=422,detail="Complete all required partner application fields.")
+    if "@" not in contact_email or "." not in contact_email.rsplit("@",1)[-1]:
+        raise HTTPException(status_code=422,detail="Enter a valid business email address.")
+    if website and not website.startswith(("https://","http://")):
+        raise HTTPException(status_code=422,detail="Website must start with http:// or https://.")
+    now=time.time();application_id="opa_"+uuid.uuid4().hex
+    with connect() as c:
+        _ensure_operator_applications_table(c)
+        existing=c.execute("SELECT id FROM operator_applications WHERE LOWER(contact_email)=? AND status IN ('PENDING','IN_REVIEW') ORDER BY created_at DESC LIMIT 1",(contact_email,)).fetchone()
+        if existing: raise HTTPException(status_code=409,detail="An application from this email is already awaiting review.")
+        c.execute("""INSERT INTO operator_applications
+        (id,business_name,category,contact_name,contact_email,phone,city,website,message,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,'PENDING',?,?)""",(application_id,business_name,category,contact_name,contact_email,phone,city,website,message,now,now))
+    return {"status":"SUCCESS","application_id":application_id,"application_status":"PENDING"}
+
+
+@router.get("/admin/applications",dependencies=[Depends(require_admin_key)])
+async def list_operator_applications():
+    with connect() as c:
+        _ensure_operator_applications_table(c)
+        rows=c.execute("SELECT * FROM operator_applications ORDER BY created_at DESC LIMIT 500").fetchall()
+    return {"status":"SUCCESS","applications":[dict(row) for row in rows]}
+
+
+@router.patch("/admin/applications/{application_id}",dependencies=[Depends(require_admin_key)])
+async def review_operator_application(application_id: str,payload: Dict[str,Any],admin_auth: Dict[str,Any]=Depends(require_admin_key)):
+    status=str(payload.get("status") or "").strip().upper()
+    if status not in ("IN_REVIEW","APPROVED","REJECTED"): raise HTTPException(status_code=422,detail="Status must be IN_REVIEW, APPROVED or REJECTED.")
+    notes=str(payload.get("admin_notes") or "").strip()[:2000];actor=str((admin_auth or {}).get("sub") or "admin");now=time.time()
+    with connect() as c:
+        _ensure_operator_applications_table(c)
+        row=c.execute("SELECT id FROM operator_applications WHERE id=?",(application_id,)).fetchone()
+        if not row: raise HTTPException(status_code=404,detail="Partner application not found.")
+        c.execute("UPDATE operator_applications SET status=?,admin_notes=?,reviewed_by=?,updated_at=?,reviewed_at=? WHERE id=?",(status,notes,actor,now,now,application_id))
+    log_security_event("OPERATOR_APPLICATION_REVIEWED",actor,"ADMIN","SUCCESS",f"Partner application {application_id} set to {status}",target_resource_id=application_id)
+    return {"status":"SUCCESS","application_id":application_id,"application_status":status}
