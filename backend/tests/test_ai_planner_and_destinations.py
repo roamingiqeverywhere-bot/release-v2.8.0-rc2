@@ -14,11 +14,12 @@ import json
 import os
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from backend.app.core import db
 from backend.app.core.cache import cache
 from backend.app.core.config import Settings, settings
-from backend.app.api.endpoints.destinations import list_destinations_catalog
+from backend.app.api.endpoints.destinations import list_destinations_catalog, search_destination_places
 from backend.app.api.endpoints.support import list_support_threads
 from backend.app.services.ai_planner_service import (
     AiItineraryRequest,
@@ -204,6 +205,35 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         search_hampi = await list_destinations_catalog(search="Hampi", category=None, page=1, limit=10)
         self.assertEqual(search_hampi["total"], 1)
         self.assertEqual(search_hampi["destinations"][0]["name"], "Hampi")
+
+
+    async def test_place_search_returns_db_curated_attraction_details(self):
+        destination = {
+            "id": "dest_goa", "name": "Goa", "state": "Goa", "country": "India",
+            "latitude": 15.2993, "longitude": 74.1240,
+            "description": "Coastal destination", "overview": "Beaches",
+            "cover_image_url": "https://example.test/goa.jpg",
+            "guide": {"rich_attractions": [{
+                "id": "attr_aguada", "name": "Fort Aguada", "category": "Fort",
+                "description": "Historic coastal fort", "location_label": "Sinquerim, Goa",
+                "map_query": "Fort Aguada Goa", "visit_duration": "2 hours",
+                "entry_fee": "Free", "opening_hours": "Daylight", "best_time": "Morning",
+            }]},
+        }
+        with patch("backend.app.api.endpoints.destinations.destination_service.list_destinations",
+                   return_value=([destination], 1)), patch(
+            "backend.app.api.endpoints.destinations.destination_service.get_by_id_or_slug",
+            return_value=destination,
+        ):
+            result = await search_destination_places(q="Fort Aguada", limit=10)
+        attractions = [item for item in result["results"] if item["type"] == "attraction"]
+        self.assertEqual(len(attractions), 1)
+        self.assertEqual(attractions[0]["name"], "Fort Aguada")
+        self.assertEqual(attractions[0]["location_label"], "Sinquerim, Goa")
+        self.assertEqual(attractions[0]["map_query"], "Fort Aguada Goa")
+        self.assertEqual(attractions[0]["visit_duration"], "2 hours")
+        self.assertEqual(attractions[0]["latitude"], 15.2993)
+        self.assertEqual(attractions[0]["longitude"], 74.1240)
 
     async def test_support_threads_returns_empty_list_cleanly(self):
         res = await list_support_threads(current_user={"user_id": "fresh_user_no_tickets", "role": "CUSTOMER"})
