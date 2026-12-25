@@ -266,3 +266,15 @@ test("package booking carries the selected homepage date into the reservation fo
   assert.match(source, /Reserve my spot/);
   assert.match(source, /held for up to 30 minutes/);
 });
+
+test("destination map only plots verified coordinates returned by RoamingIQ", () => {
+  const start = source.indexOf("function resolveDestinationCoords(");
+  const end = source.indexOf("\nasync function routeToMapPoint", start);
+  assert.notEqual(start, -1, "verified coordinate resolver must exist");
+  const body = source.slice(start, end);
+  assert.match(body, /item\.latitude\?\?item\.lat/);
+  assert.match(body, /item\.longitude\?\?item\.lng/);
+  assert.doesNotMatch(body, /nominatim|fetch\(/i);
+  assert.match(source, /rows\.filter\(x=>resolveDestinationCoords\(x\)\)/);
+  assert.doesNotMatch(source, /destinationGeocodeCache/);
+});
