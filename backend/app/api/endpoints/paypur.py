@@ -257,6 +257,20 @@ class PayPurInitiateRequest(BaseModel):
     phone: Optional[str] = None
 
 
+@router.get("/payments/paypur/availability")
+async def get_public_paypur_availability():
+    """Expose gateway availability only; never return merchant credentials."""
+    effective = _effective_paypur_config()
+    configured = bool(settings.PAYPUR_API_KEY and settings.PAYPUR_SIGNING_SECRET)
+    enabled = bool(effective["paypur_enabled"] and configured)
+    return {
+        "gateway": "PAYPUR",
+        "available": enabled,
+        "checkout_enabled": enabled,
+        "reason": "" if enabled else "PayPur is not enabled or merchant credentials are not configured.",
+    }
+
+
 @router.post("/payments/paypur/initiate")
 async def initiate_paypur_payment(
     request: Request,
