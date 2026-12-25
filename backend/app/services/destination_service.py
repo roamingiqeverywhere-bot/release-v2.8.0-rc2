@@ -218,7 +218,7 @@ class DestinationKnowledgeService:
         return dest
 
     def get_destination(self, name: str) -> Dict[str, Any]:
-        found = self.get_by_id_or_slug(name, include_drafts=True)
+        found = self.get_by_id_or_slug(name, include_drafts=True, include_guide=True)
         if found:
             return found
         # Honest unseeded metadata fallback (does NOT persist or fabricate ratings/prices)
