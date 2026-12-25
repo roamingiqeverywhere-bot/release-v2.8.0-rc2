@@ -136,6 +136,15 @@ async def admin_seed_android_destinations(admin_auth: Dict[str, Any] = Depends(r
     return result
 
 
+@router.get("/guides/public/{dest_id}")
+async def get_public_destination_guide(dest_id: str):
+    """Return published editorial destination information; personal itinerary features remain subscription-gated."""
+    destination = destination_service.get_by_id_or_slug(dest_id, include_drafts=False, include_guide=True)
+    if not destination:
+        raise HTTPException(status_code=404, detail="Published destination guide not found.")
+    return {"status": "SUCCESS", "destination": destination, "guide": destination.get("guide") or {}}
+
+
 @router.get("/guides/{dest_id}")
 async def get_paid_destination_guide(dest_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """Detailed curated itineraries are available only to active itinerary-pass holders or admins."""

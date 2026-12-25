@@ -69,14 +69,51 @@ function renderDestinationMapResults(rows){const host=$("#destinationMapResults"
 
 async function openPaidDestinationGuide(id,name){
  const host=$("#destinationGuideContent"),title=$("#destinationGuideTitle");if(title)title.textContent=name+" · Full guide";
- if(!getToken()){toast("Sign in to open your paid destination guide.","error");modal("authModal").show();return;}
+
  if(host)host.innerHTML='<div class="text-center py-4"><div class="spinner-border text-warning"></div><p class="text-muted mt-2">Loading the full itinerary…</p></div>';
  modal("destinationGuideModal").show();
- try{const result=await api("/destinations/guides/"+encodeURIComponent(id));const guide=result.guide||{},days=guide.day_itinerary||[],attractions=guide.rich_attractions||[],stays=guide.stay_recommendations||[],foods=guide.local_food_guide||[];if(host)host.innerHTML='<p>'+esc(guide.description||"")+'</p><div class="d-flex flex-wrap gap-2 mb-3"><span class="badge text-bg-light">'+esc(guide.duration||"Curated guide")+'</span><span class="badge text-bg-light">Best time: '+esc(guide.best_time_to_visit||"See local season")+'</span></div><h6>Day-wise itinerary</h6>'+(days.length?days.map(day=>'<article class="destination-guide-day"><h6>Day '+esc(day.day_number)+' · '+esc(day.title)+'</h6><p class="small text-muted">'+esc(day.theme||"")+'</p>'+(day.stops||[]).map(stop=>'<div class="destination-guide-stop"><strong>'+esc(stop.time)+' · '+esc(stop.title)+'</strong><p>'+esc(stop.description)+'</p><small>'+esc(stop.duration||"")+(stop.travel_tip?' · '+esc(stop.travel_tip):"")+'</small></div>').join("")+'</article>').join(""):'<p class="text-muted">No day-wise itinerary has been added to this destination yet.</p>')+(attractions.length?'<h6 class="mt-4">Attractions</h6>'+attractions.map(a=>'<div class="destination-guide-stop"><strong>'+esc(a.name)+'</strong><p>'+esc(a.description)+'</p><small>'+esc(a.location_label||"")+' · '+esc(a.entry_fee||"")+'</small></div>').join(""):"")+(stays.length?'<h6 class="mt-4">Stay recommendations</h6>'+stays.map(s=>'<p><strong>'+esc(s.name)+'</strong> · '+esc(s.price_range||"")+'<br><small>'+esc(s.location||"")+'</small></p>').join(""):"")+(foods.length?'<h6 class="mt-4">Local food guide</h6>'+foods.map(f=>'<p><strong>'+esc(f.name)+'</strong> · '+esc(f.estimated_price||"")+'<br><small>'+esc(f.description||"")+'</small></p>').join(""):"")}
+ try{const result=await api("/destinations/guides/public/"+encodeURIComponent(id),{auth:false});const guide=result.guide||{},days=guide.day_itinerary||[],attractions=guide.rich_attractions||[],stays=guide.stay_recommendations||[],foods=guide.local_food_guide||[],safety=guide.safety_tips||[],travelTips=guide.travel_tips||[],transport=guide.transport_guide||{};if(host)host.innerHTML='<p>'+esc(guide.description||"")+'</p><div class="d-flex flex-wrap gap-2 mb-3"><span class="badge text-bg-light">'+esc(guide.duration||"Curated guide")+'</span><span class="badge text-bg-light">Best time: '+esc(guide.best_time_to_visit||"See local season")+'</span></div><h6>Day-wise itinerary</h6>'+(days.length?days.map(day=>'<article class="destination-guide-day"><h6>Day '+esc(day.day_number)+' · '+esc(day.title)+'</h6><p class="small text-muted">'+esc(day.theme||"")+'</p>'+(day.stops||[]).map(stop=>'<div class="destination-guide-stop"><strong>'+esc(stop.time)+' · '+esc(stop.title)+'</strong><p>'+esc(stop.description)+'</p><small>'+esc(stop.duration||"")+(stop.travel_tip?' · '+esc(stop.travel_tip):"")+'</small></div>').join("")+'</article>').join(""):'<p class="text-muted">No day-wise itinerary has been added to this destination yet.</p>')+(attractions.length?'<h6 class="mt-4">Attractions</h6>'+attractions.map(a=>'<div class="destination-guide-stop"><strong>'+esc(a.name)+'</strong><p>'+esc(a.description)+'</p><small>'+esc(a.location_label||"")+' · '+esc(a.entry_fee||"")+'</small></div>').join(""):"")+(stays.length?'<h6 class="mt-4">Stay recommendations</h6>'+stays.map(s=>'<p><strong>'+esc(s.name)+'</strong> · '+esc(s.price_range||"")+'<br><small>'+esc(s.location||"")+'</small></p>').join(""):"")+(foods.length?'<h6 class="mt-4">Local food guide</h6>'+foods.map(f=>'<p><strong>'+esc(f.name)+'</strong> · '+esc(f.estimated_price||"")+'<br><small>'+esc(f.description||"")+'</small></p>').join(""):"")+(transport&&Object.keys(transport).length?'<h6 class="mt-4">How to reach</h6>'+Object.entries(transport).map(([k,v])=>'<p><strong>'+esc(k.replaceAll("_"," ").replace(/^./,s=>s.toUpperCase()))+'</strong><br>'+esc(v)+'</p>').join(""):"")+(safety.length?'<h6 class="mt-4">Safety tips</h6><ul>'+safety.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"")+(travelTips.length?'<h6 class="mt-4">Local travel tips</h6><ul>'+travelTips.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"")}
  catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+'</div><p class="small text-muted">An active daily, monthly, 6-month or annual itinerary pass is required for full guides.</p><a class="btn btn-brand" href="#itinerary-plans" data-bs-dismiss="modal">View itinerary passes</a>';}
 }
 
-async function searchDestinationMap(query=""){const host=$("#destinationMapResults");if(host)host.innerHTML='<p class="text-muted">Searching published destination guides…</p>';try{const d=await api("/destinations/catalog?page=1&limit=50"+(query?"&search="+encodeURIComponent(query):""),{auth:false});const rows=d.destinations||[];renderDestinationMapResults(rows);renderExploreDestinations(rows);const map=ensureDestinationMap();if(map){destinationMapMarkers.forEach(m=>map.removeLayer(m));destinationMapMarkers=[];const bounds=[];rows.forEach(x=>{const lat=Number(x.latitude??x.lat),lng=Number(x.longitude??x.lng);if(!Number.isFinite(lat)||!Number.isFinite(lng))return;const marker=L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(x.name)+"</strong><br>"+esc(x.state||"India"));destinationMapMarkers.push(marker);bounds.push([lat,lng])});if(bounds.length)map.fitBounds(bounds,{padding:[24,24],maxZoom:10});else map.setView([20.5937,78.9629],4)}}catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+' <button type="button" class="btn btn-sm btn-outline-dark" id="retryDestinationMap">Retry</button></div>';}}
+const destinationGeocodeCache=new Map();
+async function resolveDestinationCoords(item, searchTerm=""){
+ const knownLat=Number(item.latitude??item.lat),knownLng=Number(item.longitude??item.lng);
+ if(Number.isFinite(knownLat)&&Number.isFinite(knownLng)&&Math.abs(knownLat)<=90&&Math.abs(knownLng)<=180)return [knownLat,knownLng];
+ const query=[searchTerm||item.name,item.state,item.country||"India"].filter(Boolean).join(", ");
+ if(!query)return null;
+ if(destinationGeocodeCache.has(query))return destinationGeocodeCache.get(query);
+ try{
+  const response=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(query),{headers:{Accept:"application/json"}});
+  if(!response.ok)return null;
+  const rows=await response.json(),hit=rows?.[0];if(!hit)return null;
+  const coords=[Number(hit.lat),Number(hit.lon)];
+  if(!Number.isFinite(coords[0])||!Number.isFinite(coords[1]))return null;
+  destinationGeocodeCache.set(query,coords);return coords;
+ }catch(error){console.warn("Destination geocoding unavailable",error);return null;}
+}
+async function searchDestinationMap(query=""){
+ const host=$("#destinationMapResults");if(host)host.innerHTML='<p class="text-muted">Searching RoamingIQ destination guides…</p>';
+ try{
+  const d=await api("/destinations/catalog?page=1&limit=50"+(query?"&search="+encodeURIComponent(query):""),{auth:false});
+  const rows=d.destinations||[];renderDestinationMapResults(rows);renderExploreDestinations(rows);
+  const map=ensureDestinationMap();
+  if(map){
+   destinationMapMarkers.forEach(m=>map.removeLayer(m));destinationMapMarkers=[];
+   const bounds=[];
+   const mapRows=query?rows.slice(0,1):rows.filter(x=>x.latitude!=null&&x.longitude!=null).slice(0,12);
+   for(const item of mapRows){
+    const coords=await resolveDestinationCoords(item,query);if(!coords)continue;
+    const [lat,lng]=coords;
+    const marker=L.marker([lat,lng]).addTo(map).bindPopup("<strong>"+esc(item.name)+"</strong><br>"+esc([item.district,item.state].filter(Boolean).join(", ")||"India")+"<br><span>RoamingIQ destination guide</span>");
+    destinationMapMarkers.push(marker);bounds.push(coords);
+   }
+   if(bounds.length)map.fitBounds(bounds,{padding:[28,28],maxZoom:query?12:8});
+   else if(query)map.setView([20.5937,78.9629],4);
+   else map.setView([20.5937,78.9629],4);
+  }
+ }catch(e){if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+' <button type="button" class="btn btn-sm btn-outline-dark" id="retryDestinationMap">Retry</button></div>';}
+}
 async function loadAdminOperatorApplications(){const host=$("#adminOperatorApplications");if(!host)return;host.innerHTML='<tr><td colspan="6">Loading applications…</td></tr>';try{const d=await api("/operators/admin/applications");const rows=d.applications||[];host.innerHTML=rows.map(a=>'<tr><td><strong>'+esc(a.business_name)+'</strong><small class="d-block text-muted">'+esc(a.website||"")+'</small></td><td>'+esc(a.contact_name)+'<small class="d-block text-muted">'+esc(a.contact_email)+' · '+esc(a.phone)+'</small></td><td>'+esc(a.category)+'<small class="d-block text-muted">'+esc(a.city)+'</small></td><td class="small">'+esc(a.message)+'</td><td><span class="badge text-bg-light">'+esc(a.status)+'</span></td><td><div class="d-flex gap-1 flex-wrap">'+(a.status==="PENDING"||a.status==="IN_REVIEW"?'<button class="btn btn-sm btn-success" data-operator-application-status="'+esc(a.id)+'" data-status="APPROVED">Approve</button><button class="btn btn-sm btn-outline-danger" data-operator-application-status="'+esc(a.id)+'" data-status="REJECTED">Reject</button>':"Reviewed")+'</div></td></tr>').join("")||'<tr><td colspan="6">No partner applications received.</td></tr>'}catch(e){host.innerHTML='<tr><td colspan="6" class="text-danger">'+esc(e.message)+'</td></tr>';}}
 async function submitOperatorApplication(e){e.preventDefault();const form=e.currentTarget,button=form.querySelector('[type="submit"]'),status=$("#operatorApplicationStatus"),body=Object.fromEntries(new FormData(form).entries());button.disabled=true;status.textContent="Submitting application…";status.className="small mt-3 text-muted";try{const d=await api("/operators/applications",{method:"POST",auth:false,body:JSON.stringify(body)});status.textContent="Application submitted. Reference: "+(d.application_id||"received")+". The RoamingIQ admin team will review it before onboarding.";status.className="small mt-3 text-success";form.reset()}catch(err){status.textContent=err.message;status.className="small mt-3 text-danger"}finally{button.disabled=false;}}
 

@@ -163,9 +163,14 @@ class DestinationKnowledgeService:
             if search and search.strip():
                 q = f"%{search.strip().lower()}%"
                 where.append(
-                    "(LOWER(name) LIKE ? OR LOWER(state) LIKE ? OR LOWER(overview) LIKE ? OR LOWER(tags_json) LIKE ?)"
+                    "("
+                    "LOWER(name) LIKE ? OR LOWER(state) LIKE ? OR LOWER(overview) LIKE ? "
+                    "OR LOWER(tags_json) LIKE ? OR LOWER(top_attractions_json) LIKE ? "
+                    "OR LOWER(famous_foods_json) LIKE ? OR LOWER(guide_json) LIKE ? "
+                    "OR LOWER(categories_json) LIKE ? OR LOWER(description) LIKE ?"
+                    ")"
                 )
-                params.extend([q, q, q, q])
+                params.extend([q, q, q, q, q, q, q, q, q])
 
             if category and category.strip() and category.strip().lower() != "all":
                 where.append("LOWER(categories_json) LIKE ?")
