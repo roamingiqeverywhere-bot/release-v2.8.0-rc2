@@ -247,11 +247,13 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
             data_path = handle.name
         imported = []
         try:
-            with patch.object(android_seed, "DATA_PATH", __import__("pathlib").Path(data_path)), \\
-                 patch.object(android_seed.destination_service, "get_by_id_or_slug",
-                              side_effect=lambda key, include_drafts=True: {"id": key} if key == "dest_existing" else None), \\
-                 patch.object(android_seed.destination_service, "upsert_destination",
-                              side_effect=lambda record, dest_id_override=None: imported.append(record)):
+            with (
+                patch.object(android_seed, "DATA_PATH", __import__("pathlib").Path(data_path)),
+                patch.object(android_seed.destination_service, "get_by_id_or_slug",
+                             side_effect=lambda key, include_drafts=True: {"id": key} if key == "dest_existing" else None),
+                patch.object(android_seed.destination_service, "upsert_destination",
+                             side_effect=lambda record, dest_id_override=None: imported.append(record)),
+            ):
                 result = android_seed.seed_missing_android_curated_destinations()
         finally:
             os.unlink(data_path)
