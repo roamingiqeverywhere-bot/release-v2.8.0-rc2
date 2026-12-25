@@ -189,3 +189,52 @@ body.admin-portal-open #adminModal .admin-page-heading{min-width:0!important}
 .package-media-preview{display:flex;flex-wrap:wrap;gap:12px;min-height:72px;padding:12px;border:1px dashed var(--bs-border-color);border-radius:12px}.package-media-thumb{width:112px;margin:0}.package-media-thumb img{display:block;width:112px;height:82px;object-fit:cover;border-radius:9px;background:#f1eee8}.package-media-thumb figcaption{font-size:11px;color:#64748b;margin-top:4px}.package-media-thumb.is-broken img{opacity:.35;outline:2px solid #dc3545}
 
 .admin-website-preview{height:min(72vh,760px);min-height:480px;border:1px solid #e6e1d8;border-radius:14px;overflow:hidden;background:#fff}.admin-website-preview iframe{display:block;width:100%;height:100%;border:0;background:#fff}#adminWebsiteSnapshot .admin-kpi small{display:block;color:#6c757d;font-size:.72rem;margin-top:4px}@media(max-width:575.98px){.admin-website-preview{height:65vh;min-height:420px}}
+
+
+/* Website-only RoamingIQ orange and cream theme; keep admin portal readable too. */
+:root{
+ --ri-orange:#f28c28;
+ --ri-orange-dark:#d97706;
+ --ri-ink:#172b3a;
+ --ri-teal:#153f3a;
+ --ri-cream:#fff6e9;
+ --ri-muted:#64717a;
+ --bs-primary:#f28c28;
+ --bs-primary-rgb:242,140,40;
+ --bs-link-color:#c96c12;
+ --bs-link-hover-color:#a9550c;
+}
+body{background:#fff;color:#172b3a}
+.btn-primary,.btn-brand,.btn-warning{background:#f28c28!important;border-color:#f28c28!important;color:#fff!important}
+.btn-primary:hover,.btn-brand:hover,.btn-warning:hover{background:#d97706!important;border-color:#d97706!important;color:#fff!important}
+.btn-outline-primary{color:#c96c12!important;border-color:#f28c28!important}
+.btn-outline-primary:hover{background:#f28c28!important;color:#fff!important}
+.form-label,#bookingForm label,.modal-body label{color:#334653!important;font-weight:700}
+.form-control,.form-select{color:#172b3a!important;background-color:#fff!important;border-color:#e6dfd4!important}
+.form-control::placeholder{color:#879198!important;opacity:1}
+.form-control:focus,.form-select:focus{border-color:#f28c28!important;box-shadow:0 0 0 .2rem #f28c2830!important}
+.modal-content{background:#fff!important;color:#172b3a}
+.modal-header{background:#fff6e9!important;color:#172b3a!important;border-bottom:1px solid #f0dfc8}
+.modal-header .btn-close{filter:none!important;opacity:.75}
+#packageDetailModal .modal-header,#bookingModal .modal-header{
+ background:linear-gradient(115deg,#fff2df,#fffaf3)!important;
+ border-bottom:2px solid #f28c28!important;
+ color:#172b3a!important;
+}
+#packageDetailTitle,#bookingPackageName,#bookingStatus,#bookingForm .form-text{color:#334653}
+#bookingPriceSummary,.booking-summary{background:#fff6e9!important;border:1px solid #f1dfc8;color:#172b3a}
+#bookingForm .btn[type=submit],#bookingForm button[type=submit]{
+ background:#f28c28!important;border-color:#f28c28!important;color:#fff!important;
+ font-weight:800;min-height:48px
+}
+#bookingForm .btn[type=submit]:hover{background:#d97706!important;border-color:#d97706!important}
+#bookingStatus.text-warning{color:#a65d0b!important}
+.package-detail-overview h5,.package-detail-section h6{color:#172b3a!important}
+.package-detail-facts span{background:#fff3e3!important;color:#465761!important}
+.admin-topbar{background:#172b3a}
+.admin-nav:hover,.admin-nav.active{background:#fff2e4!important;color:#b85f0b!important}
+@media(prefers-color-scheme:dark){
+ body{background:#fff;color:#172b3a}
+ .modal-content,.modal-body{background:#fff;color:#172b3a}
+ .form-control,.form-select{background:#fff;color:#172b3a}
+}
