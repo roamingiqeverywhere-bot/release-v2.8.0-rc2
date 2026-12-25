@@ -125,6 +125,68 @@ async def list_destinations_catalog(
 
 
 
+@router.get("/places/search")
+async def search_destination_places(
+    q: str = Query(default="", min_length=1, max_length=120),
+    limit: int = Query(default=50, ge=1, le=100),
+):
+    """Search published destination and curated attraction records from the database."""
+    query = str(getattr(q, "default", q) or "").strip()
+    if len(query) < 2:
+        return {"status": "SUCCESS", "query": query, "results": [], "total": 0}
+    safe_limit = max(1, min(int(getattr(limit, "default", limit) or 50), 100))
+    destinations, _ = destination_service.list_destinations(
+        include_drafts=False, search=query, limit=safe_limit, offset=0
+    )
+    results = []
+    needle = query.casefold()
+    for summary in destinations:
+        full = destination_service.get_by_id_or_slug(summary["id"], include_guide=True)
+        if not full:
+            continue
+        guide = full.get("guide") if isinstance(full.get("guide"), dict) else {}
+        results.append({
+            "type": "destination", "id": full.get("id"), "name": full.get("name"),
+            "state": full.get("state"), "country": full.get("country"),
+            "latitude": full.get("latitude"), "longitude": full.get("longitude"),
+            "location_label": ", ".join(x for x in [full.get("state"), full.get("country")] if x),
+            "description": full.get("description") or full.get("overview") or "",
+            "image_url": full.get("cover_image_url"), "destination": full, "guide": guide,
+        })
+        attractions = guide.get("rich_attractions") if isinstance(guide, dict) else []
+        for attraction in attractions if isinstance(attractions, list) else []:
+            if not isinstance(attraction, dict):
+                continue
+            searchable = " ".join(str(attraction.get(k) or "") for k in (
+                "name", "category", "description", "location_label", "map_query"
+            )).casefold()
+            if needle not in searchable and needle not in str(full.get("name") or "").casefold():
+                continue
+            results.append({
+                "type": "attraction", "id": attraction.get("id") or attraction.get("name"),
+                "name": attraction.get("name") or "Attraction",
+                "category": attraction.get("category") or "",
+                "destination_id": full.get("id"), "destination_name": full.get("name"),
+                "state": full.get("state"), "country": full.get("country"),
+                "latitude": attraction.get("latitude", attraction.get("lat", full.get("latitude"))),
+                "longitude": attraction.get("longitude", attraction.get("lng", full.get("longitude"))),
+                "location_label": attraction.get("location_label") or "",
+                "map_query": attraction.get("map_query") or "",
+                "description": attraction.get("description") or "",
+                "image_url": attraction.get("image_url") or "",
+                "visit_duration": attraction.get("visit_duration") or "",
+                "entry_fee": attraction.get("entry_fee") or "",
+                "opening_hours": attraction.get("opening_hours") or "",
+                "best_time": attraction.get("best_time") or "",
+                "details": attraction,
+            })
+            if len(results) >= safe_limit:
+                break
+        if len(results) >= safe_limit:
+            break
+    return {"status": "SUCCESS", "query": query, "results": results[:safe_limit], "total": len(results)}
+
+
 @router.post("/admin/seed-android", dependencies=[Depends(require_admin_key)])
 async def admin_seed_android_destinations(admin_auth: Dict[str, Any] = Depends(require_admin_key)):
     """Idempotently import the Android app's curated destination records and day-wise guides."""
