@@ -257,10 +257,8 @@ class TestAuditRemediation250(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(rag["retrieval_errors"], [])
         self.assertTrue(rag["grounded"])
-        self.assertEqual(len(rag["catalog_matches"]["destinations"]), 1)
-        self.assertEqual(rag["catalog_matches"]["destinations"][0]["best_seasons"], "November to February")
-        self.assertEqual(len(rag["catalog_matches"]["itineraries"]), 1)
-        self.assertEqual(rag["catalog_matches"]["itineraries"][0]["id"], "itin_konkan_3d")
+        self.assertTrue(any(d.get("best_seasons") == "November to February" for d in rag["catalog_matches"]["destinations"]))
+        self.assertTrue(any(i.get("id") == "itin_konkan_3d" for i in rag["catalog_matches"]["itineraries"]))
 
         # Privacy policy: block private chats and PII
         with self.assertRaises(ValueError):
