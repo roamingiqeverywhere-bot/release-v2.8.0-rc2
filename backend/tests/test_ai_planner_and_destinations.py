@@ -29,6 +29,7 @@ from backend.app.services.ai_planner_service import (
     parse_and_validate_itinerary_json,
 )
 from backend.scripts.seed_destinations import INDIA_DESTINATIONS_SEED, seed_30_india_destinations
+from backend.scripts import seed_android_curated_destinations as android_seed
 
 
 class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
@@ -234,6 +235,33 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attractions[0]["visit_duration"], "2 hours")
         self.assertEqual(attractions[0]["latitude"], 15.2993)
         self.assertEqual(attractions[0]["longitude"], 74.1240)
+
+    def test_android_catalog_sync_imports_missing_without_overwriting_existing(self):
+        payload = {"destinations": [
+            {"id": "dest_existing", "name": "Existing", "guide": {"rich_attractions": []}},
+            {"id": "dest_beed", "name": "Beed", "state": "Maharashtra",
+             "guide": {"rich_attractions": [{"name": "Kankaleshwar Temple"}]}},
+        ]}
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as handle:
+            json.dump(payload, handle)
+            data_path = handle.name
+        imported = []
+        try:
+            with (
+                patch.object(android_seed, "DATA_PATH", __import__("pathlib").Path(data_path)),
+                patch.object(android_seed.destination_service, "get_by_id_or_slug",
+                             side_effect=lambda key, include_drafts=True: {"id": key} if key == "dest_existing" else None),
+                patch.object(android_seed.destination_service, "upsert_destination",
+                             side_effect=lambda record, dest_id_override=None: imported.append(record)),
+            ):
+                result = android_seed.seed_missing_android_curated_destinations()
+        finally:
+            os.unlink(data_path)
+        self.assertEqual(result["imported_count"], 1)
+        self.assertEqual(result["skipped_count"], 1)
+        self.assertEqual(imported[0]["id"], "dest_beed")
+        self.assertTrue(imported[0]["is_published"])
+        self.assertEqual(imported[0]["guide"]["rich_attractions"][0]["name"], "Kankaleshwar Temple")
 
     async def test_support_threads_returns_empty_list_cleanly(self):
         res = await list_support_threads(current_user={"user_id": "fresh_user_no_tickets", "role": "CUSTOMER"})
