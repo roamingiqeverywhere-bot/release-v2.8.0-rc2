@@ -421,7 +421,7 @@ dependencies {
   implementation(libs.play.services.maps)
   implementation(libs.maps.compose)
   implementation(libs.play.services.location)
-  // Razorpay Checkout SDK retired in favor of Google Pay–Only Direct UPI (roamingiq@ptyes)
+  // Razorpay checkout is backend-gated; do not add client-side gateway secrets or a direct-UPI payment flow.
   // implementation(libs.razorpay.checkout)
   implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
