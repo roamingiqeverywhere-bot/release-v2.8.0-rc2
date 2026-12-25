@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Tuple
+from urllib.parse import urlencode
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPO_ROOT = BACKEND_DIR.parent
@@ -58,6 +59,34 @@ def run_remote_smoke(base_url: str) -> int:
         except Exception as exc:
             print(f"[FAIL] {label} -> {exc}")
             failed += 1
+    # Exercise the same curated place-search and public-guide routes used by the website.
+    # The guide request is derived from a real destination returned by the search response.
+    search_url = f"{base}/api/v1/destinations/places/search?{urlencode({'q': 'Goa', 'limit': 10})}"
+    try:
+        code, body = _http_get(search_url)
+        payload = json.loads(body) if body else {}
+        results = payload.get("results") if isinstance(payload, dict) else None
+        destination = next(
+            (item for item in results or [] if isinstance(item, dict) and item.get("type") == "destination" and item.get("id")),
+            None,
+        )
+        ok = code == 200 and payload.get("status") == "SUCCESS" and destination is not None
+        print(f"[{'PASS' if ok else 'FAIL'}] GET /api/v1/destinations/places/search?q=Goa -> HTTP {code}; results={len(results or [])}")
+        if not ok:
+            print(f"       body={body[:300]}")
+            failed += 1
+        else:
+            guide_url = f"{base}/api/v1/destinations/guides/public/{destination['id']}"
+            guide_code, guide_body = _http_get(guide_url)
+            guide_payload = json.loads(guide_body) if guide_body else {}
+            guide_ok = guide_code == 200 and guide_payload.get("status") == "SUCCESS" and isinstance(guide_payload.get("guide"), dict)
+            print(f"[{'PASS' if guide_ok else 'FAIL'}] GET /api/v1/destinations/guides/public/{{id}} -> HTTP {guide_code}")
+            if not guide_ok:
+                print(f"       body={guide_body[:300]}")
+                failed += 1
+    except Exception as exc:
+        print(f"[FAIL] destination search/public guide flow -> {exc}")
+        failed += 1
     return 1 if failed else 0
 
 
