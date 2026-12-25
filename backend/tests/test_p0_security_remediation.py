@@ -1026,7 +1026,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(_TABLE_PRIMARY_KEYS.get("payment_orders"), ["order_id"])
             with connect() as c:
                 applied = migration_runner.get_applied_migrations(c)
-                self.assertEqual(list(applied.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017"])
+                self.assertEqual(list(applied.keys()), [v for v, _ in migration_runner.discover_migration_files()])
 
             # Clear SQL log BEFORE running request paths
             sql_log.clear()
