@@ -288,7 +288,7 @@ test("destination results expose guide details and only offer routing for verifi
   assert.match(body, /data-destination-guide/);
   assert.match(body, /data-map-route-to/);
   assert.match(body, /resolveDestinationCoords\(d\)/);
-  assert.match(body, /verified coordinates not provided/);
+  assert.match(body, /In-app pin awaits verified coordinates/);
   assert.match(body, /d\.opening_hours/);
   assert.match(body, /d\.best_time/);
 });
