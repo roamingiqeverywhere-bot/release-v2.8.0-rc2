@@ -252,7 +252,7 @@ class TestPostgreSQLBlockerResolution(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rc_apply1, 0)
         with connect() as c:
             applied_after = migration_runner.get_applied_migrations(c)
-        self.assertEqual(list(applied_after.keys()), ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015", "016", "017"])
+        self.assertEqual(list(applied_after.keys()), [v for v, _ in migration_runner.discover_migration_files()])
 
         # 4. Idempotency: re-running --apply executes ZERO statements from 001/002
         log_len_before = len(self.sql_log)
