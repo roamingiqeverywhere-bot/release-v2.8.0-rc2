@@ -236,6 +236,19 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attractions[0]["latitude"], 15.2993)
         self.assertEqual(attractions[0]["longitude"], 74.1240)
 
+    def test_goa_curated_guide_has_public_detail_sections(self):
+        payload = json.loads(android_seed.DATA_PATH.read_text(encoding="utf-8"))
+        goa = next(item for item in payload["destinations"] if item.get("id") == "dest_goa")
+        guide = goa["guide"]
+        self.assertEqual(goa["slug"], "goa")
+        self.assertGreaterEqual(len(guide["rich_attractions"]), 5)
+        self.assertEqual(len(guide["day_itinerary"]), 3)
+        self.assertGreaterEqual(len(guide["stay_recommendations"]), 3)
+        self.assertGreaterEqual(len(guide["local_food_guide"]), 4)
+        self.assertTrue(all(item.get("map_query") for item in guide["rich_attractions"]))
+        self.assertTrue(guide["safety_tips"])
+        self.assertTrue(guide["transport_guide"])
+
     def test_android_catalog_sync_imports_missing_without_overwriting_existing(self):
         payload = {"destinations": [
             {"id": "dest_existing", "name": "Existing", "guide": {"rich_attractions": []}},
