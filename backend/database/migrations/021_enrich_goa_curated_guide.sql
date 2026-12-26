@@ -6,9 +6,9 @@ WHERE id = 'dest_goa'
   AND (
     guide_json IS NULL OR guide_json = '' OR guide_json = '{}'
     OR (
-      guide_json LIKE '%"rich_attractions": []%'
-      AND guide_json LIKE '%"day_itinerary": []%'
-      AND guide_json LIKE '%"stay_recommendations": []%'
-      AND guide_json LIKE '%"local_food_guide": []%'
+      (guide_json LIKE '%"rich_attractions":[]%' OR guide_json LIKE '%"rich_attractions": []%')
+      AND (guide_json LIKE '%"day_itinerary":[]%' OR guide_json LIKE '%"day_itinerary": []%')
+      AND (guide_json LIKE '%"stay_recommendations":[]%' OR guide_json LIKE '%"stay_recommendations": []%')
+      AND (guide_json LIKE '%"local_food_guide":[]%' OR guide_json LIKE '%"local_food_guide": []%')
     )
   );
