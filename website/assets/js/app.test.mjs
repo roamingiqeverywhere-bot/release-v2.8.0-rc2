@@ -304,3 +304,15 @@ test("destination map reports tile loading failures instead of silently showing 
   assert.match(source, /Map tiles could not be loaded/);
   assert.match(source, /destinationTileLayer\.on\("load"/);
 });
+
+test("full destination guide renders Google Maps links only from curated attraction map_query values", () => {
+  const start = source.indexOf("async function openPaidDestinationGuide(");
+  const end = source.indexOf("\nfunction resolveDestinationCoords(", start);
+  const body = source.slice(start, end);
+  assert.notEqual(start, -1, "full destination guide renderer must exist");
+  assert.match(body, /a\.map_query\?/);
+  assert.match(body, /google\.com\/maps\/search\/\?api=1&query=/);
+  assert.match(body, /encodeURIComponent\(String\(a\.map_query\)\)/);
+  assert.match(body, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(body, /Find on Google Maps/);
+});
