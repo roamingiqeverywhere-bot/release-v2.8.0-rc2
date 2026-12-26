@@ -344,3 +344,15 @@ body{background:#fff;color:#172b3a}
 #admin-payments table{min-width:680px;white-space:nowrap}
 #adminPaymentMetrics>[class*="col-"]{min-width:0}
 @media(max-width:575.98px){#admin-payments .admin-page-heading{align-items:flex-start}#admin-payments .admin-page-heading>button{flex:0 0 auto}#admin-payments .admin-card{padding:14px!important}#adminPaymentMetrics{margin-inline:0}}
+
+
+/* Mobile destination discovery polish: readable cards and tighter Explore spacing. */
+@media(max-width:575.98px){
+  #explore.section-space{padding-top:48px;padding-bottom:58px}
+  #explore .section-heading{margin-bottom:22px}
+  #explore .destination-grid{grid-auto-rows:minmax(245px,auto);grid-template-rows:none;align-items:stretch}
+  #explore .destination-card{min-height:245px;align-items:flex-end;padding:14px}
+  #explore .destination-card p{font-size:.72rem;line-height:1.42;overflow-wrap:anywhere}
+  #explore .destination-card h3{line-height:1.08}
+  .destination-coordinate-note{flex-basis:100%;font-size:.68rem}
+}
