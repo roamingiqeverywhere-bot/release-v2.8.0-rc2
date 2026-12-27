@@ -3,6 +3,7 @@ Providers are not marked connected until credentials, terms, attribution and
 runtime connectivity have been verified. Discovery data is never booking stock.
 """
 from typing import Any, Dict, List
+from .geoapify_service import geoapify_places_pilot
 
 class TravelProviderRegistry:
     def list_providers(self) -> List[Dict[str, Any]]:
@@ -27,6 +28,16 @@ class TravelProviderRegistry:
                 "booking_supported": False,
                 "booking_note": "Journey discovery only; not an authorised ticket seller. Preserve source, lastVerified and scheduled/estimated labels.",
                 "attribution_required": True,
+            },
+            {
+                "provider_id": "geoapify",
+                "name": "Geoapify Places (admin pilot)",
+                "categories": ["attraction", "point_of_interest"],
+                "integration_state": geoapify_places_pilot.readiness(),
+                "inventory_state": "DISCOVERY_ONLY_NOT_LIVE_AVAILABILITY",
+                "booking_supported": False,
+                "attribution_required": True,
+                "booking_note": "Admin-only coverage pilot; no public availability, prices, booking or payment.",
             },
             {
                 "provider_id": "opentripmap",

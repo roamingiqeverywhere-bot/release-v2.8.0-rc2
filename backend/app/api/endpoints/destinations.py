@@ -24,6 +24,7 @@ except ImportError:
                 setattr(self, k, v)
 
 from ...services.destination_service import destination_service
+from ...services.geoapify_service import geoapify_places_pilot
 from ...core.db import connect
 from ...core.auth import (
     HTTPException,
@@ -185,6 +186,21 @@ async def search_destination_places(
         if len(results) >= safe_limit:
             break
     return {"status": "SUCCESS", "query": query, "results": results[:safe_limit], "total": len(results)}
+
+
+@router.get("/admin/geoapify/places", dependencies=[Depends(require_admin_key)])
+async def preview_geoapify_places(destination_id: str = Query(..., min_length=1, max_length=100)):
+    """Review third-party attractions for an exact, verified published catalogue destination."""
+    state = geoapify_places_pilot.readiness()
+    if state != "PILOT_CONFIGURED_NOT_VERIFIED":
+        return geoapify_places_pilot._result(state)
+    identifier = str(destination_id).strip().casefold()
+    destination = destination_service.get_by_id_or_slug(identifier, include_drafts=False, include_guide=False)
+    if (not destination or identifier not in {str(destination.get(k) or "").casefold() for k in ("id", "slug")}
+            or destination.get("review_status") != "VERIFIED" or not destination.get("is_published")):
+        raise HTTPException(status_code=404, detail="Verified published destination ID or slug required.")
+    result = await geoapify_places_pilot.nearby(destination.get("latitude"), destination.get("longitude"))
+    return {**result, "destination_id": destination.get("id"), "destination_name": destination.get("name")}
 
 
 @router.post("/admin/seed-android", dependencies=[Depends(require_admin_key)])
