@@ -51,7 +51,7 @@
   <link href="assets/css/travel-integrations.css" rel="stylesheet">
   <script src="assets/js/config.js?v=20261221-1"></script>
   
-  <script defer src="assets/js/app.js?v=20261227-open2"></script>
+  <script defer src="assets/js/app.js?v=20261227-guide4"></script>
   <script defer src="assets/js/android-parity.js?v=20261225-1"></script>
   <script defer src="assets/js/pwa.js?v=20261220-1"></script>
 <style>
@@ -67,6 +67,33 @@
 #home #heroSubtitle,#home #heroTitle,#home .hero-proof strong{color:white!important;text-shadow:0 1px 6px #132b32}
 #home #heroTitle em{color:#ffbe76!important}
 #exploreDestinationGrid .destination-card p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#home .hero-shade{background:linear-gradient(105deg,rgba(6,33,40,.86),rgba(6,33,40,.53) 64%,rgba(6,33,40,.25))!important}
+#home .hero-content #heroSubtitle,#home .hero-content #heroTitle,#home .hero-proof strong,.site-footer p,.site-footer .brand-lockup,.site-footer .brand-lockup strong{color:#fff!important;opacity:1!important}
+#home #heroSubtitle{max-width:48ch;line-height:1.55}
+#itinerary-plans,#trips{scroll-margin-top:88px}
+#itineraryPlanCards summary{cursor:pointer;border-radius:16px;padding:12px;background:#fff1e4;color:#913109;font-weight:700;text-align:center}
+#itineraryPlanCards details a{color:#963400;font-weight:650}
+#itineraryPlanCards .package-card{display:flex;flex-direction:column}
+#itineraryPlanCards details{margin-top:auto}
+#destinationGuideContent{overflow-wrap:anywhere;line-height:1.65}
+.guideActions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+#destinationGuideModal .modal-content{max-height:calc(100dvh - 32px)}
+#destinationGuideModal .modal-body{overflow-y:auto}
+#destinationGuideModal .modal-dialog{margin:16px auto;width:min(94%,760px)}
+#guideResults>*{min-width:0;overflow-wrap:anywhere}
+@media(max-width:1024px){
+#home .hero-bottom-note{display:none}
+#home .min-vh-hero{padding:48px 0 65px;min-height:0}
+#home .hero-shade{background:linear-gradient(100deg,#082a33df,#082a3380)!important}
+#trips .section-heading{display:block!important}
+#trips .trip-filter{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;margin-top:18px}
+#trips .trip-filter>*{min-width:0!important;width:100%!important;max-width:100%}
+#destination-discovery>div:first-child{flex-wrap:wrap}
+#destinationGuideModal .modal-header{padding:16px}
+#destinationGuideModal .modal-body{padding:18px}
+#destinationGuideModal .guideActions>*{flex:1 1 145px}
+.site-footer,main,.hero-section{max-width:100%;overflow-x:clip}
+}
 </style></head>
 <body>
 <div class="announcement-bar"><div class="container d-flex justify-content-between align-items-center gap-2"><span><i class="bi bi-stars me-2"></i>Make room for your next story. Discover India with RoamingIQ.</span><a href="#app" class="announcement-link">Get the app <i class="bi bi-arrow-up-right"></i></a></div></div>
