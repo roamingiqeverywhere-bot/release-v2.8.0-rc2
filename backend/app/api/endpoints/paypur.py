@@ -957,7 +957,9 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
     expected_signature = calculate_paypur_callback_signature(txn_id, order_id, status_str, amount_str, signing_secret)
     is_sig_valid = hmac.compare_digest(received_signature, expected_signature)
 
-    with connect_write_tx() as c:
+    # Preserve rejection audits without opening a second writer under the transaction lock.
+    from contextlib import ExitStack
+    with ExitStack() as audits, connect_write_tx() as c:
         row_lock = lock_row_clause(c)
         tx_row = c.execute(f"SELECT * FROM paypur_transactions WHERE order_id=?{row_lock}", (order_id,)).fetchone()
         if not tx_row:
@@ -970,7 +972,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
         booking_id = tx.get("booking_id")
 
         if not is_sig_valid:
-            log_security_event("PAYPUR_CALLBACK_REJECTED_INVALID_SIGNATURE", None, "PAYPUR_CALLBACK", "REJECTED",
+            audits.callback(log_security_event, "PAYPUR_CALLBACK_REJECTED_INVALID_SIGNATURE", None, "PAYPUR_CALLBACK", "REJECTED",
                                f"Rejected callback signature for order_id={order_id}", target_resource_id=order_id)
             return {
                 "status": "INVALID_SIGNATURE",
@@ -981,7 +983,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
         # 1b. Booking Association Validation (if callback carries booking_id)
         cb_booking_id = (callback_data.get("booking_id") or "").strip()
         if cb_booking_id and booking_id and cb_booking_id != booking_id:
-            log_security_event("PAYPUR_CALLBACK_REJECTED_BOOKING_MISMATCH", None, "PAYPUR_CALLBACK", "REJECTED",
+            audits.callback(log_security_event, "PAYPUR_CALLBACK_REJECTED_BOOKING_MISMATCH", None, "PAYPUR_CALLBACK", "REJECTED",
                                f"Rejected callback booking association for order_id={order_id}", target_resource_id=order_id)
             return {
                 "status": "BOOKING_MISMATCH",
@@ -994,7 +996,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             received_amount = float(amount_str)
             expected_amount = float(tx.get("amount_inr") or 0.0)
             if abs(received_amount - expected_amount) > 0.01:
-                log_security_event("PAYPUR_CALLBACK_REJECTED_AMOUNT_MISMATCH", None, "PAYPUR_CALLBACK", "REJECTED",
+                audits.callback(log_security_event, "PAYPUR_CALLBACK_REJECTED_AMOUNT_MISMATCH", None, "PAYPUR_CALLBACK", "REJECTED",
                                    f"Rejected callback amount for order_id={order_id}", target_resource_id=order_id)
                 return {
                     "status": "AMOUNT_MISMATCH",

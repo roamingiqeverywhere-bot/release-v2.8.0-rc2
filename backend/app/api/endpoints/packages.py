@@ -211,13 +211,16 @@ async def list_packages(
             params.append(max_days)
 
         if departure_from:
-            query += """ AND EXISTS (
+            query += """ AND (EXISTS (
                 SELECT 1 FROM package_departures pd
-                WHERE pd.package_id = packages.id
-                  AND pd.departure_date >= ?
-                  AND pd.available_slots > 0
-            )"""
-            params.append(departure_from)
+                WHERE pd.package_id = packages.id AND pd.status='AVAILABLE'
+                  AND pd.departure_date >= ? AND pd.available_slots > 0
+            ) OR EXISTS (
+                SELECT 1 FROM package_booking_windows pw
+                WHERE pw.package_id=packages.id AND pw.status='AVAILABLE'
+                  AND pw.available_slots>0 AND pw.window_end_date>?
+            ))"""
+            params.extend([departure_from, departure_from])
 
         if featured_only:
             query += " AND is_featured = 1"
@@ -302,6 +305,7 @@ async def list_packages(
                 "operator_name": pkg_dict.get("operator_name") or "",
                 "departures": booking_state["departures"],
                 "booking_window": booking_window,
+                "prorated_windows": True,
                 "booking_enabled": booking_state["booking_enabled"] or bool(booking_window and booking_window.get("status") == "AVAILABLE" and int(booking_window.get("available_slots") or 0) > 0),
                 "payment_enabled": booking_state["payment_enabled"],
                 "booking_method": booking_state["booking_method"],
@@ -359,6 +363,7 @@ async def get_package_detail(package_id: str):
             "operator_name": pkg_dict.get("operator_name") or "",
             "departures": booking_state["departures"],
             "booking_window": booking_window,
+            "prorated_windows": True,
             "booking_enabled": booking_state["booking_enabled"] or bool(booking_window and booking_window.get("status") == "AVAILABLE" and int(booking_window.get("available_slots") or 0) > 0),
             "payment_enabled": booking_state["payment_enabled"],
             "booking_method": booking_state["booking_method"],
@@ -416,6 +421,7 @@ async def get_package_manage_detail(
         "operator_name": package.get("operator_name") or "",
         "departures": [dict(item) for item in departures],
         "booking_window": booking_window,
+            "prorated_windows": True,
     }
 
 

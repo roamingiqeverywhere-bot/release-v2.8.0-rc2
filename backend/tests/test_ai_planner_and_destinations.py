@@ -233,8 +233,19 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(attractions[0]["location_label"], "Sinquerim, Goa")
         self.assertEqual(attractions[0]["map_query"], "Fort Aguada Goa")
         self.assertEqual(attractions[0]["visit_duration"], "2 hours")
-        self.assertEqual(attractions[0]["latitude"], 15.2993)
-        self.assertEqual(attractions[0]["longitude"], 74.1240)
+        self.assertIsNone(attractions[0]["latitude"])
+        self.assertIsNone(attractions[0]["longitude"])
+        self.assertNotIn("guide", result["results"][0])
+
+    async def test_public_guide_excludes_paid_content(self):
+        from backend.app.api.endpoints.destinations import get_public_destination_guide
+        guide = {"day_itinerary": [{"title": "premium"}], "rich_attractions": [{"name": "Fort"}]}
+        with patch("backend.app.api.endpoints.destinations.destination_service.get_by_id_or_slug",
+                   return_value={"guide": guide}):
+            result = await get_public_destination_guide("goa")
+        self.assertNotIn("day_itinerary", str(result))
+        self.assertEqual(result["guide"]["rich_attractions"], guide["rich_attractions"])
+        self.assertIn("day_itinerary", guide)
 
     def test_goa_curated_guide_has_public_detail_sections(self):
         payload = json.loads(android_seed.DATA_PATH.read_text(encoding="utf-8"))

@@ -238,17 +238,17 @@ async def send_trip_request_proposal(
             ),
         )
         owner_id = row["owner_id"]
-        if owner_id:
-            try:
-                from ...services.fcm_service import fcm_service
-                fcm_service.send_notification(
-                    user_id=owner_id,
-                    title=f"Custom Trip Proposal: {body.title.strip()}",
-                    body=f"Price ₹{body.total_price_inr} • Open Bookings/Support to review & pay via Direct UPI.",
-                    category="CUSTOM_TRIP",
-                )
-            except Exception:
-                pass
+    if owner_id:
+        try:
+            from ...services.fcm_service import fcm_service
+            fcm_service.send_notification(
+                user_id=owner_id,
+                title=f"Custom Trip Proposal: {body.title.strip()}",
+                body=f"Price ₹{body.total_price_inr} • Open Bookings/Support to review your proposal.",
+                category="CUSTOM_TRIP",
+            )
+        except Exception:
+            pass
 
     log_security_event(
         "TRIP_PROPOSAL_SENT",

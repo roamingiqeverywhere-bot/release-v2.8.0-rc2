@@ -116,7 +116,7 @@ test("online checkout fails closed while unpaid package requests remain availabl
 
 test("flexible package windows show booking-request copy instead of future-date enquiry copy", () => {
   const start = source.indexOf("function startBooking(");
-  const body = source.slice(start, start + 12000);
+  const body = source.slice(start, source.indexOf("function startActivityBooking(",start));
   assert.notEqual(start, -1);
   assert.ok(body.includes("const hasBookableDates=available.length>0||flexible"));
   assert.ok(body.includes('flexible?(state.user?"Choose your travel dates'));
@@ -226,7 +226,7 @@ test("admin live website control centre reads the real catalogue and exposes a r
 test("admin homepage section visibility persists through the existing homepage_sections branding field", () => {
   const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   const admin = readFileSync(new URL("../../../backend/app/api/endpoints/admin.py", import.meta.url), "utf8");
-  assert.match(source, /const sectionMap=\{how_it_works:"how-it-works",experiences:"experiences",explore:"explore",partners:"partners",app:"app",contact:"contact"\}/);
+  assert.match(source, /const sectionMap=\{itinerary_plans:"itinerary_plans",how_it_works:"how-it-works",experiences:"experiences",explore:"explore",partners:"partners",app:"app",contact:"contact"\}/);
   assert.match(source, /selectedSections\.add\(id\)/);
   assert.match(source, /selectedSections\.delete\(id\)/);
   assert.match(page, /name="website_section_how_it_works"/);
@@ -267,28 +267,26 @@ test("package booking carries the selected homepage date into the reservation fo
   assert.match(source, /held for up to 30 minutes/);
 });
 
-test("destination map only plots verified coordinates returned by RoamingIQ", () => {
-  const start = source.indexOf("function resolveDestinationCoords(");
-  const end = source.indexOf("\nasync function routeToMapPoint", start);
-  assert.notEqual(start, -1, "verified coordinate resolver must exist");
-  const body = source.slice(start, end);
-  assert.match(body, /item\.latitude\?\?item\.lat/);
-  assert.match(body, /item\.longitude\?\?item\.lng/);
+test("journey planner only routes to verified coordinates returned by RoamingIQ", () => {
+  const body=source.slice(source.indexOf("function resolveDestinationCoords("),source.indexOf("function bindGuideJourney("));
   assert.doesNotMatch(body, /nominatim|fetch\(/i);
-  assert.match(source, /rows\.filter\(x=>resolveDestinationCoords\(x\)\)/);
-  assert.doesNotMatch(source, /destinationGeocodeCache/);
+  const render=Function("esc","CFG",body+";return guideRouteLinks")(String,{});
+  for(const d of [{},{latitude:null,longitude:1},{lat:" ",lng:1},{lat:91,lng:0},{lat:0,lng:-181}]){
+    const html=render(d,"Test");
+    assert.match(html,/No verified pin yet/);
+    assert.doesNotMatch(html,/maps\/dir|data-road-route/);
+  }
+  assert.match(render({latitude:0,longitude:73},"Test"),/destination=0%2C73/);
+  assert.match(render({lat:"18.5",lng:"73.8"},"Test"),/destination=18.5%2C73.8/);
 });
 
-
 test("destination results expose guide details and only offer routing for verified coordinates", () => {
-  const start = source.indexOf("function renderDestinationMapResults(rows)");
-  const end = source.indexOf("\nasync function openPaidDestinationGuide", start);
-  assert.notEqual(start, -1);
-  const body = source.slice(start, end);
+  const body=source.slice(source.indexOf("function renderGuideResults(rows)"),source.indexOf("function destinationPhoto("));
+  assert.match(body,/pin\?[^:]*data-map-route-to/);
   assert.match(body, /data-destination-guide/);
   assert.match(body, /data-map-route-to/);
   assert.match(body, /resolveDestinationCoords\(d\)/);
-  assert.match(body, /No verified pin yet · open the exact place in Google Maps/);
+  assert.match(body, /No verified pin yet/);
   assert.match(body, /d\.opening_hours/);
   assert.match(body, /d\.best_time/);
 });
@@ -299,15 +297,15 @@ test("API timeout message reports seconds, not raw milliseconds", () => {
   assert.doesNotMatch(source, /within \"\+timeoutMs\+\" seconds/);
 });
 
-test("destination map reports tile loading failures instead of silently showing a blank map", () => {
-  assert.match(source, /destinationTileLayer\.on\("tileerror"/);
-  assert.match(source, /Map tiles could not be loaded/);
-  assert.match(source, /destinationTileLayer\.on\("load"/);
+test("removed OSM map cannot leave a blank tile container or load external tiles", () => {
+ const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+ assert.doesNotMatch(page+source,/leaflet|tile\.openstreetmap|id="destinationMap"|destinationTileLayer/i);
+ assert.match(page,/id="guideResults"/);
 });
 
 test("full destination guide renders Google Maps links only from curated attraction map_query values", () => {
   const start = source.indexOf("async function openPaidDestinationGuide(");
-  const end = source.indexOf("\nfunction resolveDestinationCoords(", start);
+  const end = source.indexOf("\nlet guideIndex=", start);
   const body = source.slice(start, end);
   assert.notEqual(start, -1, "full destination guide renderer must exist");
   assert.match(body, /a\.map_query\?/);

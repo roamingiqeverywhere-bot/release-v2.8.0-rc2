@@ -214,3 +214,56 @@ class TestPaymentsModule(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestVerifiedCheckout(unittest.IsolatedAsyncioTestCase):
+    async def test_subscription_capture_retry_and_signed_webhook(self):
+        from unittest.mock import patch
+        from backend.app.api.endpoints import payments
+        from backend.app.api.endpoints.admin import configure_checkout, CheckoutSwitch
+        from contextlib import ExitStack
+        import time
+        with ExitStack() as stack:
+            temp = stack.enter_context(tempfile.TemporaryDirectory())
+            stack.enter_context(patch.dict(os.environ, RAZORPAY_LIFECYCLE_VERIFIED="true"))
+            stack.enter_context(patch.multiple(settings, DATABASE_PATH=temp+"/payment.db", ENVIRONMENT="preview",
+                RAZORPAY_KEY_ID="rzp_test_fixture", RAZORPAY_KEY_SECRET="fixture", RAZORPAY_WEBHOOK_SECRET="fixture-hook",
+                RAZORPAY_CHECKOUT_ENABLED=True))
+            init_db()
+            with connect() as c:
+                c.execute("""INSERT INTO bookings(id,user_id,operator_id,item_id,item_title,category,amount_paid_inr,
+                    status,date,reference_number,guest_name,created_at,reservation_expires_at)
+                    VALUES ('bk_pass','customer','platform_roamingiq','plan_daily','Daily','MEMBERSHIP',99,
+                    'REQUESTED','2027-01-01','','Tester',?,?)""",(time.time(),time.time()+1800))
+            self.assertFalse(payments.checkout_active())
+            configure_checkout(CheckoutSwitch(enabled=True),{"role":"ADMIN","user_id":"staff"})
+            self.assertTrue(payments.checkout_active())
+            owner={"role":"CUSTOMER","user_id":"customer"}
+            req=CreateOrderRequest(booking_id="bk_pass",amount_inr=1)
+            with patch("urllib.request.urlopen") as gateway:
+                gateway.return_value.__enter__.return_value.read.return_value=json.dumps(
+                    {"id":"order_fixture","currency":"INR","amount":9900,"status":"created"}).encode()
+                order=await create_payment_order(req,owner)
+                self.assertEqual(order["amount_paise"],9900)
+                self.assertEqual(order,await create_payment_order(req,owner))
+                self.assertEqual(gateway.call_count,1)
+            payment={"id":"pay_fixture","order_id":"order_fixture","currency":"INR","amount":9900,"status":"captured"}
+            verify=VerifyPaymentRequest(booking_id="bk_pass",razorpay_payment_id="pay_fixture",
+                razorpay_order_id="order_fixture",razorpay_signature="wrong")
+            with self.assertRaises(HTTPException):
+                await verify_payment(verify,owner)
+            verify.razorpay_signature=hmac.new(b"fixture",b"order_fixture|pay_fixture",hashlib.sha256).hexdigest()
+            with patch.object(payments,"_fetch_razorpay_payment_details",return_value=payment):
+                result=await verify_payment(verify,owner)
+                self.assertEqual(result["booking_status"],"PAID")
+                self.assertTrue((await verify_payment(verify,owner))["duplicate_prevented"])
+            raw=json.dumps({"event":"payment.captured","payload":{"payment":{"entity":payment}}}).encode()
+            signature=hmac.new(b"fixture-hook",raw,hashlib.sha256).hexdigest()
+            with self.assertRaises(HTTPException):
+                await razorpay_webhook(DummyRequest(raw),"wrong")
+            for _ in range(2):
+                await razorpay_webhook(DummyRequest(raw),signature)
+            self.assertTrue(payments.has_active_itinerary_subscription("customer"))
+            self.assertFalse(payments.has_active_itinerary_subscription("customer",time.time()+86460))
+            with connect() as c:
+                for table in ("invoices","financial_ledger","membership_entitlements"):
+                    self.assertEqual(c.execute(f"SELECT COUNT(*) FROM {table} WHERE booking_id='bk_pass'").fetchone()[0],1)
