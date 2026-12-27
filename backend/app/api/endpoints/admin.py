@@ -1,3 +1,4 @@
+import asyncio
 import time
 try:
     from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
@@ -64,6 +65,10 @@ async def get_admin_razorpay_status():
 
 @router.get("/payments/transactions", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def list_admin_payment_transactions(limit: int = 100, offset: int = 0):
+    return await asyncio.to_thread(_read_list_admin_payment_transactions, limit, offset)
+
+
+def _read_list_admin_payment_transactions(limit, offset):
     """Read-only payment history across current and retired gateways; records remain untouched."""
     safe_limit = max(1, min(int(limit or 100), 500))
     safe_offset = max(0, int(offset or 0))
@@ -99,6 +104,10 @@ async def list_admin_payment_transactions(limit: int = 100, offset: int = 0):
 
 @router.get("/payments/metrics", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def get_admin_payment_metrics():
+    return await asyncio.to_thread(_read_get_admin_payment_metrics)
+
+
+def _read_get_admin_payment_metrics():
     """Read-only aggregate metrics based on the authoritative financial ledger."""
     with connect() as c:
         ledger = c.execute("""SELECT COUNT(*) AS transaction_count, COALESCE(SUM(CASE WHEN UPPER(transaction_type)='CREDIT' THEN amount_inr ELSE 0 END), 0) AS total_collections_inr, COALESCE(SUM(CASE WHEN UPPER(transaction_type)='DEBIT' THEN amount_inr ELSE 0 END), 0) AS total_refunds_inr FROM financial_ledger""").fetchone()
@@ -147,6 +156,10 @@ async def get_admin_status(
 
 @router.get("/bookings", dependencies=[Depends(require_admin_permission("bookings.read"))])
 async def list_admin_bookings(limit: int = 100, offset: int = 0):
+    return await asyncio.to_thread(_read_list_admin_bookings, limit, offset)
+
+
+def _read_list_admin_bookings(limit, offset):
     safe_limit = max(1, min(limit, 500))
     safe_offset = max(0, offset)
     with connect() as c:
@@ -158,6 +171,10 @@ async def list_admin_bookings(limit: int = 100, offset: int = 0):
 
 @router.get("/users", dependencies=[Depends(require_admin_permission("users.read"))])
 async def list_users():
+    return await asyncio.to_thread(_read_list_users)
+
+
+def _read_list_users():
     """Return platform accounts without assuming optional columns were migrated."""
     with connect() as c:
         users = [dict(r) for r in c.execute("""SELECT id, email, full_name, phone, role, status, created_at FROM users ORDER BY created_at DESC""").fetchall()]
@@ -292,6 +309,10 @@ async def admin_allot_wallet(
 
 @router.get("/operators", dependencies=[Depends(require_admin_permission("operators.read"))])
 async def list_operators():
+    return await asyncio.to_thread(_read_list_operators)
+
+
+def _read_list_operators():
     with connect() as c:
         rows = c.execute("""SELECT id, business_name, category, operator_type, contact_name, contact_email, status, created_at FROM operators ORDER BY created_at DESC""").fetchall()
     result = []
@@ -375,16 +396,24 @@ async def get_security_audit_logs():
 
 @router.get("/dashboard/summary", dependencies=[Depends(require_admin_permission("reports.financial.read"))])
 async def get_admin_dashboard_summary():
+    return await asyncio.to_thread(_read_get_admin_dashboard_summary)
+
+
+def _read_get_admin_dashboard_summary():
     """Fast, read-only dashboard KPIs; avoid the full cross-module report scan."""
     with connect() as c:
-        total_users = int(c.execute("SELECT COUNT(*) FROM users").fetchone()[0] or 0)
-        total_bookings = int(c.execute("SELECT COUNT(*) FROM bookings").fetchone()[0] or 0)
-        confirmed_bookings = int(c.execute(
-            "SELECT COUNT(*) FROM bookings WHERE status IN ('CONFIRMED', 'PAID')"
-        ).fetchone()[0] or 0)
-        approved_operators = int(c.execute(
-            "SELECT COUNT(*) FROM operators WHERE status='APPROVED'"
-        ).fetchone()[0] or 0)
+        # One snapshot and one round trip for all core counts.
+        counts = c.execute("""
+            SELECT (SELECT COUNT(*) FROM users) AS users_count,
+                   COUNT(*) AS bookings_count,
+                   COUNT(CASE WHEN status IN ('CONFIRMED', 'PAID') THEN 1 END) AS confirmed_count,
+                   (SELECT COUNT(*) FROM operators WHERE status='APPROVED') AS operators_count
+            FROM bookings
+        """).fetchone()
+        total_users = int(counts["users_count"])
+        total_bookings = int(counts["bookings_count"])
+        confirmed_bookings = int(counts["confirmed_count"])
+        approved_operators = int(counts["operators_count"])
         verified_ledger_credits = 0
         try:
             row = c.execute(
@@ -410,6 +439,10 @@ async def get_business_reports(
     start_date: Optional[float] = None,
     end_date: Optional[float] = None,
 ):
+    return await asyncio.to_thread(_read_get_business_reports, start_date, end_date)
+
+
+def _read_get_business_reports(start_date, end_date):
     """
     Returns authoritative, non-fabricated platform and financial statistics
     calculated strictly from real database records and settled ledger entries.
@@ -937,6 +970,10 @@ class PlatformSettingsRequest(BaseModel):
 
 @router.get("/settings", dependencies=[Depends(require_admin_permission("system.settings.manage"))])
 async def get_platform_settings():
+    return await asyncio.to_thread(_read_get_platform_settings)
+
+
+def _read_get_platform_settings():
     defaults = {
         "commission_rate": 10,
         "cancellation_window_hours": 24,
@@ -997,6 +1034,10 @@ DEFAULT_SERVICE_AVAILABILITY = {
 
 @router.get("/services/public")
 async def get_public_service_availability():
+    return await asyncio.to_thread(_read_get_public_service_availability)
+
+
+def _read_get_public_service_availability():
     with connect() as c:
         row = c.execute("SELECT value_json FROM platform_settings WHERE key='service_availability'").fetchone()
     services = dict(DEFAULT_SERVICE_AVAILABILITY)
@@ -1358,12 +1399,20 @@ def _load_branding_from_db() -> Dict[str, Any]:
 
 @router.get("/branding/public")
 async def get_public_branding():
+    return await asyncio.to_thread(_read_get_public_branding)
+
+
+def _read_get_public_branding():
     """Public read-only app branding & homepage config served from PostgreSQL."""
     return {"status": "SUCCESS", "branding": _load_branding_from_db()}
 
 
 @router.get("/branding", dependencies=[Depends(require_admin_permission("admin.dashboard.read"))])
 async def get_admin_branding():
+    return await asyncio.to_thread(_read_get_admin_branding)
+
+
+def _read_get_admin_branding():
     return {"status": "SUCCESS", "branding": _load_branding_from_db()}
 
 
