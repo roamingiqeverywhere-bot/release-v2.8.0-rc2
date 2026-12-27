@@ -100,6 +100,15 @@ test("Forwards valid requests without /api/v1 duplication, sanitizes env headers
       prodEnv
     );
     assert.equal(adminUnauth.status, 401);
+    for(const [method,path,expected] of [
+      ["GET","admin/services/public",200],["GET","admin/branding/public",200],
+      ["PUT","admin/services/public",401],["GET","admin/services/public/other",401],
+      ["POST","operators/applications",200],["GET","operators/applications",401],
+      ["GET","operators/admin/applications",401],["POST","operators/applications/approve",401]
+    ]){
+      const r=await worker.fetch(new Request("https://gateway.test.workers.dev/api/v1/"+path,{method}),prodEnv);
+      assert.equal(r.status,expected,method+" "+path);
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -131,4 +140,24 @@ test("Upstream network failure returns 502 and AbortError returns 504", async ()
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("public search and guide exclude paid plans and unverifiable pins",async()=>{
+ const original=globalThis.fetch;
+ const guide={day_itinerary:[{title:"Premium"}],description:"public"};
+ const env={ENVIRONMENT:"production",UPSTREAM_API_BASE:"https://api.roamingiq.in"};
+ try{
+  for(const [path,body] of [
+   ["guides/public/goa",{guide,destination:{guide}}],
+   ["places/search?q=abc",{results:[{type:"attraction",latitude:18,longitude:73,details:{},guide,destination:{guide}}]}]
+  ]){
+   globalThis.fetch=async()=>Response.json(body);
+   const resp=await worker.fetch(new Request("https://gateway.test.workers.dev/api/v1/destinations/"+path),env);
+   const data=await resp.json();
+   assert.equal(resp.status,200);
+   assert.doesNotMatch(JSON.stringify(data),/Premium|day_itinerary/);
+   if(data.results)assert.equal(data.results[0].latitude,null);
+   else assert.equal(data.guide.description,"public");
+  }
+ }finally{globalThis.fetch=original}
 });

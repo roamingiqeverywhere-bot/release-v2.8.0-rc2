@@ -1,6 +1,10 @@
 """Regression tests for server-authoritative activity and membership booking ownership."""
 
 import time
+from datetime import date as calendar_date, timedelta
+
+TRAVEL_DATE = (calendar_date.today() + timedelta(days=30)).isoformat()
+CHECKOUT = (calendar_date.today() + timedelta(days=32)).isoformat()
 
 import pytest
 
@@ -82,7 +86,7 @@ def isolated_db(tmp_path, monkeypatch):
              now, "DRAFT", "operator_activity"),
         )
         conn.execute(
-            "UPDATE activities SET available_slots=15, schedules_json='[\"2026-12-25\"]' WHERE id IN (?, ?)",
+            f"UPDATE activities SET available_slots=15, schedules_json='[\"{TRAVEL_DATE}\"]' WHERE id IN (?, ?)",
             ("activity_owned", "activity_unassigned"),
         )
 
@@ -91,11 +95,11 @@ def isolated_db(tmp_path, monkeypatch):
             """
             INSERT INTO stays (
                 id, operator_id, name, category, location, destination,
-                price_per_night_inr, available_rooms, status, approval_status
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                price_per_night_inr, available_rooms, status, approval_status, image_url, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             ("stay_unassigned_quote", "", "Unassigned Stay", "Hotel", "Goa", "Goa",
-             1800, 2, "PUBLISHED", "APPROVED"),
+             1800, 2, "PUBLISHED", "APPROVED", "", now, now),
         )
         for package_id, operator_id, operator_name, package_status in (
             ("package_owned", "operator_packages", "Test Package Operator", "PUBLISHED"),
@@ -120,7 +124,7 @@ def isolated_db(tmp_path, monkeypatch):
                     id, package_id, departure_date, available_slots, total_capacity, status
                 ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (f"departure_{package_id}", package_id, "2026-12-25", 5, 5, "AVAILABLE"),
+                (f"departure_{package_id}", package_id, TRAVEL_DATE, 5, 5, "AVAILABLE"),
             )
 
     yield db_path
@@ -128,7 +132,7 @@ def isolated_db(tmp_path, monkeypatch):
     set_postgres_connection_factory_for_testing(None)
 
 
-def booking_payload(category="ACTIVITY", item_id="activity_owned", operator_id="", amount=1, date="2026-12-25"):
+def booking_payload(category="ACTIVITY", item_id="activity_owned", operator_id="", amount=1, date=TRAVEL_DATE):
     return CreateBookingRequest(
         item_id=item_id,
         item_title="Client supplied title",
@@ -164,7 +168,7 @@ def test_admin_created_activity_is_platform_owned_and_capacity_is_released_on_ca
             description="Admin-managed introductory kayaking session.",
             available_slots=2,
             status="PUBLISHED",
-            schedules=["2027-01-15"],
+            schedules=[TRAVEL_DATE],
         ),
         current_user={
             "user_id": "superadmin_activity_test",
@@ -186,7 +190,7 @@ def test_admin_created_activity_is_platform_owned_and_capacity_is_released_on_ca
         category="ACTIVITY",
         item_id=activity_id,
         amount=1,
-        date="2027-01-15",
+        date=TRAVEL_DATE,
     ))
     assert result["status"] == "SUCCESS"
     assert result["amount_paid_inr"] == 1200
@@ -210,7 +214,7 @@ def test_admin_created_activity_is_platform_owned_and_capacity_is_released_on_ca
             category="ACTIVITY",
             amount_paid_inr=1,
             operator_id="",
-            date="2027-01-15",
+            date=TRAVEL_DATE,
             guest_name="Test Customer",
             passenger_count=2,
         ))
@@ -272,8 +276,8 @@ def test_unassigned_stay_cannot_create_booking_quote(isolated_db):
     payload = CreateBookingQuoteRequest(
         item_id="stay_unassigned_quote",
         category="STAY",
-        date="2026-12-25",
-        checkout_date="2026-12-27",
+        date=TRAVEL_DATE,
+        checkout_date=CHECKOUT,
         passenger_count=1,
     )
     with pytest.raises(HTTPException) as exc:
@@ -366,7 +370,7 @@ def test_unassigned_bus_cannot_create_booking_quote(isolated_db):
     payload = CreateBookingQuoteRequest(
         item_id="bus_unassigned_quote",
         category="BUS",
-        date="2026-12-25",
+        date=TRAVEL_DATE,
         passenger_count=1,
         fare_inr=500,
     )
@@ -452,3 +456,19 @@ def test_draft_package_cannot_be_booked(isolated_db):
             ("departure_package_draft",),
         ).fetchone()
     assert departure["available_slots"] == 5
+
+
+def test_window_pricing_and_inventory_are_atomic(isolated_db):
+    with connect() as conn:
+        conn.execute("""INSERT INTO package_booking_windows
+          (id, package_id,window_start_date,window_end_date,total_capacity,available_slots,status,updated_at)
+          VALUES ('window','package_owned',?,?,2,2,'AVAILABLE',?)""",(TRAVEL_DATE,CHECKOUT,time.time()))
+    body=booking_payload(category="PACKAGE",item_id="package_owned",amount=1)
+    body.checkout_date=(calendar_date.fromisoformat(TRAVEL_DATE)+timedelta(days=1)).isoformat()
+    body.passenger_count=2
+    assert create_as_customer(body)["amount_paid_inr"]==1200
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(body)
+    assert exc.value.status_code==409
+    with connect() as conn:
+        assert conn.execute("SELECT available_slots FROM package_booking_windows WHERE id='window'").fetchone()[0]==0

@@ -597,6 +597,23 @@ def _record_paid_settlement_in_tx(
         "membership_entitlement": entitlement_dict,
     }
 
+def lifecycle_ready():
+    # Independent release interlock. Leave unset until signed delivery and reconciliation are validated.
+    import os
+    return (os.getenv("RAZORPAY_LIFECYCLE_VERIFIED") == "true"
+            and _razorpay_credentials_configured()
+            and bool(settings.RAZORPAY_WEBHOOK_SECRET)
+            and settings.RAZORPAY_KEY_ID.startswith("rzp_live_" if settings.is_production_environment() else "rzp_test_"))
+
+
+def checkout_active():
+    if not lifecycle_ready() or not settings.RAZORPAY_CHECKOUT_ENABLED:
+        return False
+    with connect() as c:
+        row = c.execute("SELECT value_json FROM platform_settings WHERE key='razorpay_checkout'").fetchone()
+    return bool(row and row["value_json"] == "true")
+
+
 @router.get("/credentials-status")
 async def credentials_status():
     """
@@ -607,10 +624,7 @@ async def credentials_status():
     key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
     webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
-    # Order creation, verification and webhook processing are intentionally
-    # retired with HTTP 410 in this release. Secret presence must never make the
-    # public readiness endpoint claim that checkout is live.
-    checkout_enabled = False
+    checkout_enabled = checkout_active()
     return {
         "gateway": "RAZORPAY",
         "key_id_configured": key_id_set,
@@ -618,8 +632,8 @@ async def credentials_status():
         "webhook_secret_configured": webhook_secret_set,
         "merchant_configured": key_id_set and key_secret_set and webhook_secret_set,
         "checkout_enabled": checkout_enabled,
-        "mode": "STANDBY_DISABLED",
-        "notice": "Razorpay checkout remains disabled while order, verification and webhook handlers are retired. Live activation requires deployed handlers, verified production secrets, webhook delivery and an end-to-end live test.",
+        "mode": "ACTIVE" if checkout_enabled else "STANDBY_DISABLED",
+        "notice": "Razorpay enabled" if checkout_enabled else "Checkout paused pending verified release and admin activation.",
     }
 
 
@@ -693,7 +707,8 @@ async def create_payment_order(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Create a Razorpay order using only the authoritative booking amount."""
-    raise HTTPException(status_code=410, detail="Razorpay checkout is disabled until production credentials, webhook delivery, and a live test transaction are verified.")
+    if not checkout_active():
+        raise HTTPException(status_code=410, detail="Razorpay checkout is disabled.")
     booking_id = str(req.booking_id or "").strip()
     currency = str(req.currency or "INR").strip().upper()
     if not booking_id:
@@ -707,8 +722,12 @@ async def create_payment_order(
             raise HTTPException(status_code=404, detail="Booking not found")
         booking = dict(row)
 
-    check_owner_or_admin(booking["user_id"], current_user)
-
+    if booking["user_id"] != current_user.get("user_id"):
+        raise HTTPException(status_code=403, detail="Booking owner required.")
+    if booking["category"] not in ("PACKAGE", "ACTIVITY", "MEMBERSHIP"):
+        raise HTTPException(status_code=409, detail="Unsupported checkout category.")
+    if float(booking.get("reservation_expires_at") or 0) <= time.time():
+        raise HTTPException(status_code=409, detail="Reservation expired.")
     bk_status = str(booking.get("status") or "").strip().upper()
     if bk_status in ALREADY_PAID_STATES or bk_status in TERMINAL_NON_PAYABLE_STATES:
         raise HTTPException(status_code=409, detail=f"Booking cannot accept a new payment order in state '{bk_status}'.")
@@ -741,8 +760,19 @@ async def create_payment_order(
 
     now = time.time()
     created_order_id: Optional[str] = None
-    order_mode = "TEST_SIMULATION"
-    notice: Optional[str] = None
+    order_mode = "PRODUCTION" if settings.is_production_environment() else "TEST"
+    notice = None
+    with connect() as c:
+        existing = c.execute("""
+            SELECT * FROM payment_orders WHERE booking_id=? AND gateway='RAZORPAY'
+            AND status='CREATED' ORDER BY created_at DESC LIMIT 1
+        """, (booking_id,)).fetchone()
+    if existing:
+        if existing["mode"] != order_mode or existing["amount_paise"] != amount_paise or existing["user_id"] != booking["user_id"]:
+            raise HTTPException(status_code=409, detail="Order requires reconciliation.")
+        return {"status":"SUCCESS", "mode":order_mode, "order_id":existing["order_id"],
+                "amount_inr":amount_inr, "amount_paise":amount_paise, "currency":"INR",
+                "key_id":settings.RAZORPAY_KEY_ID, "booking_id":booking_id}
 
     if key_id_set and key_secret_set:
         try:
@@ -773,20 +803,20 @@ async def create_payment_order(
             with urllib.request.urlopen(request_obj, timeout=15) as response:
                 res_data = json.loads(response.read().decode("utf-8"))
                 created_order_id = str(res_data.get("id") or "").strip()
-                if not created_order_id:
-                    raise ValueError("Razorpay order creation returned empty order id")
-                order_mode = "PRODUCTION"
-        except Exception as e:
-            logging.warning(f"Razorpay API call failed: {e}.")
-            if settings.is_production_environment():
-                raise HTTPException(status_code=502, detail="Payment gateway order creation failed.")
-
+                if (not created_order_id or res_data.get("amount") != amount_paise
+                        or res_data.get("currency") != "INR" or res_data.get("status") != "created"):
+                    raise ValueError("Gateway order mismatch")
+        except Exception:
+            raise HTTPException(status_code=502, detail="Payment gateway order creation failed.") from None
     if not created_order_id:
-        created_order_id = f"order_test_{uuid.uuid4().hex[:12]}"
-        order_mode = "TEST_SIMULATION"
-        notice = "Test mode payment order generated in development environment."
+        raise HTTPException(status_code=503, detail="Checkout unavailable.")
 
-    with connect() as c:
+    with connect_write_tx() as c:
+        locked = c.execute(f"SELECT * FROM bookings WHERE id=?{lock_row_clause(c)}", (booking_id,)).fetchone()
+        if (not locked or locked["status"] not in SETTLABLE_PAYMENT_STATES
+                or locked["amount_paid_inr"] != amount_inr or float(locked["reservation_expires_at"] or 0) <= time.time()
+                or c.execute("SELECT 1 FROM payment_orders WHERE booking_id=? AND gateway='RAZORPAY' AND status='CREATED'", (booking_id,)).fetchone()):
+            raise HTTPException(status_code=409, detail="Booking changed. Reload before continuing.")
         c.execute(
             """
             INSERT INTO payment_orders (
@@ -836,7 +866,8 @@ async def verify_payment(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Verify a captured Razorpay payment against the persisted order and booking."""
-    raise HTTPException(status_code=410, detail="Razorpay payment verification is disabled until production checkout is approved.")
+    if not lifecycle_ready():
+        raise HTTPException(status_code=410, detail="Payment verification disabled.")
     caller_id = str(current_user.get("user_id") or "").strip()
     caller_role = str(current_user.get("role") or "CUSTOMER").strip().upper()
 
@@ -851,7 +882,7 @@ async def verify_payment(
             detail="booking_id, razorpay_order_id, razorpay_payment_id, and razorpay_signature are all required.",
         )
 
-    is_production = settings.ENVIRONMENT == "production"
+    is_production = settings.is_production_environment()
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
 
     if is_production and not key_secret_set:
@@ -868,7 +899,7 @@ async def verify_payment(
         )
         raise HTTPException(status_code=400, detail="Invalid payment signature")
 
-    is_test_order = (not is_production) and (order_id.startswith("order_test_") or signature == "test_sig")
+    is_test_order = False
 
     if (is_production or key_secret_set) and not is_test_order:
         if signature == "test_sig" or order_id.startswith("order_test_"):
@@ -931,6 +962,8 @@ async def verify_payment(
                 )
             else:
                 order_rec = dict(order_row)
+                if order_rec["gateway"] != "RAZORPAY" or order_rec["mode"] != ("PRODUCTION" if is_production else "TEST"):
+                    raise HTTPException(status_code=400, detail="Invalid payment provider or mode.")
                 if order_rec["booking_id"] != booking_id or order_rec["user_id"] != existing_bk["user_id"]:
                     pre_audit_event = (
                         "RAZORPAY_ORDER_BOOKING_MISMATCH",
@@ -1283,7 +1316,8 @@ async def razorpay_webhook(
     x_razorpay_signature: Optional[str] = Header(None),
 ):
     """Verify the Razorpay webhook signature before accepting any event."""
-    raise HTTPException(status_code=410, detail="Razorpay webhook processing is disabled until production webhook configuration is verified.")
+    if not lifecycle_ready():
+        raise HTTPException(status_code=410, detail="Webhook intake disabled.")
     raw_body = await request.body()
     secret = str(settings.RAZORPAY_WEBHOOK_SECRET or "").strip()
     if not secret:
@@ -1305,7 +1339,7 @@ async def razorpay_webhook(
     except Exception:
         raise HTTPException(status_code=400, detail="Invalid JSON webhook payload")
 
-    event = data.get("event", "payment.captured")
+    event = data.get("event")
     event_id = (
         data.get("event_id")
         or data.get("id")
@@ -1315,7 +1349,7 @@ async def razorpay_webhook(
     now = time.time()
     stale_timeout = max(5, int(getattr(settings, "WEBHOOK_PROCESSING_TIMEOUT_SECONDS", 120)))
     recovered_from_crash = False
-    payload_snippet = json.dumps(data)[:1000]
+    payload_snippet = json.dumps({"event": event, "event_id": event_id})
 
     # Phase 1 (Tx 1): Durable intake (RECEIVED) + atomic lease claim (PROCESSING)
     with connect_write_tx() as c:
@@ -1383,7 +1417,7 @@ async def razorpay_webhook(
     # Phase 2 (Tx 2): Execute settlement AND mark event PROCESSED in the SAME atomic transaction.
     # If anything raises, Tx 2 rolls back ALL financial mutations and Phase 3 marks status=FAILED.
     payment_entity = payload.get("payment", {}).get("entity", {})
-    payment_id = payment_entity.get("id", f"pay_wh_{uuid.uuid4().hex[:8]}")
+    payment_id = payment_entity.get("id")
     order_id = payment_entity.get("order_id")
     booking_id = payment_entity.get("notes", {}).get("booking_id") or data.get("booking_id")
 
@@ -1405,6 +1439,14 @@ async def razorpay_webhook(
                     "notice": "Event was already processed idempotently.",
                 }
 
+            if event in ("payment.captured", "payment.failed"):
+                bound = c.execute("SELECT * FROM payment_orders WHERE order_id=? AND gateway='RAZORPAY'", (order_id,)).fetchone()
+                if (not bound or not payment_id or bound["mode"] != ("PRODUCTION" if settings.is_production_environment() else "TEST")
+                        or (booking_id and booking_id != bound["booking_id"])
+                        or payment_entity.get("currency") != "INR" or payment_entity.get("amount") != bound["amount_paise"]
+                        or payment_entity.get("status") != event.split(".")[1]):
+                    raise HTTPException(status_code=400, detail="Webhook does not match a recorded order.")
+                booking_id = bound["booking_id"]
             if event == "payment.captured":
                 if booking_id:
                     post_commit_sync_booking, audits = _settle_webhook_payment_in_tx(
@@ -1425,9 +1467,14 @@ async def razorpay_webhook(
                     _fail_webhook_payment_in_tx(c, booking_id=booking_id, payment_id=payment_id)
             elif event == "refund.processed":
                 refund_entity = payload.get("refund", {}).get("entity", {})
-                gw_refund_id = refund_entity.get("id") or f"rfnd_wh_{uuid.uuid4().hex[:8]}"
-                rf_booking_id = refund_entity.get("notes", {}).get("booking_id") or booking_id
-                rf_amount_inr = int((refund_entity.get("amount") or 0) // 100)
+                gw_refund_id = refund_entity.get("id")
+                bound = c.execute("SELECT * FROM payment_orders WHERE payment_id=? AND gateway='RAZORPAY' AND status='CAPTURED'",
+                                  (refund_entity.get("payment_id"),)).fetchone()
+                if (not bound or not gw_refund_id or refund_entity.get("amount") != bound["amount_paise"]
+                        or refund_entity.get("currency") != "INR" or refund_entity.get("status") != "processed"):
+                    raise HTTPException(status_code=409, detail="Refund requires reconciliation.")
+                rf_booking_id = bound["booking_id"]
+                rf_amount_inr = bound["amount_inr"]
                 if rf_booking_id:
                     audits = _settle_webhook_refund_in_tx(
                         c,

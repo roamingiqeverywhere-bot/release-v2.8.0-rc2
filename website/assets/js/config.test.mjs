@@ -45,7 +45,7 @@ test("custom production domains retain an explicit API override", () => {
 });
 
 test("the website API wrapper blocks preview requests before fetch", () => {
-  const guard = appSource.indexOf("if(CFG.previewMode)throw new Error");
+  const guard = appSource.indexOf("if(CFG.previewMode&&!previewRead)throw new Error");
   const networkFetch = appSource.indexOf("fetch(API+path");
   assert.notEqual(guard, -1);
   assert.notEqual(networkFetch, -1);
@@ -53,12 +53,28 @@ test("the website API wrapper blocks preview requests before fetch", () => {
 });
 
 test("admin health checks use the guarded API wrapper", () => {
-  assert.ok(appSource.includes('api("/health",{auth:false}).catch(()=>({status:"preview_api_disabled"}))'));
+  const checks=appSource.slice(appSource.indexOf("async function loadHealth("),appSource.indexOf("async function loadAdminAll("));
+  assert.match(checks,/await api\(path,/);
+  assert.doesNotMatch(checks,/fetch\(/);
+  assert.ok(checks.includes("/admin/status"));
 });
 
 test("checked-in release metadata is fail-closed and uses the production package ID", () => {
   assert.equal(releaseMetadata.release_ready, false);
-  assert.equal(releaseMetadata.packageName, "com.roamingiq.app.v2");
+  assert.equal(releaseMetadata.packageName, "com.roamingiq.app.next");
   assert.equal(releaseMetadata.sha256, "");
   assert.equal(releaseMetadata.downloadPath, "");
+});
+
+test("preview blocks private reads and all writes, allows only anonymous public catalogue reads",async()=>{
+ const src=appSource.slice(appSource.indexOf("async function requestApi"),appSource.indexOf("function applyWebsiteFeatureFlags"));
+ let calls=0;
+ const request=Function("CFG","API","getToken","fetch",src+";return requestApi")({previewMode:true},"",()=>"private",async (path,opts)=>{
+  calls++;assert.equal(opts.headers.has("Authorization"),false);return {ok:true,text:async()=>"[]"};
+ });
+ await assert.rejects(request("/admin/status"),/read-only/);
+ await assert.rejects(request("/packages",{method:"POST"}),/read-only/);
+ assert.equal(calls,0);
+ await request("/packages",{headers:{Authorization:"private"}});
+ assert.equal(calls,1);
 });

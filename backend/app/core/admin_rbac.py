@@ -7,27 +7,8 @@ from typing import Any, Dict, FrozenSet
 
 ROLE_PERMISSIONS: Dict[str, FrozenSet[str]] = {
     "SUPERADMIN": frozenset({"*"}),
-    # ADMIN is the day-to-day RoamingIQ operations role. It can manage customer,
-    # package, activity, booking, support, payment and subscription workflows.
-    # Day-to-day ADMIN can create/deactivate normal ADMIN staff accounts through
-    # staff.accounts.*. SUPERADMIN-only RBAC screens still control explicit grants.
-    "ADMIN": frozenset({
-        "admin.dashboard.read",
-        "users.read", "users.manage",
-        "operators.read", "operators.manage",
-        "bookings.read", "bookings.manage",
-        "payments.read", "payments.reconcile", "payments.manage",
-        "reports.financial.read", "reports.operational.read",
-        "catalog.read", "catalog.manage",
-        "media.read", "media.manage",
-        "community.read", "community.moderate",
-        "support.read", "support.manage",
-        "system.alerts.read",
-        "system.settings.manage",
-        "notifications.manage",
-        "memberships.manage",
-        "staff.accounts.read", "staff.accounts.manage",
-    }),
+    # Generic staff accounts receive only active, individual database grants.
+    "ADMIN": frozenset(),
     "FINANCE": frozenset({
         "admin.dashboard.read",
         "bookings.read",

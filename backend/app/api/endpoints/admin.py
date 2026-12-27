@@ -52,15 +52,26 @@ router = APIRouter(prefix="/admin", tags=["Admin Portal & Platform Management"])
 
 @router.get("/payments/razorpay/status", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def get_admin_razorpay_status():
-    """Read-only Razorpay readiness. Checkout stays disabled until the complete lifecycle is verified."""
-    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
-    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
-    webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
-    # The lifecycle endpoints are deliberately retired with HTTP 410 in this
-    # release. Keep the admin dashboard truthful even if secret presence/flags
-    # are set in the production environment.
-    checkout_enabled = False
-    return {"gateway": "RAZORPAY", "key_id_configured": key_id_set, "key_secret_configured": key_secret_set, "webhook_secret_configured": webhook_secret_set, "merchant_configured": key_id_set and key_secret_set and webhook_secret_set, "checkout_enabled": checkout_enabled, "mode": "STANDBY_DISABLED", "notice": "Razorpay checkout is disabled in this release. Order, verification and webhook handlers must be deployed and verified before live activation."}
+    from .payments import credentials_status, lifecycle_ready
+    return {**await credentials_status(), "can_activate": lifecycle_ready() and settings.RAZORPAY_CHECKOUT_ENABLED}
+
+
+class CheckoutSwitch(BaseModel):
+    enabled: bool
+
+
+@router.put("/payments/razorpay/activation")
+def configure_checkout(body: CheckoutSwitch, actor=Depends(require_admin_permission("payments.manage"))):
+    from .payments import lifecycle_ready
+    if body.enabled and not (lifecycle_ready() and settings.RAZORPAY_CHECKOUT_ENABLED):
+        raise HTTPException(status_code=409, detail="Secure release not verified.")
+    log_security_event_strict("CHECKOUT_CONFIGURATION", actor["user_id"], actor["role"], "REQUESTED",
+                              f"Razorpay enabled={body.enabled}")
+    with connect_write_tx() as c:
+        c.execute("""INSERT INTO platform_settings(key,value_json,updated_at) VALUES ('razorpay_checkout',?,?)
+                     ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json, updated_at=excluded.updated_at""",
+                  (json.dumps(body.enabled), time.time()))
+    return {"checkout_enabled": body.enabled}
 
 
 @router.get("/payments/transactions", dependencies=[Depends(require_admin_permission("payments.read"))])
@@ -73,34 +84,30 @@ def _read_list_admin_payment_transactions(limit, offset):
     safe_limit = max(1, min(int(limit or 100), 500))
     safe_offset = max(0, int(offset or 0))
     with connect() as c:
-        current = c.execute("""SELECT order_id, booking_id, user_id, gateway, amount_inr, currency, status, payment_id, mode, created_at, verified_at FROM payment_orders ORDER BY created_at DESC""").fetchall()
-        # Current payment_orders already contains mirrored PayPur rows for historical
-        # compatibility. Exclude those mirrors here to avoid duplicate admin entries.
-        legacy_paypur = c.execute("""
-            SELECT pt.order_id, pt.booking_id, pt.user_id, 'PAYPUR' AS gateway,
-                   pt.amount_inr, pt.currency, pt.status, pt.txn_id AS payment_id,
-                   pt.verification_status AS mode, pt.created_at, pt.verified_at
-            FROM paypur_transactions pt
-            WHERE NOT EXISTS (
+        history = """
+            SELECT order_id, booking_id, user_id, gateway, amount_inr, currency, status,
+                   payment_id, mode, created_at, verified_at FROM payment_orders
+            UNION ALL
+            SELECT pt.order_id, pt.booking_id, pt.user_id, 'PAYPUR', pt.amount_inr,
+                   pt.currency, pt.status, pt.txn_id, pt.verification_status, pt.created_at, pt.verified_at
+            FROM paypur_transactions pt WHERE NOT EXISTS (
                 SELECT 1 FROM payment_orders po
                 WHERE po.paypur_order_id = pt.order_id OR po.order_id = pt.order_id
             )
-            ORDER BY pt.created_at DESC
-        """).fetchall()
-        # Some production baselines never created the retired PayU history table.
-        # It is optional legacy data; a missing table must not break the whole
-        # read-only payment history endpoint.
-        try:
-            legacy_payu = c.execute("""SELECT txnid AS order_id, booking_id, user_id, 'PAYU' AS gateway, amount_inr, currency, status, gateway_reference_id AS payment_id, verification_status AS mode, created_at, verified_at FROM payu_transactions ORDER BY created_at DESC""").fetchall()
-        except Exception as exc:
-            message = str(exc).lower()
-            if "payu_transactions" in message and ("no such table" in message or "does not exist" in message):
-                legacy_payu = []
-            else:
-                raise
-    combined = [dict(row) for row in list(current) + list(legacy_paypur) + list(legacy_payu)]
-    combined.sort(key=lambda row: float(row.get("created_at") or 0), reverse=True)
-    return {"transactions": combined[safe_offset:safe_offset + safe_limit], "total": len(combined), "limit": safe_limit, "offset": safe_offset, "read_only": True}
+        """
+        if c.execute("PRAGMA table_info(payu_transactions)").fetchall():
+            history += """
+                UNION ALL
+                SELECT txnid, booking_id, user_id, 'PAYU', amount_inr, currency, status,
+                       gateway_reference_id, verification_status, created_at, verified_at
+                FROM payu_transactions
+            """
+        total = c.execute(f"SELECT COUNT(*) AS n FROM ({history}) AS records").fetchone()["n"]
+        rows = c.execute(f"SELECT * FROM ({history}) AS records ORDER BY created_at DESC, order_id DESC LIMIT ? OFFSET ?",
+                         (safe_limit, safe_offset)).fetchall()
+    return {"transactions": [dict(row) for row in rows], "total": total,
+            "limit": safe_limit, "offset": safe_offset, "read_only": True}
+
 
 @router.get("/payments/metrics", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def get_admin_payment_metrics():

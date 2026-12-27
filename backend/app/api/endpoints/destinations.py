@@ -1,3 +1,4 @@
+import asyncio
 import time
 from typing import List, Dict, Any, Optional
 try:
@@ -107,7 +108,7 @@ async def list_destinations_catalog(
     safe_page = max(1, int(page or 1))
     safe_limit = max(1, min(int(limit or 20), 100))
     offset = (safe_page - 1) * safe_limit
-    items, total = destination_service.list_destinations(
+    items, total = await asyncio.to_thread(destination_service.list_destinations,
         include_drafts=False,
         category=category,
         search=search,
@@ -135,15 +136,12 @@ async def search_destination_places(
     if len(query) < 2:
         return {"status": "SUCCESS", "query": query, "results": [], "total": 0}
     safe_limit = max(1, min(int(getattr(limit, "default", limit) or 50), 100))
-    destinations, _ = destination_service.list_destinations(
-        include_drafts=False, search=query, limit=safe_limit, offset=0
+    destinations, _ = await asyncio.to_thread(destination_service.list_destinations,
+        include_drafts=False, include_guide=True, search=query, limit=safe_limit, offset=0
     )
     results = []
     needle = query.casefold()
-    for summary in destinations:
-        full = destination_service.get_by_id_or_slug(summary["id"], include_guide=True)
-        if not full:
-            continue
+    for full in destinations:
         guide = full.get("guide") if isinstance(full.get("guide"), dict) else {}
         results.append({
             "type": "destination", "id": full.get("id"), "name": full.get("name"),
@@ -151,7 +149,7 @@ async def search_destination_places(
             "latitude": full.get("latitude"), "longitude": full.get("longitude"),
             "location_label": ", ".join(x for x in [full.get("state"), full.get("country")] if x),
             "description": full.get("description") or full.get("overview") or "",
-            "image_url": full.get("cover_image_url"), "destination": full, "guide": guide,
+            "image_url": full.get("cover_image_url"), "overview": full.get("overview"),
         })
         attractions = guide.get("rich_attractions") if isinstance(guide, dict) else []
         for attraction in attractions if isinstance(attractions, list) else []:
@@ -168,8 +166,8 @@ async def search_destination_places(
                 "category": attraction.get("category") or "",
                 "destination_id": full.get("id"), "destination_name": full.get("name"),
                 "state": full.get("state"), "country": full.get("country"),
-                "latitude": attraction.get("latitude", attraction.get("lat", full.get("latitude"))),
-                "longitude": attraction.get("longitude", attraction.get("lng", full.get("longitude"))),
+                "latitude": attraction.get("latitude", attraction.get("lat")),
+                "longitude": attraction.get("longitude", attraction.get("lng")),
                 "location_label": attraction.get("location_label") or "",
                 "map_query": attraction.get("map_query") or "",
                 "description": attraction.get("description") or "",
@@ -201,10 +199,14 @@ async def admin_seed_android_destinations(admin_auth: Dict[str, Any] = Depends(r
 @router.get("/guides/public/{dest_id}")
 async def get_public_destination_guide(dest_id: str):
     """Return published editorial destination information; personal itinerary features remain subscription-gated."""
-    destination = destination_service.get_by_id_or_slug(dest_id, include_drafts=False, include_guide=True)
+    destination = await asyncio.to_thread(destination_service.get_by_id_or_slug, dest_id, include_drafts=False, include_guide=True)
     if not destination:
         raise HTTPException(status_code=404, detail="Published destination guide not found.")
-    return {"status": "SUCCESS", "destination": destination, "guide": destination.get("guide") or {}}
+    # Allow-list public editorial fields in BOTH representations of the guide.
+    allowed = ("description", "best_time_to_visit", "rich_attractions", "stay_recommendations",
+               "local_food_guide", "safety_tips", "travel_tips", "transport_guide", "duration")
+    public = {k: v for k, v in (destination.get("guide") or {}).items() if k in allowed}
+    return {"status": "SUCCESS", "destination": {**destination, "guide": public}, "guide": public}
 
 
 @router.get("/guides/{dest_id}")
@@ -266,7 +268,7 @@ async def admin_list_destinations(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ):
-    items, total = destination_service.list_destinations(
+    items, total = await asyncio.to_thread(destination_service.list_destinations,
         include_drafts=True,
         status=status,
         category=category,

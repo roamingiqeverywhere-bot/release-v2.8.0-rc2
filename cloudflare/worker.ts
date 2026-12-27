@@ -197,10 +197,11 @@ export default {
       );
     }
 
-    // Enforce Bearer auth for staff/operator routes. Only the exact public branding GET is exempt.
+    // Enforce Bearer auth for staff/operator routes. Only the exact public website methods below are exempt.
     const authHeader = sanitizedHeaders.get("Authorization");
-    const isPublicBrandingRead = request.method === "GET" && path === "/api/v1/admin/branding/public";
-    if (!isPublicBrandingRead && (path.startsWith("/api/v1/admin") || path.startsWith("/api/v1/operator"))) {
+    const isPublicRead = request.method === "GET" && (path === "/api/v1/admin/branding/public" || path === "/api/v1/admin/services/public");
+    const isPartnerApplication = request.method === "POST" && path === "/api/v1/operators/applications";
+    if (!isPublicRead && !isPartnerApplication && (path.startsWith("/api/v1/admin") || path.startsWith("/api/v1/operator"))) {
       if (!authHeader || !authHeader.startsWith("Bearer ")) {
         return jsonResponse({ detail: "Unauthorized: Bearer token required" }, 401);
       }
@@ -243,6 +244,29 @@ export default {
       const respHeaders = withCorsHeaders(upstreamResp.headers);
       respHeaders.set("X-Edge-Gateway", "cloudflare-workers");
       respHeaders.set("X-Verified-Environment", runtimeEnv);
+      // Never forward premium day plans from public endpoints, including older upstream revisions.
+      const publicGuide = /^\/api\/v1\/destinations\/guides\/public\/[^/]+\/?$/.test(path);
+      const placeSearch = /^\/api\/v1\/destinations\/places\/search\/?$/.test(path);
+      if (upstreamResp.status === 200 && (publicGuide || placeSearch)) {
+        const data: any = await upstreamResp.json();
+        if (publicGuide) {
+          if (data.guide) delete data.guide.day_itinerary;
+          if (data.destination?.guide) delete data.destination.guide.day_itinerary;
+        } else {
+          for (const item of data.results || []) {
+            delete item.guide;
+            delete item.destination;
+            if (item.type === "attraction") {
+              item.latitude = item.details?.latitude ?? item.details?.lat ?? null;
+              item.longitude = item.details?.longitude ?? item.details?.lng ?? null;
+            }
+          }
+        }
+        for (const header of ["content-encoding","content-length","etag","content-md5"]) respHeaders.delete(header);
+        respHeaders.set("Content-Type","application/json; charset=utf-8");
+        respHeaders.set("Cache-Control","private, max-age=60");
+        return new Response(JSON.stringify(data), {status:200,headers:respHeaders});
+      }
       return new Response(upstreamResp.body, {
         status: upstreamResp.status,
         statusText: upstreamResp.statusText,

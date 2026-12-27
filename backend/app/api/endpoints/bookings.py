@@ -222,8 +222,8 @@ def validate_package_booking_window(
     current_date = today or date_type.today()
     if trip_end <= trip_start:
         raise HTTPException(status_code=422, detail="Package end date must be after the start date.")
-    if (trip_end - trip_start).days != max(0, int(duration_nights or 0)):
-        raise HTTPException(status_code=422, detail="Selected date range must match this package's published night duration.")
+    if (trip_end - trip_start).days > max(0, int(duration_nights or 0)):
+        raise HTTPException(status_code=422, detail="Selected date range cannot exceed this package's published night duration.")
     if trip_start < current_date:
         raise HTTPException(status_code=422, detail="Package travel dates cannot be in the past.")
     if (trip_start - current_date).days < max(0, int(booking_deadline_days or 0)):
@@ -401,7 +401,9 @@ async def create_booking(
     cat_upper = (body.category or "").strip().upper()
     if cat_upper not in ("STAY", "BUS", "PACKAGE", "ACTIVITY", "MEMBERSHIP"):
         raise HTTPException(status_code=422, detail="Unsupported booking category.")
-    pax = max(1, body.passenger_count or 1)
+    if body.passenger_count is None or body.passenger_count < 1:
+        raise HTTPException(status_code=422, detail="At least one traveller is required.")
+    pax = body.passenger_count
     server_amount_inr = int(body.amount_paid_inr or 0)
 
     quote = None
@@ -428,7 +430,13 @@ async def create_booking(
     # Authoritative price, duplicate check, and package departure inventory reservation.
     # The write transaction serializes competing reservations; PostgreSQL locks the
     # departure row and SQLite uses BEGIN IMMEDIATE in connect_write_tx().
-    with connect_write_tx() as c:
+    # Flush rejection audits after rollback so the audit writer never competes
+    # for the reservation transaction's database write lock.
+    from contextlib import ExitStack
+    with ExitStack() as stack, connect_write_tx() as c:
+        def audit_rejection(*args, **kwargs):
+            stack.callback(log_security_event_strict, *args, **kwargs)
+
         if cat_upper == "MEMBERSHIP":
             plan = c.execute(
                 f"SELECT plan_id, price_inr, is_active FROM membership_plans WHERE plan_id=?{lock_row_clause(c)}",
@@ -464,7 +472,7 @@ async def create_booking(
             if not booking_operator_id and str(pkg["operator_name"] or "").strip().casefold() == "roamingiq official":
                 booking_operator_id = "platform_roamingiq"
             if not booking_operator_id:
-                log_security_event_strict(
+                audit_rejection(
                     "BOOKING_OWNER_UNRESOLVED",
                     user_id,
                     current_user.get("role", "CUSTOMER"),
@@ -475,7 +483,7 @@ async def create_booking(
                 raise HTTPException(status_code=409, detail="This package is not assigned to an operator and cannot be booked.")
             requested_operator_id = str(body.operator_id or "").strip()
             if requested_operator_id and requested_operator_id != booking_operator_id:
-                log_security_event_strict(
+                audit_rejection(
                     "BOOKING_OPERATOR_MISMATCH",
                     user_id,
                     current_user.get("role", "CUSTOMER"),
@@ -505,10 +513,14 @@ async def create_booking(
                 ).fetchone()
                 if not window or str(window["status"] or "").upper() != "AVAILABLE":
                     raise HTTPException(status_code=409, detail="Flexible date booking is not enabled for this package.")
-                validate_package_booking_window(
+                arrival, departure_date = validate_package_booking_window(
                     body.date, body.checkout_date, pkg["duration_nights"],
                     pkg["booking_deadline_days"], dict(window),
                 )
+                nights = (departure_date - arrival).days
+                duration = int(pkg["duration_nights"])
+                # Round each traveller's prorated price once, to the nearest rupee.
+                server_amount_inr = ((int(unit_price) * nights + duration // 2) // duration) * pax
                 reserved = c.execute(
                     "UPDATE package_booking_windows SET available_slots=available_slots-? WHERE id=? AND status='AVAILABLE' AND available_slots>=?",
                     (pax, window["id"], pax),
@@ -562,7 +574,7 @@ async def create_booking(
             # a client-supplied operator assignment as the booking owner.
             booking_operator_id = str(act["operator_id"] or "").strip()
             if not booking_operator_id:
-                log_security_event_strict(
+                audit_rejection(
                     "BOOKING_UNASSIGNED_INVENTORY_REJECTED",
                     user_id,
                     current_user.get("role", "CUSTOMER"),
@@ -577,7 +589,7 @@ async def create_booking(
 
             requested_operator_id = str(body.operator_id or "").strip()
             if requested_operator_id and requested_operator_id != booking_operator_id:
-                log_security_event_strict(
+                audit_rejection(
                     "BOOKING_OPERATOR_MISMATCH",
                     user_id,
                     current_user.get("role", "CUSTOMER"),
@@ -630,10 +642,10 @@ async def create_booking(
             WHERE user_id=? AND item_id=? AND sub_item_id=? AND date=? AND status NOT IN ('CANCELLED', 'REJECTED')
             """, (user_id, body.item_id, body.sub_item_id, body.date)).fetchone()
             if duplicate:
-                log_security_event_strict("BOOKING_DUPLICATE_REJECTED", user_id, current_user.get("role", "CUSTOMER"), "REJECTED", f"Duplicate booking prevented for seat/room {body.sub_item_id}")
+                audit_rejection("BOOKING_DUPLICATE_REJECTED", user_id, current_user.get("role", "CUSTOMER"), "REJECTED", f"Duplicate booking prevented for seat/room {body.sub_item_id}")
                 raise HTTPException(status_code=409, detail="A booking for this item and date already exists for your account.")
 
-        booking_id = f"RIQ{int(time.time() * 1000) % 10000000:07d}"
+        booking_id = "RIQ" + uuid.uuid4().hex[:20]
         ref_no = f"REF-{cat_upper[:3]}-{uuid.uuid4().hex[:6].upper()}"
         initial_status = "PENDING_OPERATOR_CONFIRMATION" if body.payment_mode == "ASSISTED_OPERATOR_CONFIRMATION" else "REQUESTED"
         now = time.time()

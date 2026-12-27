@@ -145,6 +145,7 @@ class DestinationKnowledgeService:
         search: Optional[str] = None,
         limit: int = 50,
         offset: int = 0,
+        include_guide: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
         safe_limit = max(1, min(int(limit or 50), 200))
         safe_offset = max(0, int(offset or 0))
@@ -179,11 +180,11 @@ class DestinationKnowledgeService:
             where_sql = " AND ".join(where)
             total = c.execute(f"SELECT COUNT(*) FROM destinations WHERE {where_sql}", tuple(params)).fetchone()[0]
             rows = c.execute(
-                f"SELECT * FROM destinations WHERE {where_sql} ORDER BY is_published DESC, updated_at DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM destinations WHERE {where_sql} ORDER BY is_published DESC, updated_at DESC, id LIMIT ? OFFSET ?",
                 tuple(params + [safe_limit, safe_offset]),
             ).fetchall()
 
-        return [_row_to_destination(r) for r in rows], int(total)
+        return [_row_to_destination(r, include_guide=include_guide) for r in rows], int(total)
 
     def list_all(self, include_drafts: bool = False) -> List[Dict[str, Any]]:
         items, _ = self.list_destinations(include_drafts=include_drafts, limit=200, offset=0)
