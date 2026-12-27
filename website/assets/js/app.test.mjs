@@ -329,3 +329,15 @@ test("cold exact city search reuses both published pages without a third query",
  assert.deepEqual(calls,["/destinations/catalog?page=1&limit=100&view=web","/destinations/catalog?page=2&limit=100&view=web"]);
  assert.equal(seen.at(-1),"Goa");
 });
+
+test("only explicit Razorpay standby can offer an unpaid reservation",async()=>{
+ const body=source.slice(source.indexOf("async function loadPaymentReadiness("),source.indexOf("let checkoutScript;"));
+ const check=api=>Function("api","CFG","state",body+";return loadPaymentReadiness()")(api,{},{});
+ assert.equal(await check(async()=>{throw new Error("timeout")}),null);
+ assert.equal(await check(async()=>({gateway:"UNKNOWN",checkout_enabled:false})),null);
+ assert.equal(await check(async()=>({gateway:"RAZORPAY",checkout_enabled:true})),null);
+ assert.equal(await check(async()=>({gateway:"RAZORPAY",checkout_enabled:false})),false);
+ assert.equal(await check(async()=>({gateway:"RAZORPAY",checkout_enabled:true,merchant_configured:true})),true);
+ const submit=source.slice(source.indexOf("async function submitBooking("),source.indexOf("async function adminLogin("));
+ assert.match(submit,/paymentReady===null[\s\S]*?return;[\s\S]*?!window.confirm[\s\S]*?return;[\s\S]*?customerPost\("\/bookings"/);
+});
