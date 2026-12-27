@@ -558,12 +558,14 @@ async function loadPaymentReadiness(){
  state.paymentReadiness={gateway:"RAZORPAY",checkout_enabled:false};
  if(CFG.previewMode)return false;
  try{
-  const r=await api("/payments/credentials-status",{auth:false,cache:"no-store",timeoutMs:5000});
+  const r=await api("/payments/credentials-status",{auth:false,cache:"no-store"});
+  if(r?.gateway==="RAZORPAY"&&r.checkout_enabled===false)return false;
   if(r.gateway==="RAZORPAY"&&r.checkout_enabled===true&&r.merchant_configured===true){
    state.paymentReadiness=r;state.paymentReady=true;return true;
   }
  }catch{}
- return false;
+ state.paymentReadiness=null;
+ return null;
 }
 let checkoutScript;
 function loadRazorpay(){
@@ -630,7 +632,22 @@ async function submitBooking(e){
  const submit=form.querySelector('[type="submit"]');
  form.dataset.submitting="1";
  submit.disabled=true;
+ submit.textContent="Checking payment options…";
  const paymentReady=await loadPaymentReadiness();
+ if(paymentReady===null||(!paymentReady&&bookingId)){
+  form.dataset.submitting="";
+  submit.disabled=false;
+  submit.textContent="Check again";
+  $("#bookingStatus").textContent=bookingId?"Check your existing booking before trying again.":"Could not verify payment availability. No booking was created.";
+  $("#bookingStatus").className="small mt-3 text-warning";
+  return;
+ }
+ if(!paymentReady&&!window.confirm("Online payment is paused. Save an unpaid reservation for up to 30 minutes? This will not confirm a ticket.")){
+  form.dataset.submitting="";
+  submit.disabled=false;submit.textContent="Reserve my spot";
+  $("#bookingStatus").textContent="No reservation was made.";
+  return;
+ }
  submit.textContent=bookingId?(paymentReady?"Opening secure checkout…":"Saving booking request…"):"Creating booking…";
  $("#bookingStatus").textContent=bookingId?(paymentReady?"Preparing secure payment for your saved booking…":"Saving your booking request…"):(paymentReady?"Creating booking and preparing secure payment…":"Sending your booking request…");
  $("#bookingStatus").className="small mt-3 text-muted";
@@ -837,11 +854,12 @@ async function loadPublicMembershipPlans(){
   const [data,ready]=await Promise.all([api("/payments/memberships/plans",{auth:false}),loadPaymentReadiness()]);
   const plans=window.DEFAULT_ITINERARY_PLANS.filter(p=>data.plans?.some(x=>x.plan_id===p.plan_id&&x.price_inr===p.price_inr&&x.duration_days===p.duration_days&&x.is_active!==false&&x.is_active!==0));
   if(data.catalog_version>=2&&plans.length===4){
+   if(ready===null)throw new Error("Payment status unavailable");
    state.membershipCheckoutEnabled=ready;
    show(plans);
    if(ready)status.textContent="Pay securely with Razorpay. Renew by purchasing another pass.";
   }
- }catch{status.textContent="Unable to verify the catalogue. Purchases are paused."}
+ }catch{status.textContent="Unable to verify checkout. Purchases are paused."}
 }
 async function startMembershipCheckout(planId){
  const plan=(state.publicMembershipPlans||[]).find(p=>String(p.plan_id)===String(planId));
