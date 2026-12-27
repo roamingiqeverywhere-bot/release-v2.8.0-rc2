@@ -13,21 +13,28 @@ const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const getToken=()=>state.adminToken||state.operatorToken||state.token;
 function toast(message,type="success"){const id="t"+Date.now();$("#toastArea").insertAdjacentHTML("beforeend",'<div id="'+id+'" class="toast align-items-center text-bg-'+(type==="error"?"danger":"light")+'" role="alert"><div class="d-flex"><div class="toast-body">'+esc(message)+'</div><button class="btn-close '+(type==="error"?"btn-close-white":"")+' me-2 m-auto" data-bs-dismiss="toast"></button></div></div>');const el=$("#"+id);const t=new bootstrap.Toast(el,{delay:4200});t.show();el.addEventListener("hidden.bs.toast",()=>el.remove())}
-async function api(path,options={}){const method=String(options.method||"GET").toUpperCase();const previewRead=method==="GET"&&(/^\/destinations\/guides\/public\/[a-zA-Z0-9_-]+$/.test(path)||["/payments/memberships/plans","/packages","/activities","/admin/branding/public","/destinations/catalog"].includes(String(path).split("?")[0]));if(CFG.previewMode&&!previewRead)throw new Error("Preview is read-only: only published public catalogue data can be loaded. Sign-in, bookings and account changes are disabled here.");const headers=new Headers(options.headers||{});if(options.body&&!(options.body instanceof FormData))headers.set("Content-Type","application/json");const requestToken=options.customerSession?state.token:getToken();if(options.auth!==false&&requestToken)headers.set("Authorization","Bearer "+requestToken);const controller=new AbortController(),timeoutMs=options.timeoutMs||((path.startsWith("/admin/")||path.startsWith("/support/threads")||path.startsWith("/destinations/admin/")||path.startsWith("/activities?include_all_status"))?18000:40000),timeout=setTimeout(()=>controller.abort(),timeoutMs);try{const response=await fetch(API+path,{...options,headers,signal:controller.signal});const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw||response.statusText}}if(!response.ok){const error=new Error(data.detail||data.message||("Request failed ("+response.status+")"));error.status=response.status;throw error;}return data}catch(error){if(error?.name==="AbortError")throw new Error("The server did not respond within "+Math.ceil(timeoutMs/1000)+" seconds. Check your connection and try again.");throw error}finally{clearTimeout(timeout)}}
+async function api(path,options={}){const method=String(options.method||"GET").toUpperCase();const previewRead=method==="GET"&&(/^\/destinations\/guides\/public\/[a-zA-Z0-9_-]+$/.test(path)||["/admin/services/public","/payments/memberships/plans","/packages","/activities","/admin/branding/public","/destinations/catalog"].includes(String(path).split("?")[0]));if(CFG.previewMode&&!previewRead)throw new Error("Preview is read-only: only published public catalogue data can be loaded. Sign-in, bookings and account changes are disabled here.");const headers=new Headers(options.headers||{});if(options.body&&!(options.body instanceof FormData))headers.set("Content-Type","application/json");const requestToken=options.customerSession?state.token:getToken();if(options.auth!==false&&requestToken)headers.set("Authorization","Bearer "+requestToken);const controller=new AbortController(),timeoutMs=options.timeoutMs||((path.startsWith("/admin/")||path.startsWith("/support/threads")||path.startsWith("/destinations/admin/")||path.startsWith("/activities?include_all_status"))?18000:40000),timeout=setTimeout(()=>controller.abort(),timeoutMs);try{const response=await fetch(API+path,{...options,headers,signal:controller.signal});const raw=await response.text();let data={};try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw||response.statusText}}if(!response.ok){const error=new Error(data.detail||data.message||("Request failed ("+response.status+")"));error.status=response.status;throw error;}return data}catch(error){if(error?.name==="AbortError")throw new Error("The server did not respond within "+Math.ceil(timeoutMs/1000)+" seconds. Check your connection and try again.");throw error}finally{clearTimeout(timeout)}}
 function applyWebsiteFeatureFlags(b){
  const enabled=(key,fallback)=>b[key]===undefined?fallback:!!b[key];
  const sections=Array.isArray(b.homepage_sections)?b.homepage_sections.map(x=>String(x||"").trim()).filter(Boolean):[];
  const sectionOn=(key)=>sections.length===0||sections.includes(key);
- const showPackages=enabled("website_packages_enabled",true)&&sectionOn("packages"),showActivities=enabled("website_activities_enabled",true)&&sectionOn("activities"),showAi=enabled("website_ai_search_enabled",true)&&(sectionOn("ai_search")||sectionOn("ai-planner")),showSearch=enabled("website_search_enabled",true);
+ const showPackages=state.services?.packages!==false&&enabled("website_packages_enabled",true)&&sectionOn("packages"),showActivities=state.services?.activities!==false&&enabled("website_activities_enabled",true)&&sectionOn("activities"),showAi=enabled("website_ai_search_enabled",true)&&(sectionOn("ai_search")||sectionOn("ai-planner")),showSearch=enabled("website_search_enabled",true);
  // Bus, stays, trains, flights and hotel inventory are intentionally paused.
  // Keep legacy feature keys disabled even if older branding records contain true values.
  const extras=false;
  window.ROAMINGIQ_FEATURES={bus:false,stays:false,train:false,flights:false,hotels:false,hostels:false};
  const hide=(selector,visible)=>{const el=$(selector);if(el)el.classList.toggle("d-none",!visible)};
- hide("#trips",showPackages);hide("#travel-services",showActivities);hide("#ai-planner",showAi);hide("#itinerary-plans",sectionOn("itinerary_plans"));hide(".floating-search",showSearch);hide("#travel-marketplace",extras);
+ hide("#trips",showPackages);hide("#travel-services",showActivities);hide("#ai-planner",showAi);hide("#itinerary-plans",sectionOn("itinerary_plans"));hide("#tripSearchForm",showSearch);
+ state.hideGroup=state.services?.group===false||!enabled("website_group_packages_enabled",true);
+ state.hidePackages=!showPackages;
+ for(const [anchor,visible] of [["#trips",showPackages],["#travel-services",showActivities],["#ai-planner",showAi],["#itinerary-plans",sectionOn("itinerary_plans")]]){
+  document.querySelectorAll('a[href="'+anchor+'"]').forEach(a=>a.classList.toggle("d-none",!visible));
+ }
+ if(!showSearch)$("#destination-discovery")?.setAttribute("hidden","");
+ if(state.packages?.length&&$("#tripGrid")?.getAttribute("aria-busy")!=="true")renderPackages();hide("#travel-marketplace",extras);
  ["how-it-works","experiences","explore","partners","app","contact"].forEach(key=>hide("#"+key,sectionOn(key)));
  $$(".ad-slot-wrap").forEach(el=>el.classList.add("d-none"));
- const groupFilter=$("#packageTypeFilter");if(groupFilter)groupFilter.disabled=!enabled("website_group_packages_enabled",true);
+ const groupFilter=$("#packageTypeFilter");if(groupFilter){groupFilter.disabled=state.hideGroup;if(state.hideGroup)groupFilter.value=""}
  $$("[data-market-category]").forEach(btn=>{const k=btn.dataset.marketCategory,flags=window.ROAMINGIQ_FEATURES||{};btn.hidden=k==="all"?false:k==="bus"?!flags.bus:k==="train"?!flags.train:k==="flight"?!flags.flights:k==="hotel"?!flags.hotels&&!flags.stays:k==="hostel"?!flags.hostels&&!flags.stays:true});
  window.dispatchEvent(new Event("ri:website-features-updated"));
 }
@@ -170,7 +177,7 @@ async function loadPackages(){
 function renderPackages(){
  const grid=$("#tripGrid");if(!grid)return;
  const groupOnly=$("#packageTypeFilter")?.value==="group",sort=$("#packageSortFilter")?.value||"recommended";
- const rows=state.packages.filter(p=>!groupOnly||Number(p.max_group_size||0)>1);
+ const rows=state.packages.filter(p=>{const group=p.is_group_booking==null?Number(p.max_group_size||0)>1:!!p.is_group_booking;return (!state.hideGroup||!group)&&(!groupOnly||group)});
  const price=p=>{const n=Number(p.discounted_price_inr)>0?Number(p.discounted_price_inr):Number(p.price_inr);return Number.isFinite(n)&&n>0?n:Number.POSITIVE_INFINITY};
  const departure=p=>availablePackageDepartures(p)[0]?.departure_date||"9999-12-31";
  const duration=p=>Number(p.duration_days)||Number.POSITIVE_INFINITY;
@@ -257,6 +264,7 @@ function requestPackageEnquiry(id){
  }
 }
 async function startBooking(id){
+ if(state.hidePackages)return toast("Packages are currently paused.","error");
  let p=state.packages.find(x=>String(x.id)===String(id));if(!p)return;
  $("#packageDetailTitle").textContent=p.title;
  $("#packageDetailSubtitle").textContent=p.destination||"";
@@ -611,9 +619,10 @@ async function openCustomTripRequest(){
  const form=$("#customerSupportCreate");
  if(form){const destination=$("#destinationSearch")?.value||$("#aiDestination")?.value||"";form.elements.subject.value=destination?"Custom package request — "+destination:"Custom package request";form.elements.category.value="CUSTOM_TRIP";form.elements.message.value=(destination?"Destination: "+destination+"\n\n":"")+"Please help me create a custom package. I would like to discuss transport, stay, food and activities. Please contact me to confirm requirements and the final package amount."}
 }
-function adminTab(name){if(name==="destinations")loadAdminDestinations();if(name==="custom-requests")loadAdminCustomRequests();if(name==="ai-knowledge")loadAdminKnowledge();if(name==="ai-config")loadAdminAiConfig();if(name==="ai-engine")loadAdminAiEngine();if(name==="reports")loadAdminReports();if(name==="website")loadAdminWebsite();const adminMain=$("#adminModal .admin-main");if(adminMain)adminMain.scrollTop=0;const adminModal=$("#adminModal");if(adminModal)adminModal.scrollTop=0;$$(".admin-nav[data-admin-tab]").forEach(b=>b.classList.toggle("active",b.dataset.adminTab===name));$$(".admin-pane").forEach(p=>p.classList.toggle("active",p.id==="admin-"+name));if(name==="branding")loadAdminBranding();if(name==="ads")loadAdminBranding();if(name==="packages")loadAdminPackages();if(name==="activities")loadAdminActivities();if(name==="stays")loadAdminStays();if(name==="transport")loadAdminBusSchedules();if(name==="bookings")loadAdminBookings();if(name==="payments")loadAdminPayments();if(name==="subscriptions")loadAdminSubscriptions();if(name==="support")loadAdminSupport();if(name==="community")loadAdminCommunity();if(name==="customers")loadAdminUsers();if(name==="operators")loadAdminOperators();if(name==="operator-applications")loadAdminOperatorApplications();if(name==="staff")loadAdminStaff();if(name==="settings")loadAdminSettings();if(name==="health")loadHealth();if(name==="rbac")loadAdminRbac()}
+function adminTab(name){if(name==="overview")loadAdminOverview();if(name==="destinations")loadAdminDestinations();if(name==="custom-requests")loadAdminCustomRequests();if(name==="ai-knowledge")loadAdminKnowledge();if(name==="ai-config")loadAdminAiConfig();if(name==="ai-engine")loadAdminAiEngine();if(name==="reports")loadAdminReports();if(name==="website")loadAdminWebsite();const adminMain=$("#adminModal .admin-main");if(adminMain)adminMain.scrollTop=0;const adminModal=$("#adminModal");if(adminModal)adminModal.scrollTop=0;$$(".admin-nav[data-admin-tab]").forEach(b=>b.classList.toggle("active",b.dataset.adminTab===name));$$(".admin-pane").forEach(p=>p.classList.toggle("active",p.id==="admin-"+name));if(name==="branding")loadAdminBranding();if(name==="ads")loadAdminBranding();if(name==="packages")loadAdminPackages();if(name==="activities")loadAdminActivities();if(name==="stays")loadAdminStays();if(name==="transport")loadAdminBusSchedules();if(name==="bookings")loadAdminBookings();if(name==="payments")loadAdminPayments();if(name==="subscriptions")loadAdminSubscriptions();if(name==="support")loadAdminSupport();if(name==="community")loadAdminCommunity();if(name==="customers")loadAdminUsers();if(name==="operators")loadAdminOperators();if(name==="operator-applications")loadAdminOperatorApplications();if(name==="staff")loadAdminStaff();if(name==="settings")loadAdminSettings();if(name==="health")loadHealth();if(name==="rbac")loadAdminRbac()}
 function adminAlert(message,type="success"){const el=$("#adminAlert");el.className="alert alert-"+(type==="error"?"danger":"success");el.textContent=message;el.classList.remove("d-none");setTimeout(()=>el.classList.add("d-none"),5000)}
 async function loadAdminWebsite(){
+ loadModulePanel();
  const host=$("#adminWebsiteSnapshot");if(!host)return;host.innerHTML='<div class="text-muted small"><span class="spinner-border spinner-border-sm me-2"></span>Loading live website catalogue…</div>';
  try{
   const [packages,activities,branding]=await Promise.all([api("/packages?include_all_status=true&limit=200"),api("/activities?include_all_status=true&limit=300"),api("/admin/branding")]);
@@ -847,7 +856,82 @@ async function changeUserStatus(id,status){if(!confirm("Change this customer acc
 async function changeOperatorStatus(id,status){if(!status)return;if(!confirm("Set this travel partner to "+status+"?"))return;try{await api("/admin/operators/"+encodeURIComponent(id)+"/status",{method:"POST",body:JSON.stringify({status})});toast("Partner status updated.");await loadAdminOperators()}catch(e){toast(e.message,"error")}}
 async function loadAdminSettings(){try{const d=await api("/admin/settings");state.settings=d.settings||{};const f=$("#platformSettingsForm");Object.keys(state.settings).forEach(k=>{if(f.elements[k])f.elements[k].value=Array.isArray(state.settings[k])?state.settings[k].join(", "):state.settings[k]})}catch(e){$("#settingsStatus").textContent=e.message}}
 async function saveSettings(e){e.preventDefault();const f=e.currentTarget,b={commission_rate:Number(f.elements.commission_rate.value),cancellation_window_hours:Number(f.elements.cancellation_window_hours.value),service_fee_percentage:Number(f.elements.service_fee_percentage.value),supported_cities:f.elements.supported_cities.value.split(",").map(x=>x.trim()).filter(Boolean)};try{await api("/admin/settings",{method:"PUT",body:JSON.stringify(b)});$("#settingsStatus").textContent="Settings saved.";$("#settingsStatus").className="small text-success"}catch(e){$("#settingsStatus").textContent=e.message;$("#settingsStatus").className="small text-danger"}}
-async function loadHealth(){try{const [status,health]=await Promise.all([api("/admin/status"),api("/health",{auth:false}).catch(()=>({status:"preview_api_disabled"}))]);$("#healthDetails").innerHTML='<div class="row g-3"><div class="col-md-6"><h6>Application API</h6><pre class="small bg-light p-3 rounded">'+esc(JSON.stringify(status,null,2))+'</pre></div><div class="col-md-6"><h6>Gateway health</h6><pre class="small bg-light p-3 rounded">'+esc(JSON.stringify(health,null,2))+'</pre></div></div>'}catch(e){$("#healthDetails").textContent=e.message}}
+const modules={packages:"Packages",group:"Group packages",activities:"Activities"};
+let serviceVersion=0,healthVersion=0;
+async function readModules(){
+ const data=await api("/admin/services/public",{auth:false,cache:"no-store",timeoutMs:10000});
+ if(!Object.keys(modules).every(k=>typeof data.services?.[k]==="boolean"))throw Error("Service settings could not be verified.");
+ return data.services;
+}
+async function loadModulePanel(){
+ const form=$("#moduleControls"),status=$("#moduleStatus"),rev=++serviceVersion;
+ form.querySelector("fieldset").disabled=true;status.textContent="Checking published settings…";
+ try{
+  const data=await readModules();if(rev!==serviceVersion)return;
+  Object.keys(modules).forEach(k=>{form.elements[k].checked=data[k];form.elements[k].defaultChecked=data[k]});
+  form.querySelector("fieldset").disabled=false;status.textContent="Settings loaded. Website visibility also depends on Branding.";
+ }catch(e){if(rev===serviceVersion)status.textContent=e.message}
+}
+async function saveModules(e){
+ e.preventDefault();
+ const form=e.currentTarget,status=$("#moduleStatus"),changes={};
+ for(const key of Object.keys(modules)){const input=form.elements[key];if(input.checked!==input.defaultChecked)changes[key]=input.checked}
+ if(!Object.keys(changes).length){status.textContent="No changes to save.";return}
+ const rev=++serviceVersion;form.querySelector("fieldset").disabled=true;status.textContent="Saving and checking published settings…";
+ let saved=false;
+ try{
+  await api("/admin/services",{method:"PUT",body:JSON.stringify({services:changes}),timeoutMs:15000});saved=true;
+  const current=await readModules();if(rev!==serviceVersion)return;
+  if(!Object.keys(changes).every(k=>changes[k]===current[k]))throw Error("Published settings differ. Refresh to check.");
+  for(const key of Object.keys(modules)){form.elements[key].checked=current[key];form.elements[key].defaultChecked=current[key]}
+  status.textContent="Saved and verified against the public service settings.";
+  const frame=$("#adminWebsiteFrame");if(frame)frame.src="/?previewRefresh="+Date.now();
+ }catch(err){if(rev===serviceVersion)status.textContent=(saved?"Saved but verification failed. ":"Could not confirm the change. ")+err.message}
+ finally{if(rev===serviceVersion)form.querySelector("fieldset").disabled=false}
+}
+async function submitOperatorApplication(event){
+ event.preventDefault();const form=event.currentTarget,status=$("#operatorApplicationStatus"),button=form.querySelector("[type=submit]");
+ if(CFG.previewMode){status.innerHTML='<a href="https://roamingiq.in/#partners">Apply on RoamingIQ.in</a>';return}
+ if(button.disabled)return;button.disabled=true;status.textContent="Submitting application…";
+ try{
+  const data=await api("/operators/applications",{method:"POST",auth:false,body:JSON.stringify(Object.fromEntries(new FormData(form))),timeoutMs:18000});
+  if(!data.application_id)throw Error("No application reference returned.");
+  form.reset();status.textContent="Submitted for review. Reference "+data.application_id;
+ }catch(e){status.textContent=e.message}finally{button.disabled=false}
+}
+let applicationVersion=0;
+async function loadAdminOperatorApplications(){
+ const host=$("#adminOperatorApplications"),rev=++applicationVersion;
+ host.innerHTML='<tr><td colspan="6">Loading applications…</td></tr>';
+ try{
+  const d=await api("/operators/admin/applications",{timeoutMs:12000});
+  if(rev!==applicationVersion)return;
+  if(!Array.isArray(d.applications))throw Error("Unexpected application response.");
+  host.innerHTML=d.applications.map(a=>'<tr><td>'+esc(a.business_name)+'</td><td>'+[a.contact_name,a.contact_email,a.phone].map(x=>esc(x||"")).join("<br>")+'</td><td>'+esc(a.category)+'<br>'+esc(a.city)+'</td><td style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(a.message||"")+'<br>'+esc(a.website||"")+'</td><td>'+esc(a.status)+'</td><td>'+([["IN_REVIEW","Review"],["APPROVED","Approve"],["REJECTED","Reject"]].filter(([code])=>code!==a.status).map(([code,label])=>'<button type="button" class="btn btn-sm btn-outline-dark m-1" data-operator-application-status="'+esc(a.id)+'" data-status="'+code+'">'+label+'</button>').join(""))+'</td></tr>').join("")||'<tr><td colspan="6">No applications yet.</td></tr>';
+ }catch(e){if(rev===applicationVersion)host.innerHTML='<tr><td colspan="6">'+esc(e.message)+'</td></tr>'}
+}
+async function loadHealth(){
+ const host=$("#healthDetails"),version=++healthVersion;
+ const list=(key)=>d=>Array.isArray(d)||Array.isArray(d[key])?"Responding":"Unexpected response";
+ const checks=[
+ ["Admin API","/admin/status",d=>d.status||d.environment?"Responding":"Unexpected response","overview"],
+ ["Published packages","/packages?limit=1",d=>normalizePackageResponse(d).length?"Published data returned":"No published results","packages"],
+ ["Activities","/activities?limit=1",list("activities"),"activities"],
+ ["Destination guides","/destinations/catalog?page=1&limit=1",list("destinations"),"destinations"],
+ ["Bookings","/admin/bookings?limit=1",list("bookings"),"bookings"],
+ ["Partner applications","/operators/admin/applications",list("applications"),"operator-applications"],
+ ["Support inbox","/support/threads?status_filter=ALL",list("threads"),"support"],
+ ["AI configuration","/admin/ai/config",d=>d.config?"Settings accessible · generation untested":"Unavailable","ai-config"],
+ ["Itinerary passes","/payments/memberships/plans",list("plans"),"subscriptions"],
+ ["Razorpay","/payments/credentials-status",d=>d.gateway!=="RAZORPAY"?"Unexpected provider":(d.checkout_enabled===true?"Backend enabled · payment untested":"Checkout paused")+(d.merchant_configured?" · credentials configured":" · setup incomplete"),"payments"]
+ ];
+ host.innerHTML='<h5>Integration checks</h5><p class="small">Checks read access only. Payments, messages and bookings are never submitted.</p>'+checks.map(([label,,,tab],i)=>'<div class="ri-check"><strong>'+label+'</strong><span role="status" id="riCheck'+i+'">Checking…</span><button class="btn btn-sm btn-outline-dark" data-admin-tab-link="'+tab+'">Manage</button></div>').join("");
+ await Promise.allSettled(checks.map(async ([label,path,describe],i)=>{
+  const cell=$("#riCheck"+i);
+  try{const d=await api(path,{timeoutMs:12000,cache:"no-store"});if(version===healthVersion)cell.textContent=describe(d)}
+  catch(e){if(version===healthVersion)cell.textContent=[401,403].includes(e.status)?"Access required":e.status?"Unavailable (HTTP "+e.status+")":"No response · retry"}
+ }));
+}
 async function loadAdminAll(){const role=String(state.user?.role||"").toUpperCase(),isSuper=role==="SUPERADMIN",canManageStaff=["SUPERADMIN","ADMIN"].includes(role);$("#adminStaffNav")?.classList.toggle("d-none",!canManageStaff);$("#adminRbacNav")?.classList.toggle("d-none",!isSuper);await Promise.allSettled([loadAdminOverview(),loadAdminBranding(),loadAdminSettings()])}
 async function ensureItineraryPass(){
  const role=String(state.user?.role||"CUSTOMER").toUpperCase();
@@ -940,6 +1024,8 @@ async function loadAdminReports(){const host=$("#adminReportsContent");if(!host)
 
 async function loadAdminAiEngine(){const host=$("#adminAiEngineContent");if(!host)return;host.innerHTML='<div class="col-12"><div class="admin-card">Loading live AI engine diagnostics…</div></div>';const results=await Promise.allSettled([api("/admin/usage"),api("/admin/services/public"),api("/admin/monitoring/summary")]);const labels=["AI usage","Service availability","Platform monitoring"];host.innerHTML=results.map((result,i)=>{if(result.status!=="fulfilled")return '<div class="col-12"><div class="admin-card"><h5>'+labels[i]+'</h5><p class="text-danger small mb-0">'+esc(result.reason?.message||"Unavailable")+'</p></div></div>';const d=result.value;const raw=JSON.stringify(d,null,2);return '<div class="col-12 col-xl-4"><div class="admin-card h-100"><h5>'+labels[i]+'</h5><pre class="small text-muted mb-0" style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(raw.slice(0,7000))+'</pre></div></div>'}).join("")}
 function initEvents(){
+ $("#moduleControls")?.addEventListener("submit",saveModules);
+ $("#reloadModules")?.addEventListener("click",loadModulePanel);
  $("#adminModal")?.addEventListener("click",async e=>{const b=e.target.closest("[data-admin-activities-retry],#retryAdminSupport,[data-destination-status],[data-save-request],[data-knowledge-toggle],[data-admin-destinations-refresh],[data-import-android-destinations],[data-admin-custom-refresh],[data-admin-knowledge-refresh],[data-admin-ai-config-refresh],[data-admin-reports-refresh]");if(!b)return;try{if(b.hasAttribute("data-admin-activities-retry"))return loadAdminActivities();if(b.id==="retryAdminSupport")return loadAdminSupport();if(b.hasAttribute("data-admin-destinations-refresh"))return loadAdminDestinations();if(b.hasAttribute("data-import-android-destinations")){if(!confirm("Import the 110 Android-curated destination guides into the shared database? Existing destination IDs and linked bookings will be preserved."))return;b.disabled=true;try{const result=await api("/destinations/admin/seed-android",{method:"POST"});adminAlert("Imported "+result.imported_count+" Android destination guides.","success");await loadAdminDestinations();}catch(err){adminAlert(err.message,"error");}finally{b.disabled=false;}return;}if(b.hasAttribute("data-admin-custom-refresh"))return loadAdminCustomRequests();if(b.hasAttribute("data-admin-knowledge-refresh"))return loadAdminKnowledge();if(b.hasAttribute("data-admin-ai-config-refresh"))return loadAdminAiConfig();if(b.hasAttribute("data-admin-reports-refresh"))return loadAdminReports();if(b.dataset.destinationStatus){await api("/destinations/"+encodeURIComponent(b.dataset.destinationStatus)+"/status",{method:"PATCH",body:JSON.stringify({status:b.dataset.nextStatus})});adminAlert("Destination status updated.");return loadAdminDestinations();}if(b.dataset.saveRequest){const row=b.closest("[data-custom-request]");await api("/trips/requests/"+encodeURIComponent(b.dataset.saveRequest)+"/status",{method:"PUT",body:JSON.stringify({status:row.querySelector("[data-request-status]").value,admin_notes:row.querySelector("[data-request-notes]").value})});adminAlert("Custom trip request updated.");}if(b.dataset.knowledgeToggle){await api("/knowledge/documents/"+encodeURIComponent(b.dataset.knowledgeToggle)+"/toggle",{method:"PUT",body:JSON.stringify({is_enabled:b.dataset.enabled==="true"})});adminAlert("Knowledge document updated.");return loadAdminKnowledge();}}catch(err){adminAlert(err.message,"error");}});
  $("#adminAiConfigForm")?.addEventListener("submit",saveAdminAiConfig);
  $("#adminModal")?.addEventListener("click",e=>{if(e.target.closest("[data-admin-ai-engine-refresh]"))loadAdminAiEngine();});
@@ -950,7 +1036,7 @@ function initEvents(){
 
  $("#bookingModal")?.addEventListener("click",e=>{const b=e.target.closest("[data-traveller-step]");if(!b)return;const input=$("#bookingTravellerCount");if(!input)return;const min=Number(input.min||1),max=Number(input.max||20),next=Math.max(min,Math.min(max,Number(input.value||1)+Number(b.dataset.travellerStep||0)));input.value=String(next);input.dispatchEvent(new Event("change",{bubbles:true}));});
 
- $("#adminPaymentRefresh")?.addEventListener("click",loadAdminPayments);if(typeof loadAdminOperatorApplications==="function")$("#adminOperatorApplicationsRefresh")?.addEventListener("click",loadAdminOperatorApplications);$("#operatorApplicationForm")?.addEventListener("submit",typeof submitOperatorApplication==="function"?submitOperatorApplication:e=>{e.preventDefault();toast("Partner registration is unavailable. Please contact support.","error")});$("#partners")?.addEventListener("click",e=>{if(e.target.closest("[data-open-operator-application]"))modal("operatorApplicationModal").show()});$("#exploreDestinationGrid")?.addEventListener("click",e=>{const card=e.target.closest("[data-destination]");if(!card)return;e.preventDefault();runPublicDestinationSearch(card.dataset.destination);});$("#guideResults")?.addEventListener("click",e=>{const b=e.target.closest("[data-destination-guide]");if(b){openPaidDestinationGuide(b.dataset.destinationGuide,b.dataset.destinationName||"Destination");return}if(e.target.closest("#retryGuide"))runPublicDestinationSearch($("#destinationSearch").value)});$("#adminOperatorApplications")?.addEventListener("click",async e=>{const b=e.target.closest("[data-operator-application-status]");if(!b)return;b.disabled=true;try{await api("/operators/admin/applications/"+encodeURIComponent(b.dataset.operatorApplicationStatus),{method:"PATCH",body:JSON.stringify({status:b.dataset.status})});await loadAdminOperatorApplications();toast("Partner application "+b.dataset.status.toLowerCase()+".")}catch(err){toast(err.message,"error");b.disabled=false}});
+ $("#adminPaymentRefresh")?.addEventListener("click",loadAdminPayments);$("#adminOperatorApplicationsRefresh")?.addEventListener("click",loadAdminOperatorApplications);$("#operatorApplicationForm")?.addEventListener("submit",submitOperatorApplication);$("#partners")?.addEventListener("click",e=>{if(e.target.closest("[data-open-operator-application]"))modal("operatorApplicationModal").show()});$("#exploreDestinationGrid")?.addEventListener("click",e=>{const card=e.target.closest("[data-destination]");if(!card)return;e.preventDefault();runPublicDestinationSearch(card.dataset.destination);});$("#guideResults")?.addEventListener("click",e=>{const b=e.target.closest("[data-destination-guide]");if(b){openPaidDestinationGuide(b.dataset.destinationGuide,b.dataset.destinationName||"Destination");return}if(e.target.closest("#retryGuide"))runPublicDestinationSearch($("#destinationSearch").value)});$("#adminOperatorApplications")?.addEventListener("click",async e=>{const b=e.target.closest("[data-operator-application-status]");if(!b)return;b.disabled=true;try{await api("/operators/admin/applications/"+encodeURIComponent(b.dataset.operatorApplicationStatus),{method:"PATCH",body:JSON.stringify({status:b.dataset.status})});await loadAdminOperatorApplications();toast("Partner application "+b.dataset.status.toLowerCase()+".")}catch(err){toast(err.message,"error");b.disabled=false}});
  $("#adminPaymentStatusFilter")?.addEventListener("change",loadAdminPayments);
  $("#adminMembershipRefresh")?.addEventListener("click",loadAdminSubscriptions);
  
@@ -1006,6 +1092,7 @@ function init(){
  if(!CFG.previewMode&&params.get("guide"))openPaidDestinationGuide(params.get("guide"),params.get("place")||"Destination");
  try{initEvents()}catch(error){console.error("Website event setup failed; trip catalogue remains active.",error)}
  warmGuides();
+ readModules().then(services=>{state.services=services;applyWebsiteFeatureFlags(state.branding||{})}).catch(()=>console.warn("Service settings unavailable"));
  loadBranding();
 }
 document.addEventListener("DOMContentLoaded",init);
