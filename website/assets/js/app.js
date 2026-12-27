@@ -135,23 +135,39 @@ function renderExternalCityFallback(city){
  const location=[city.state,city.country].filter(Boolean).join(", ");
  host.innerHTML='<article class="destination-result-card destination-external-fallback"><div class="destination-result-top"><div class="destination-result-icon"><i class="bi bi-globe-asia-australia"></i></div><div class="destination-result-title"><div class="destination-result-kicker">CITY OVERVIEW · EXTERNAL REFERENCE</div><h5>'+esc(city.name)+'</h5><div class="destination-result-location"><i class="bi bi-geo-alt"></i> '+esc(location||city.displayName)+'</div></div></div><p class="destination-result-description">'+esc(city.summary||("We found "+city.name+" on the map, but RoamingIQ does not yet have a published editorial guide for this city. The location is shown below; a curated guide can be added in Admin CMS."))+'</p><div class="destination-result-facts"><span><i class="bi bi-database"></i> '+(city.summary?"Wikipedia city summary":"OpenStreetMap location")+'</span><span><i class="bi bi-info-circle"></i> Not a RoamingIQ-verified guide</span></div><div class="destination-result-actions">'+(city.articleUrl?'<a class="btn btn-outline-dark btn-sm" href="'+esc(city.articleUrl)+'" target="_blank" rel="noopener noreferrer">Read source <i class="bi bi-box-arrow-up-right ms-1"></i></a>':"")+'<a class="btn btn-brand btn-sm" href="https://www.openstreetmap.org/?mlat='+encodeURIComponent(city.lat??"")+'&mlon='+encodeURIComponent(city.lng??"")+'#map=12/'+encodeURIComponent(city.lat??"")+'/'+encodeURIComponent(city.lng??"")+'" target="_blank" rel="noopener noreferrer">Open map <i class="bi bi-arrow-up-right ms-1"></i></a></div></article>';
 }
+let destinationSearchSequence=0;
 async function searchDestinationMap(query=""){
+ const sequence=++destinationSearchSequence;
+ const stale=()=>sequence!==destinationSearchSequence;
  const host=$("#destinationMapResults"),status=$("#destinationMapStatus");
  if(host)host.innerHTML='<p class="text-muted">Searching RoamingIQ database…</p>';
  if(status)status.textContent="Searching curated destinations and attractions";
  try{
   let rows=[],destinationRows=[];
   if(query.trim()){
-   const response=await api("/destinations/places/search?q="+encodeURIComponent(query.trim())+"&limit=60",{auth:false});
-   rows=response.results||[];
+   const term=encodeURIComponent(query.trim());
+   let failed=false;
+   try{
+    const response=await api("/destinations/places/search?q="+term+"&limit=60",{auth:false,timeoutMs:5500});
+    rows=response.results||[];
+   }catch{failed=true}
+   if(stale())return;
+   if(!rows.length){
+    const catalog=await api("/destinations/catalog?search="+term+"&page=1&limit=50",{auth:false,timeoutMs:6500});
+    if(stale())return;
+    rows=(Array.isArray(catalog)?catalog:catalog.destinations||catalog.items||[]).map(d=>({...d,type:"destination"}));
+    if(failed&&!rows.length)throw new Error("Place search timed out or is unavailable. Please retry.");
+   }
    destinationRows=rows.filter(x=>x.type==="destination").map(x=>x.destination||x);
   }else{
    const response=await api("/destinations/catalog?page=1&limit=50",{auth:false});
+   if(stale())return;
    destinationRows=response.destinations||[];
    rows=destinationRows.map(x=>({...x,type:"destination"}));
   }
   if(!rows.length&&query.trim()){
    const external=await searchExternalCityOverview(query.trim());
+   if(stale())return;
    if(external){
     renderExternalCityFallback(external);
     const map=ensureDestinationMap();
@@ -182,6 +198,7 @@ async function searchDestinationMap(query=""){
   }
   if(status)status.textContent=rows.length?rows.length+" RoamingIQ place results":"No matching RoamingIQ places";
  }catch(e){
+  if(stale())return;
   if(host)host.innerHTML='<div class="alert alert-warning">'+esc(e.message)+' <button type="button" class="btn btn-sm btn-outline-dark" id="retryDestinationMap">Retry</button></div>';
   if(status)status.textContent="Place search unavailable";
  }
