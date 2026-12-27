@@ -704,7 +704,32 @@ function syncAdminJump(){
  const buttons=$$(".admin-nav[data-admin-tab]").filter(b=>!b.hidden&&!b.classList.contains("d-none"));
  jump.replaceChildren(...buttons.map(b=>new Option(b.textContent.trim(),b.dataset.adminTab,false,b.classList.contains("active"))));
 }
+let accommodationDirectoryOffset=0,accommodationDirectorySequence=0;
+async function loadAccommodationDirectory(offset=0){
+ const form=$("#accommodationDirectorySearch"),body=$("#accommodationDirectoryRows"),status=$("#accommodationDirectoryStatus");
+ if(!form||!body||!status)return;
+ const seq=++accommodationDirectorySequence,token=state.adminToken;
+ const previous=$("#accommodationDirectoryPrev"),next=$("#accommodationDirectoryNext");
+ previous.disabled=next.disabled=true;body.replaceChildren();status.textContent="Loading source listings…";
+ try{
+  const params=new URLSearchParams({q:form.elements.q.value.trim(),limit:"30",offset:String(offset)});
+  const d=await api("/admin/accommodation-directory?"+params,{cache:"no-store"});
+  if(seq!==accommodationDirectorySequence||token!==state.adminToken)return;
+  const rows=Array.isArray(d.results)?d.results:[];
+  accommodationDirectoryOffset=offset;
+  body.innerHTML=rows.map(x=>'<tr><td><strong>'+esc(x.name)+'</strong></td><td>'+esc(x.category)+'</td><td>'+esc([x.locality,x.region,x.address,x.postcode].filter(Boolean).join(", ")||"Address not supplied")+'</td><td>'+esc(x.source_release)+'<br><span class="small text-muted">Not verified for booking</span></td></tr>').join("");
+  status.textContent=rows.length?"Showing "+(offset+1)+"–"+(offset+rows.length)+" source listings. Rates and availability not verified.":"No source listings found. Import the source snapshot or try another search.";
+  previous.disabled=offset===0;next.disabled=!d.has_more;
+ }catch(e){if(seq!==accommodationDirectorySequence||token!==state.adminToken)return;status.textContent=e.message||"Directory unavailable."}
+}
+function bindAccommodationDirectory(){
+ const form=$("#accommodationDirectorySearch");if(!form||form.dataset.bound)return;form.dataset.bound="true";
+ form.addEventListener("submit",e=>{e.preventDefault();loadAccommodationDirectory(0)});
+ $("#accommodationDirectoryPrev").addEventListener("click",()=>loadAccommodationDirectory(Math.max(0,accommodationDirectoryOffset-30)));
+ $("#accommodationDirectoryNext").addEventListener("click",()=>loadAccommodationDirectory(accommodationDirectoryOffset+30));
+}
 function adminTab(name){
+ if(name==="accommodation-directory"){bindAccommodationDirectory();loadAccommodationDirectory(0)}
  const jump=$("#adminJump");if(jump)jump.value=name;
  const layout=$("#adminModal .admin-layout");if(layout)layout.scrollTop=0;
  if(name==="overview")loadAdminOverview();if(name==="destinations")loadAdminDestinations();if(name==="custom-requests")loadAdminCustomRequests();if(name==="ai-knowledge")loadAdminKnowledge();if(name==="ai-config")loadAdminAiConfig();if(name==="ai-engine")loadAdminAiEngine();if(name==="reports")loadAdminReports();if(name==="website")loadAdminWebsite();const adminMain=$("#adminModal .admin-main");if(adminMain)adminMain.scrollTop=0;const adminModal=$("#adminModal");if(adminModal)adminModal.scrollTop=0;$$(".admin-nav[data-admin-tab]").forEach(b=>b.classList.toggle("active",b.dataset.adminTab===name));$$(".admin-pane").forEach(p=>p.classList.toggle("active",p.id==="admin-"+name));if(name==="branding")loadAdminBranding();if(name==="ads")loadAdminBranding();if(name==="packages")loadAdminPackages();if(name==="activities")loadAdminActivities();if(name==="stays")loadAdminStays();if(name==="transport")loadAdminBusSchedules();if(name==="bookings")loadAdminBookings();if(name==="payments")loadAdminPayments();if(name==="subscriptions")loadAdminSubscriptions();if(name==="support")loadAdminSupport();if(name==="community")loadAdminCommunity();if(name==="customers")loadAdminUsers();if(name==="operators")loadAdminOperators();if(name==="operator-applications")loadAdminOperatorApplications();if(name==="staff")loadAdminStaff();if(name==="settings")loadAdminSettings();if(name==="health")loadHealth();if(name==="rbac")loadAdminRbac()}
