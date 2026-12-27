@@ -26,3 +26,17 @@ python -m backend.scripts.import_india_accommodation india_accommodation.csv --a
 The import validates every row before database writes, normalizes by stable GERS ID, batches parameterized upserts and uses one transaction. It does not modify operator stays. Default reimport only updates/inserts directory rows. The explicit `--replace-full-snapshot` switch deactivates previously imported directory rows absent from the new full extract; never use it on partial or failed downloads. Confirm row counts, release, category and geographic distribution before refreshing. Refresh monthly with a newer pinned official release after reviewing schema and source terms.
 
 Admin Control Centre → India stay directory; authenticated `GET /api/v1/admin/accommodation-directory?q=Pune&limit=30&offset=0`. Catalog permission required. No public link or booking endpoint. Review source findings and obtain supplier approval before displaying bookable accommodation.
+
+### Alternate official Azure mirror, December 2026 release
+
+If remote DuckDB S3 reads are unavailable, the pinned December snapshot can be extracted via the official Azure mirror using `python -m pip install pyarrow aiohttp` and:
+
+```sh
+python backend/scripts/extract_india_accommodation_azure.py --output india_accommodation.csv
+```
+
+The two published STAC partition bounds cover India. This fallback verifies each HTTP byte-range, reads complete projected column chunks, filters on the explicit India country code and lodging taxonomy, and writes the finished CSV atomically. Its sparse temporary Parquet files are incomplete and must not be used as general-purpose datasets. This fallback is pinned to the December release; review the official STAC manifest and update file sizes/paths before using a different release.
+
+Redistributed data/API must retain the full upstream notices in [accommodation_licenses](../data/accommodation_licenses), including the [Foursquare OS Places notice](../data/accommodation_licenses/Foursquare-NOTICE.txt), the CDLA Permissive 2.0 agreement, Apache 2.0 license and CC0 text. The transformation selects and normalizes a subset of Overture Places, without changing coordinates, source name or claimed operating status.
+
+Quality handling: extremely long source postal-code strings (over 30 characters) are omitted rather than used as an address or fabricated PIN. The December extract contained 26 such source values; all underlying listings were retained.

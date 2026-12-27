@@ -87,7 +87,7 @@ def extract(output: Path, release: str, bbox: tuple[float, float, float, float] 
                coalesce(addr.locality, '') AS locality,
                coalesce(addr.region, '') AS region,
                coalesce(addr.freeform, '') AS address,
-               coalesce(addr.postcode, '') AS postcode,
+               CASE WHEN length(trim(coalesce(addr.postcode, ''))) <= 30 THEN coalesce(addr.postcode, '') ELSE '' END AS postcode,
                latitude, longitude, confidence, operating_status,
                '{release}' AS source_release, 'IN' AS country
         FROM candidates
