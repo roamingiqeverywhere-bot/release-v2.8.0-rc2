@@ -314,3 +314,18 @@ test("full destination guide renders Google Maps links only from curated attract
   assert.match(body, /target="_blank" rel="noopener noreferrer"/);
   assert.match(body, /Find on Google Maps/);
 });
+
+test("cold exact city search reuses both published pages without a third query",async()=>{
+ const slice=source.slice(source.indexOf("let guideIndex="),source.indexOf("let publishedTrips"));
+ const calls=[],seen=[];
+ const api=async path=>{
+  calls.push(path);
+  const page=new URL("https://example.test"+path).searchParams.get("page");
+  return {total:108,destinations:[{id:page,name:page==="1"?"Pune":"Goa"}]};
+ };
+ const host={replaceChildren(){},insertAdjacentHTML(){throw Error("Unexpected fallback")}};
+ const run=Function("api","CFG","$","renderGuideResults","renderExploreDestinations",slice+";return {warmGuides,findGuides}")(api,{},()=>host,rows=>seen.push(rows[0].name),()=>{});
+ await Promise.all([run.warmGuides(),run.findGuides("Goa")]);
+ assert.deepEqual(calls,["/destinations/catalog?page=1&limit=100&view=web","/destinations/catalog?page=2&limit=100&view=web"]);
+ assert.equal(seen.at(-1),"Goa");
+});
