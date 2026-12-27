@@ -16,7 +16,7 @@ function toast(message,type="success"){const id="t"+Date.now();$("#toastArea").i
 const pendingReads=new Map();
 function api(path,options={}){
  const method=String(options.method||"GET").toUpperCase();
- if(method!=="GET"){pendingReads.clear();return requestApi(path,options)}
+ if(method!=="GET"){tripCacheUntil=0;pendingReads.clear();return requestApi(path,options)}
  if(options.signal||options.headers||options.cache==="no-store")return requestApi(path,options);
  const key=JSON.stringify([path,options.auth===false?null:options.customerSession?state.token:getToken(),options.timeoutMs||0]);
  if(pendingReads.has(key))return pendingReads.get(key);
@@ -104,7 +104,7 @@ function applyWebsiteFeatureFlags(b){
  window.dispatchEvent(new Event("ri:website-features-updated"));
 }
 function setBranding(b){state.branding=b||{};applyWebsiteFeatureFlags(state.branding);const root=document.documentElement;const map={primary_color_hex:"--ri-orange",secondary_color_hex:"--ri-teal",background_color_hex:"--ri-ink",card_color_hex:"--ri-card"};Object.keys(map).forEach(k=>{if(/^#[0-9a-f]{6}$/i.test(b[k]||""))root.style.setProperty(map[k],b[k])});if(b.brand_name){$$("[data-brand-name]").forEach(el=>el.innerHTML=esc(b.brand_name).replace(/IQ$/,'<span class="brand-iq">IQ</span>')+'<small>TRAVEL, YOUR WAY</small>');document.title=b.brand_name+" — "+(b.tagline||"Travel Smarter. Explore More.")}if(b.hero_title)$("#heroTitle").innerHTML=esc(b.hero_title).replace(/\n/g,"<br>");if(b.hero_subtitle)$("#heroSubtitle").textContent=b.hero_subtitle;if(b.hero_banner_url) $(".hero-photo").style.backgroundImage="url("+JSON.stringify(b.hero_banner_url)+")";if(b.contact_email)$("#supportEmail").textContent=b.contact_email;if(b.contact_phone)$("#supportPhone").textContent=b.contact_phone;if(b.website_meta_title)document.title=b.website_meta_title;if(b.website_meta_description){const meta=document.querySelector('meta[name="description"]');if(meta)meta.content=b.website_meta_description}if(b.main_logo_url){$$(".brand-mark").forEach(el=>{el.innerHTML='<img alt="" src="'+esc(b.main_logo_url)+'" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">';})}}
-async function loadBranding(){try{const d=await api("/admin/branding/public",{auth:false});setBranding(d.branding||{});const consentNeeded=!!state.branding.google_ads_enabled&&state.branding.google_ads_consent_required!==false&&!state.adsAccepted&&localStorage.getItem("ri_ads_consent")!=="essential";$("#cookieConsent").classList.toggle("d-none",!consentNeeded);renderAds()}catch(e){console.warn("Public branding unavailable",e.message)}}
+async function loadBranding(){try{const d=await api("/admin/branding/public",{auth:false,timeoutMs:40000});setBranding(d.branding||{});const consentNeeded=!!state.branding.google_ads_enabled&&state.branding.google_ads_consent_required!==false&&!state.adsAccepted&&localStorage.getItem("ri_ads_consent")!=="essential";$("#cookieConsent").classList.toggle("d-none",!consentNeeded);renderAds()}catch(e){console.warn("Public branding unavailable",e.message)}}
 function localDateKey(){const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function availablePackageDepartures(p){const today=localDateKey();return (Array.isArray(p?.departures)?p.departures:[]).filter(d=>{const date=String(d?.departure_date||"");return date.length===10&&date[4]==="-"&&date[7]==="-"&&date>=today&&String(d?.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d?.available_slots)>0}).sort((a,b)=>String(a.departure_date).localeCompare(String(b.departure_date)))}
 function packageCard(p){const isGoa=/goa/i.test(String(p.destination||"")+" "+String(p.title||""));const img=p.cover_image_url||p.image_url||(isGoa?"https://6b2e52027fca5724b55d1afa.imgix.net/https%3A/images.unsplash.com/1000596131.png":"https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=900&q=80");const price=Number(p.discounted_price_inr)>0?p.discounted_price_inr:p.price_inr;const duration=p.duration_days?String(p.duration_days)+"D / "+String(p.duration_nights??Math.max(0,Number(p.duration_days)-1))+"N":"Curated journey";const nextDeparture=availablePackageDepartures(p)[0]?.departure_date;const groupSize=Number(p.max_group_size||0);const groupLabel=groupSize>1?"Group departure":"Flexible journey";const inclusions=Array.isArray(p.inclusions)?p.inclusions.length:0;const dateLabel=nextDeparture?new Date(nextDeparture+"T00:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"}):"";return '<div class="col-md-6 col-xl-4"><article class="trip-card" style="cursor:pointer" data-book="'+esc(p.id)+'"><div class="trip-image" style="background-image:url(&quot;'+esc(img)+'&quot;)"><span class="trip-tag">'+esc(p.category||"CURATED TRIP")+'</span><span class="trip-price-tag">'+esc(duration)+'</span></div><div class="trip-body"><div class="trip-meta"><span><i class="bi bi-geo-alt me-1"></i>'+esc(p.destination||"India")+'</span><span><i class="bi bi-people me-1"></i>'+esc(groupLabel)+'</span></div><h4>'+esc(p.title||"RoamingIQ journey")+'</h4><p>'+esc((p.description||"A thoughtfully curated RoamingIQ journey.").slice(0,135))+(p.description&&p.description.length>135?"…":"")+'</p><div class="d-flex flex-wrap gap-2 small text-muted mb-3">'+(dateLabel?'<span><i class="bi bi-calendar-event me-1"></i>Next: '+esc(dateLabel)+'</span>':p.booking_window?.status==="AVAILABLE"&&Number(p.booking_window.available_slots)>0?'<span>Travel window: '+esc(p.booking_window.window_start_date)+' to '+esc(p.booking_window.window_end_date)+'</span>':'<span>Check dates</span>')+(inclusions?'<span><i class="bi bi-check2-circle me-1"></i>'+inclusions+' inclusions</span>':"")+(groupSize>1?'<span><i class="bi bi-people me-1"></i>Up to '+groupSize+' travellers</span>':"")+'</div><div class="trip-foot"><div><strong>'+money(price)+'</strong><small class="d-block text-muted">per person · package details</small></div><button data-book="'+esc(p.id)+'">Explore package <i class="bi bi-arrow-up-right"></i></button></div></div></article></div>'}
@@ -213,7 +213,7 @@ async function openPaidDestinationGuide(id,name){
    try{result=await api("/destinations/guides/"+encodeURIComponent(id),{customerSession:true,timeoutMs:9000});paid=true}
    catch(e){if(![401,403,402].includes(e.status))throw e}
   }
-  if(!result)result=await api("/destinations/guides/public/"+encodeURIComponent(id),{auth:false,timeoutMs:18000});
+  if(!result)result=await api("/destinations/guides/public/"+encodeURIComponent(id),{auth:false});
   if(seq!==guideOpenSequence)return;
   const guide=result.guide||{},days=paid?(guide.day_itinerary||[]):[],attractions=guide.rich_attractions||[],stays=guide.stay_recommendations||[],foods=guide.local_food_guide||[],safety=guide.safety_tips||[],travelTips=guide.travel_tips||[],transport=guide.transport_guide||{};if(host)host.innerHTML=destinationPhoto({...summary,...result.destination})+destinationGallery({...summary,...result.destination})+guideRouteLinks({...summary,...result.destination},name)+'<p>'+esc(guide.description||result.destination?.description||intro)+'</p><div class="d-flex flex-wrap gap-2 mb-3"><span class="badge text-bg-light">'+esc(guide.duration||"Curated guide")+'</span><span class="badge text-bg-light">Best time: '+esc(guide.best_time_to_visit||"See local season")+'</span></div><h6>Day-wise itinerary</h6>'+(days.length?days.map(day=>'<article class="destination-guide-day"><h6>Day '+esc(day.day_number)+' · '+esc(day.title)+'</h6><p class="small text-muted">'+esc(day.theme||"")+'</p>'+(day.stops||[]).map(stop=>'<div class="destination-guide-stop"><strong>'+esc(stop.time)+' · '+esc(stop.title)+'</strong><p>'+esc(stop.description)+'</p><small>'+esc(stop.duration||"")+(stop.travel_tip?' · '+esc(stop.travel_tip):"")+'</small></div>').join("")+'</article>').join(""):paid?'<p>No day-by-day plan has been published yet.</p>':'<p>Sign in with an active itinerary pass to see the day-by-day plan.</p>'+(CFG.previewMode?'<a class="btn btn-outline-dark mb-2" href="https://roamingiq.in/?guide='+encodeURIComponent(id)+'&amp;place='+encodeURIComponent(name)+'">Open on RoamingIQ.in</a>':!state.token?'<button class="btn btn-outline-dark mb-2" data-guide-login>Sign in</button>':"")+actions)+(attractions.length?'<h6 class="mt-4">Attractions</h6>'+attractions.map(a=>'<div class="destination-guide-stop">'+destinationPhoto(a)+'<strong>'+esc(a.name)+'</strong><p>'+esc(a.description)+'</p><small>'+esc(a.location_label||"")+' · '+esc(a.entry_fee||"")+'</small>'+(a.map_query?'<p class="mt-2 mb-0"><a class="btn btn-outline-dark btn-sm" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(String(a.map_query))+'" target="_blank" rel="noopener noreferrer">Find on Google Maps</a> <a class="btn btn-outline-dark btn-sm" href="https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(String(a.map_query))+'" target="_blank" rel="noopener noreferrer">Directions</a></p>':"")+"</div>").join(""):"")+(stays.length?'<h6 class="mt-4">Stay recommendations</h6>'+stays.map(s=>'<p><strong>'+esc(s.name)+'</strong> · '+esc(s.price_range||"")+'<br><small>'+esc(s.location||"")+'</small></p>').join(""):"")+(foods.length?'<h6 class="mt-4">Local food guide</h6>'+foods.map(f=>'<p><strong>'+esc(f.name)+'</strong> · '+esc(f.estimated_price||"")+'<br><small>'+esc(f.description||"")+'</small></p>').join(""):"")+(transport&&Object.keys(transport).length?'<h6 class="mt-4">How to reach</h6>'+Object.entries(transport).map(([k,v])=>'<p><strong>'+esc(k.replaceAll("_"," ").replace(/^./,s=>s.toUpperCase()))+'</strong><br>'+esc(v)+'</p>').join(""):"")+(safety.length?'<h6 class="mt-4">Safety tips</h6><ul>'+safety.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"")+(travelTips.length?'<h6 class="mt-4">Local travel tips</h6><ul>'+travelTips.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"");bindGuideJourney(host)}
  catch(e){if(seq===guideOpenSequence)host.innerHTML='<p>'+esc(intro)+'</p><p>We couldn’t load more details for this place.</p><button class="btn btn-outline-dark" data-guide-retry>Retry guide</button>'+actions}
@@ -223,15 +223,27 @@ let guideIndex=[],guideSequence=0,guideRequest;
 function matchesGuide(d,q){
  return [d.name,d.city,d.state,d.district,d.location_label,d.country].some(x=>String(x||"").toLowerCase().includes(q.toLowerCase()));
 }
+let pendingCitySearch=null;
 function warmGuides(){
- if(!guideRequest)guideRequest=api("/destinations/catalog?page=1&limit=50",{auth:false,timeoutMs:20000}).then(async data=>{
-  const unpack=x=>Array.isArray(x)?x:x.destinations||x.items||[];
-  guideIndex=unpack(data);
+ if(guideRequest)return guideRequest;
+ const pageSize=100, pages=new Map();
+ const read=async page=>{
+  const response=await api("/destinations/catalog?page="+page+"&limit=100&view=web",{auth:false});
+  const rows=Array.isArray(response)?response:response.destinations||response.items;
+  if(!Array.isArray(rows))throw new Error("Invalid catalogue");
+  pages.set(page,rows);
+  const ordered=[...pages.keys()].sort((a,b)=>a-b).flatMap(key=>pages.get(key));
+  guideIndex=[...new Map(ordered.filter(d=>d.id).map(d=>[d.id,d])).values()];
   renderExploreDestinations(guideIndex);
-  const seen=new Set(guideIndex.map(d=>d.id));
-  for(let page=2;page<=20;page++){if(guideIndex.length<(page-1)*50)break;let next;try{next=unpack(await api("/destinations/catalog?page="+page+"&limit=50",{auth:false,timeoutMs:15000}))}catch{guideRequest=null;break}const fresh=next.filter(d=>d.id&&!seen.has(d.id));if(!fresh.length)break;fresh.forEach(d=>seen.add(d.id));guideIndex=guideIndex.concat(fresh);if(next.length<50)break;}
+  pendingCitySearch?.();
+  return Number(response.total||0);
+ };
+ guideRequest=Promise.allSettled([read(1),read(2)]).then(async results=>{
+  const total=Math.max(...results.map(r=>r.value||0));
+  for(let page=3;page<=Math.ceil(total/pageSize);page++)await read(page);
+  if(results.some(r=>r.status==="rejected"))guideRequest=null;
   return guideIndex;
- }).catch(()=>{guideRequest=null;renderExploreDestinations([]);return []});
+ }).catch(()=>{guideRequest=null;return guideIndex});
  return guideRequest;
 }
 function searchExternalCityOverview(query){
@@ -250,27 +262,45 @@ async function findGuides(q){
  };
  host.replaceChildren();
  status.textContent="Searching for “"+q+"”…";
- const cached=guideIndex.filter(d=>matchesGuide(d,q));
- if(cached.length)show(cached);
- else warmGuides().then(rows=>{const found=rows.filter(d=>matchesGuide(d,q));if(found.length&&!host.childElementCount)show(found)});
- if(cached.length&&CFG.previewMode)return;
+ const matching=()=>guideIndex.filter(d=>matchesGuide(d,q));
+ const displayCity=()=>{
+  const matches=matching();
+  if(matches.length)show(matches);
+  return matches.some(d=>d.name?.toLowerCase()===q.toLowerCase());
+ };
+ pendingCitySearch=displayCity;
+ if(displayCity()){pendingCitySearch=null;return}
+ const catalogue=warmGuides();
  try{
-  const term=encodeURIComponent(q);
-  let rows=[];
-  if(!CFG.previewMode&&!cached.some(d=>d.name?.toLowerCase()===q.toLowerCase())){
-   try{const data=await api("/destinations/places/search?q="+term+"&limit=60",{auth:false,timeoutMs:8000});rows=data.results||[]}catch(err){if(host.childElementCount)return}
-  }
+  // Catalogue reads run concurrently with attraction search. Do not cancel
+  // a successful cold start just to launch a duplicate fallback request.
+  const data=CFG.previewMode?null:await api("/destinations/places/search?q="+encodeURIComponent(q)+"&limit=60",{auth:false});
   if(id!==guideSequence)return;
-  if(!rows.length&&!host.childElementCount){
-   const data=await api("/destinations/catalog?q="+term+"&search="+term+"&page=1&limit=50",{auth:false,timeoutMs:15000});
-   rows=(Array.isArray(data)?data:data.destinations||data.items||[]).filter(d=>matchesGuide(d,q));
-  }
-  if(rows.length||!host.childElementCount)show(rows);
+  if(data?.results?.length){show(data.results);return}
+  await catalogue;
+  if(id!==guideSequence)return;
+  if(!guideIndex.length&&!data)throw new Error("No catalogue");
+  show(matching());
  }catch{
-  if(id!==guideSequence||host.childElementCount)return;
+  await catalogue;
+  if(id!==guideSequence||displayCity())return;
   status.textContent="Couldn’t load guides for “"+q+"”";
   host.innerHTML='<div><button type="button" id="retryGuide" class="btn btn-brand">Try again</button></div>';
+ }finally{if(id===guideSequence)pendingCitySearch=null}
+}
+let publishedTrips,tripCacheUntil=0;
+async function publicTrips(q){
+ if(Date.now()>=tripCacheUntil){
+  tripCacheUntil=Date.now()+30000;
+  publishedTrips=api("/packages?limit=60",{auth:false}).catch(error=>{tripCacheUntil=0;throw error});
  }
+ const data=await publishedTrips;
+ const rows=normalizePackageResponse(data);
+ if((data.total??rows.length)>rows.length&&q.size>1)return api("/packages?"+q,{auth:false});
+ const search=(q.get("search")||"").toLowerCase(),category=(q.get("category")||"").toLowerCase();
+ return rows.filter(p=>(!search||[p.title,p.destination,p.description].some(x=>String(x||"").toLowerCase().includes(search)))&&
+   (!category||category==="all"||String(p.category||"").toLowerCase().split(",").map(x=>x.trim()).includes(category))&&
+   (!q.get("max_price")||Number(p.discounted_price_inr||p.price_inr)<=Number(q.get("max_price"))));
 }
 async function loadPackages(){
  const grid=$("#tripGrid");if(!grid)return;
@@ -281,7 +311,7 @@ async function loadPackages(){
  $("#tripEmpty")?.classList.add("d-none");
  grid.innerHTML='<div class="col-12 text-center py-5" role="status"><div class="spinner-border text-warning" aria-hidden="true"></div><p class="text-muted mt-3 mb-0">Finding your next journey…</p></div>';
  try{
-  const response=await api("/packages?"+q,{auth:false});
+  const response=await publicTrips(q);
   if(requestId!==packageLoadSequence)return;
   state.packages=normalizePackageResponse(response).filter(p=>!date||
    (p.booking_window?.status==="AVAILABLE"&&p.booking_window.available_slots>0&&p.booking_window.window_end_date>date)||
@@ -1147,7 +1177,7 @@ async function saveSettings(e){e.preventDefault();if(e.currentTarget.dataset.loa
 const modules={packages:"Packages",group:"Group packages",activities:"Activities"};
 let serviceVersion=0,healthVersion=0;
 async function readModules(){
- const data=await api("/admin/services/public",{auth:false});
+ const data=await api("/admin/services/public",{auth:false,timeoutMs:40000});
  if(!Object.keys(modules).every(k=>typeof data.services?.[k]==="boolean"))throw Error("Service settings could not be verified.");
  return data.services;
 }
@@ -1384,7 +1414,7 @@ function init(){
  }
  try{restoreSession()}catch(error){state.token="";state.user=null;console.warn("Session restore unavailable; continuing as guest.",error)}
  try{state.adsAccepted=localStorage.getItem("ri_ads_consent")==="accepted"}catch{state.adsAccepted=false}
- $("#tripGrid")?.addEventListener("click",event=>{if(event.target.closest("#retryPackages"))loadPackages()});
+ $("#tripGrid")?.addEventListener("click",event=>{if(event.target.closest("#retryPackages")){tripCacheUntil=0;loadPackages()}});
  const params=new URLSearchParams(location.search);
  const initialPackages=loadPackages();
  if(!CFG.previewMode&&params.get("package"))initialPackages.then(()=>{

@@ -225,6 +225,19 @@ export default {
 
     sanitizedHeaders.set("X-Verified-Environment", runtimeEnv);
     const targetUrl = `${upstreamBase}${path}${url.search}`;
+    // The only shared entries are anonymous, fixed public catalogue pages.
+    const cacheable = runtimeEnv === "production" && request.method === "GET" &&
+      !authHeader && !request.headers.has("Cookie") && !request.headers.has("X-Admin-Key") &&
+      path === "/api/v1/destinations/catalog" && /^\?page=(1|2)&limit=100&view=web$/.test(url.search);
+    const edge = cacheable && typeof caches !== "undefined" ? caches.default : null;
+    if (edge) {
+      const hit = await edge.match(request.url).catch(() => null);
+      if (hit) return hit;
+      // Never forward caller-specific headers into a shared response.
+      for (const key of Array.from(sanitizedHeaders.keys())) sanitizedHeaders.delete(key);
+      sanitizedHeaders.set("X-Verified-Environment",runtimeEnv);
+      sanitizedHeaders.set("Accept","application/json");
+    }
     const controller = new AbortController();
     // Allow cold starts and transient Cloud Run startup latency before returning a gateway timeout.
     const timeoutId = setTimeout(() => controller.abort(), 45000);
@@ -244,6 +257,20 @@ export default {
       const respHeaders = withCorsHeaders(upstreamResp.headers);
       respHeaders.set("X-Edge-Gateway", "cloudflare-workers");
       respHeaders.set("X-Verified-Environment", runtimeEnv);
+      if (edge && upstreamResp.status === 200 && !respHeaders.has("set-cookie") &&
+          respHeaders.get("content-type")?.includes("application/json")) {
+        const data: any = await upstreamResp.json();
+        const items = data.destinations;
+        if (!Array.isArray(items)) return jsonResponse({detail:"Invalid catalogue"},502);
+        const fields = ["id","name","slug","state","country","latitude","longitude",
+          "overview","category","cover_image_url","license_attribution"];
+        const destinations = items.map((item: Record<string, unknown>) => Object.fromEntries(fields.map(k => [k,item[k]])));
+        const response = jsonResponse({destinations,total:data.total,page:data.page,
+          limit:data.limit,has_more:data.has_more,status:data.status},200);
+        response.headers.set("Cache-Control","public, max-age=30, s-maxage=120");
+        _ctx?.waitUntil(edge.put(request.url,response.clone()).catch(() => {}));
+        return response;
+      }
       // Never forward premium day plans from public endpoints, including older upstream revisions.
       const publicGuide = /^\/api\/v1\/destinations\/guides\/public\/[^/]+\/?$/.test(path);
       const placeSearch = /^\/api\/v1\/destinations\/places\/search\/?$/.test(path);

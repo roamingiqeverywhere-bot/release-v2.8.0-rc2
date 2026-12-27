@@ -161,3 +161,23 @@ test("public search and guide exclude paid plans and unverifiable pins",async()=
   }
  }finally{globalThis.fetch=original}
 });
+
+test("only anonymous web catalogue pages share the edge cache",async()=>{
+ const original=globalThis.fetch,previous=globalThis.caches;
+ const env={ENVIRONMENT:"production",UPSTREAM_API_BASE:"https://api.roamingiq.in"};
+ const url="https://gateway.test.workers.dev/api/v1/destinations/catalog?page=1&limit=100&view=web";
+ let calls=0,stored;
+ globalThis.caches={default:{match:async()=>stored?.clone(),put:async(k,v)=>{stored=v}}};
+ try{
+  globalThis.fetch=async()=>{calls++;return Response.json({destinations:[{name:"Goa",id:"goa",guide:{day_itinerary:["paid"]}}]})};
+  const ctx={waitUntil:()=>{}};
+  for(let i=0;i<2;i++){
+   const body=await (await worker.fetch(new Request(url),env,ctx)).json();
+   assert.deepEqual(body.destinations,[{name:"Goa",id:"goa"}]);
+  }
+  assert.equal(calls,1);
+  await worker.fetch(new Request(url,{headers:{Authorization:"Bearer fixture"}}),env,ctx);
+  await worker.fetch(new Request(url+"&search=Goa"),env,ctx);
+  assert.equal(calls,3);
+ }finally{globalThis.fetch=original;globalThis.caches=previous}
+});
