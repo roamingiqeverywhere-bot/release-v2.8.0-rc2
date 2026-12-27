@@ -172,7 +172,7 @@ function bindGuideJourney(host){
  section.querySelector("[data-gps]").addEventListener("click",()=>{
  if(!navigator.geolocation){status.textContent="Location unavailable. Enter your starting point.";return}
  status.textContent="Requesting location…";
- navigator.geolocation.getCurrentPosition(p=>{origin.value=p.coords.latitude+","+p.coords.longitude;refresh();corridor();status.textContent="Current location selected.";const target=section.dataset.destCoords;if(target){const [lat,lon]=target.split(",").map(Number),rad=Math.PI/180,a=p.coords.latitude*rad,b=lat*rad,h=Math.sin((b-a)/2)**2+Math.cos(a)*Math.cos(b)*Math.sin((lon-p.coords.longitude)*rad/2)**2,air=12742*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));if(Number.isFinite(air)&&air>0){fields[0].value=Math.ceil(air*1.3);calculate();estimate();status.textContent="Approximate distance based on straight-line distance × 1.3. Edit using actual Google Maps route distance.";}}},()=>{status.textContent="Location unavailable. Enter your starting point."},{timeout:10000,maximumAge:60000});
+ navigator.geolocation.getCurrentPosition(p=>{origin.value=p.coords.latitude+","+p.coords.longitude;refresh();corridor();warmGuides().then(()=>{if(section.isConnected)corridor()});status.textContent="Current location selected.";const target=section.dataset.destCoords;if(target){const [lat,lon]=target.split(",").map(Number),rad=Math.PI/180,a=p.coords.latitude*rad,b=lat*rad,h=Math.sin((b-a)/2)**2+Math.cos(a)*Math.cos(b)*Math.sin((lon-p.coords.longitude)*rad/2)**2,air=12742*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));if(Number.isFinite(air)&&air>0){fields[0].value=Math.ceil(air*1.3);calculate();estimate();status.textContent="Approximate distance based on straight-line distance × 1.3. Edit using actual Google Maps route distance.";}}},()=>{status.textContent="Location unavailable. Enter your starting point."},{timeout:10000,maximumAge:60000});
  });
  const fields=[...section.querySelectorAll("[data-fuel]")];
  const calculate=()=>{const [km,mileage,price]=fields.map(f=>Number(f.value));section.querySelector("[data-fuel-result]").textContent=km>0&&mileage>0&&price>0?"Estimated fuel: ₹"+Math.round(km/mileage*price).toLocaleString("en-IN")+" ("+(km/mileage).toFixed(1)+" L). Excludes tolls and parking.":"Enter route distance, mileage and fuel price."};
@@ -214,9 +214,12 @@ function matchesGuide(d,q){
  return [d.name,d.city,d.state,d.district,d.location_label,d.country].some(x=>String(x||"").toLowerCase().includes(q.toLowerCase()));
 }
 function warmGuides(){
- if(!guideRequest)guideRequest=api("/destinations/catalog?page=1&limit=50",{auth:false,timeoutMs:20000}).then(data=>{
-  guideIndex=Array.isArray(data)?data:data.destinations||data.items||[];
+ if(!guideRequest)guideRequest=api("/destinations/catalog?page=1&limit=50",{auth:false,timeoutMs:20000}).then(async data=>{
+  const unpack=x=>Array.isArray(x)?x:x.destinations||x.items||[];
+  guideIndex=unpack(data);
   renderExploreDestinations(guideIndex);
+  const seen=new Set(guideIndex.map(d=>d.id));
+  for(let page=2;page<=20;page++){if(guideIndex.length<(page-1)*50)break;let next;try{next=unpack(await api("/destinations/catalog?page="+page+"&limit=50",{auth:false,timeoutMs:15000}))}catch{guideRequest=null;break}const fresh=next.filter(d=>d.id&&!seen.has(d.id));if(!fresh.length)break;fresh.forEach(d=>seen.add(d.id));guideIndex=guideIndex.concat(fresh);if(next.length<50)break;}
   return guideIndex;
  }).catch(()=>{guideRequest=null;renderExploreDestinations([]);return []});
  return guideRequest;
