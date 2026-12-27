@@ -137,7 +137,7 @@ async def search_destination_places(
         return {"status": "SUCCESS", "query": query, "results": [], "total": 0}
     safe_limit = max(1, min(int(getattr(limit, "default", limit) or 50), 100))
     destinations, _ = await asyncio.to_thread(destination_service.list_destinations,
-        include_drafts=False, include_guide=True, search=query, limit=safe_limit, offset=0
+        include_drafts=False, include_guide=True, prefer_exact_place=True, search=query, limit=safe_limit, offset=0
     )
     results = []
     needle = query.casefold()

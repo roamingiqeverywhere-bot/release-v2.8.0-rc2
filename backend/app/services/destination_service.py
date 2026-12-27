@@ -146,6 +146,7 @@ class DestinationKnowledgeService:
         limit: int = 50,
         offset: int = 0,
         include_guide: bool = False,
+        prefer_exact_place: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
         safe_limit = max(1, min(int(limit or 50), 200))
         safe_offset = max(0, int(offset or 0))
@@ -160,6 +161,20 @@ class DestinationKnowledgeService:
                 params.append(status.strip().upper())
             elif not include_drafts:
                 where.append("UPPER(status) = 'PUBLISHED' AND is_published = 1")
+
+            # A city lookup needs only its own attractions. Avoid transferring
+            # the full guides of cities that merely mention it in travel tips.
+            if prefer_exact_place and search and search.strip() and not category and not safe_offset:
+                predicate = " AND ".join(where)
+                exact = c.execute(
+                    f"SELECT id,name,state,country,latitude,longitude,overview,description,"
+                    f"cover_image_url,guide_json,COUNT(*) OVER () AS match_count FROM destinations "
+                    f"WHERE {predicate} AND LOWER(name)=? ORDER BY updated_at DESC,id LIMIT ?",
+                    tuple(params + [search.strip().lower(), safe_limit]),
+                ).fetchall()
+                if exact:
+                    return ([_row_to_destination(r, include_guide=include_guide) for r in exact],
+                            int(exact[0]["match_count"]))
 
             if search and search.strip():
                 q = f"%{search.strip().lower()}%"
