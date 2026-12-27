@@ -178,11 +178,20 @@ class DestinationKnowledgeService:
                 params.append(f"%{category.strip().lower()}%")
 
             where_sql = " AND ".join(where)
-            total = c.execute(f"SELECT COUNT(*) FROM destinations WHERE {where_sql}", tuple(params)).fetchone()[0]
+            rank = ""
+            ordering = []
+            if search and search.strip():
+                rank = "CASE WHEN LOWER(name)=? THEN 0 WHEN LOWER(name) LIKE ? THEN 1 ELSE 2 END, "
+                ordering = [search.strip().lower(), search.strip().lower() + "%"]
+            # Count in the same snapshot, avoiding a second scan of guide_json.
             rows = c.execute(
-                f"SELECT * FROM destinations WHERE {where_sql} ORDER BY is_published DESC, updated_at DESC, id LIMIT ? OFFSET ?",
-                tuple(params + [safe_limit, safe_offset]),
+                f"SELECT *, COUNT(*) OVER () AS match_count FROM destinations WHERE {where_sql} "
+                f"ORDER BY {rank}is_published DESC, updated_at DESC, id LIMIT ? OFFSET ?",
+                tuple(params + ordering + [safe_limit, safe_offset]),
             ).fetchall()
+            total = rows[0]["match_count"] if rows else 0
+            if not rows and safe_offset:
+                total = c.execute(f"SELECT COUNT(*) FROM destinations WHERE {where_sql}", tuple(params)).fetchone()[0]
 
         return [_row_to_destination(r, include_guide=include_guide) for r in rows], int(total)
 

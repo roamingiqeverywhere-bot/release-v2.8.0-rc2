@@ -267,3 +267,13 @@ class TestVerifiedCheckout(unittest.IsolatedAsyncioTestCase):
             with connect() as c:
                 for table in ("invoices","financial_ledger","membership_entitlements"):
                     self.assertEqual(c.execute(f"SELECT COUNT(*) FROM {table} WHERE booking_id='bk_pass'").fetchone()[0],1)
+            refund = {"id":"rfnd_fixture","payment_id":"pay_fixture","amount":9900,
+                      "currency":"INR","status":"processed"}
+            raw = json.dumps({"event":"refund.processed","payload":{"refund":{"entity":refund}}}).encode()
+            signature = hmac.new(b"fixture-hook",raw,hashlib.sha256).hexdigest()
+            for _ in range(2):
+                await razorpay_webhook(DummyRequest(raw),signature)
+            self.assertFalse(payments.has_active_itinerary_subscription("customer"))
+            with connect() as c:
+                self.assertEqual(c.execute("SELECT status FROM bookings WHERE id='bk_pass'").fetchone()[0], "REFUNDED")
+                self.assertEqual(c.execute("SELECT COUNT(*) FROM financial_ledger WHERE booking_id='bk_pass' AND transaction_type='DEBIT'").fetchone()[0], 1)

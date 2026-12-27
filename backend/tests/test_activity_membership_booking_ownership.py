@@ -472,3 +472,39 @@ def test_window_pricing_and_inventory_are_atomic(isolated_db):
     assert exc.value.status_code==409
     with connect() as conn:
         assert conn.execute("SELECT available_slots FROM package_booking_windows WHERE id='window'").fetchone()[0]==0
+
+
+@pytest.mark.parametrize("plan,price", [("plan_daily",99), ("plan_monthly",999),
+                                        ("plan_six_month",4999), ("plan_yearly",10999)])
+def test_historical_plan_cannot_override_current_price(isolated_db, plan, price):
+    with connect() as conn:
+        conn.execute("""INSERT OR REPLACE INTO membership_plans
+            (plan_id,title,price_inr,duration_days,credits,description,updated_at,catalog_version)
+            VALUES (?, 'Historical', 5, 5, 0, '', ?, 1)""", (plan, time.time()))
+    response = create_as_customer(booking_payload(category="MEMBERSHIP", item_id=plan, amount=1))
+    assert response["amount_paid_inr"] == price
+
+
+@pytest.mark.parametrize("start,end,pax,total", [
+    ("2026-12-30","2027-01-04",1,4499),
+    ("2026-12-31","2027-01-03",2,5398),
+    ("2027-01-03","2027-01-04",1,900),
+])
+def test_goa_window(isolated_db, monkeypatch, start, end, pax, total):
+    class TripDate(calendar_date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 27)
+    monkeypatch.setattr(bookings_module, "date_type", TripDate)
+    with connect() as conn:
+        conn.execute("""UPDATE packages SET price_inr=4499, discounted_price_inr=4499,
+            duration_days=6,duration_nights=5,booking_deadline_days=3 WHERE id='package_owned'""")
+        conn.execute("""INSERT INTO package_booking_windows
+            (id,package_id,window_start_date,window_end_date,total_capacity,available_slots,status,updated_at)
+            VALUES ('window','package_owned','2026-12-30','2027-01-04',20,20,'AVAILABLE',?)""", (time.time(),))
+    body = booking_payload(category="PACKAGE",item_id="package_owned",amount=1,date=start)
+    body.checkout_date = end
+    body.passenger_count = pax
+    assert create_as_customer(body)["amount_paid_inr"] == total
+    with connect() as conn:
+        assert conn.execute("SELECT available_slots FROM package_booking_windows WHERE id='window'").fetchone()[0] == 20-pax

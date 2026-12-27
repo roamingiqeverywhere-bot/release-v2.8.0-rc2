@@ -206,6 +206,11 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         search_hampi = await list_destinations_catalog(search="Hampi", category=None, page=1, limit=10)
         self.assertEqual(search_hampi["total"], 1)
         self.assertEqual(search_hampi["destinations"][0]["name"], "Hampi")
+        from backend.app.core.db import connect
+        with connect() as c:
+            c.execute("UPDATE destinations SET overview=?, updated_at=? WHERE name=?", ("Road to Goa", 9999999999, "Hampi"))
+        result = await search_destination_places(q="Goa", limit=1)
+        self.assertEqual(result["results"][0]["name"], "Goa")
 
 
     async def test_place_search_returns_db_curated_attraction_details(self):
