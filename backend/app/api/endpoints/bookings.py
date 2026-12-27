@@ -439,7 +439,7 @@ async def create_booking(
 
         if cat_upper == "MEMBERSHIP":
             plan = c.execute(
-                f"SELECT plan_id, price_inr, is_active FROM membership_plans WHERE plan_id=?{lock_row_clause(c)}",
+                f"SELECT plan_id, price_inr, is_active FROM membership_plans WHERE plan_id=? AND catalog_version>=2{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
             if plan:

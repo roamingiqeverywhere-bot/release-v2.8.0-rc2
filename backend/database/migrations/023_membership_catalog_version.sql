@@ -1,0 +1,1 @@
+ALTER TABLE membership_plans ADD COLUMN IF NOT EXISTS catalog_version INTEGER NOT NULL DEFAULT 1;

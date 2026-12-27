@@ -689,6 +689,7 @@ async def health():
     return {
         "status": "ok" if ready_state else "degraded",
         "service": "roamingiq-backend",
+        "revision": os.getenv("K_REVISION"),
         "version": APP_VERSION_NAME,
         "environment": "production" if is_prod else "development",
         "ready": ready_state,

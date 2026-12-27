@@ -553,7 +553,7 @@ def _record_paid_settlement_in_tx(
         if cat == "MEMBERSHIP":
             plan_id = str(booking.get("item_id") or "").strip()
             plan_row = c.execute(
-                "SELECT duration_days FROM membership_plans WHERE plan_id=?",
+                "SELECT duration_days FROM membership_plans WHERE plan_id=? AND catalog_version>=2",
                 (plan_id,),
             ).fetchone()
             fallback_plan = MEMBERSHIP_PLANS.get(plan_id, {})
@@ -1689,6 +1689,51 @@ def _fail_webhook_payment_in_tx(c, *, booking_id: str, payment_id: str) -> None:
     logging.info(f"Booking {booking_id} marked as PAYMENT_FAILED via Razorpay {payment_id}")
 
 
+def _revoke_refunded_pass(c, booking_id, now):
+    """Revoke once and remove the refunded term from the linked subscription."""
+    grant = c.execute(
+        f"SELECT * FROM membership_entitlements WHERE booking_id=? AND status='ACTIVE'{lock_row_clause(c)}",
+        (booking_id,),
+    ).fetchone()
+    if not grant:
+        return
+    c.execute("UPDATE membership_entitlements SET status='REVOKED' WHERE booking_id=?", (booking_id,))
+    uid = grant["user_id"]
+    sub = c.execute(
+        f"SELECT * FROM user_subscriptions WHERE user_id=? AND status='ACTIVE'{lock_row_clause(c)}",
+        (uid,),
+    ).fetchone()
+    if not sub or float(sub["expires_at"]) <= now:
+        return
+    # Rebuild only a verifiable chain of paid terms. Never overwrite a separate
+    # promotional grant or an administrator-adjusted subscription.
+    terms = c.execute("""
+        SELECT e.booking_id, e.plan_id, e.granted_at, p.duration_days
+        FROM membership_entitlements e JOIN bookings b ON b.id=e.booking_id
+        LEFT JOIN membership_plans p ON p.plan_id=e.plan_id AND p.catalog_version>=2
+        WHERE e.user_id=? AND b.category='MEMBERSHIP' AND (e.status='ACTIVE' OR e.booking_id=?)
+        ORDER BY e.granted_at, e.booking_id
+    """, (uid, booking_id)).fetchall()
+    original = remaining = 0.0
+    latest = None
+    for term in terms:
+        days = term["duration_days"] or MEMBERSHIP_PLANS.get(term["plan_id"], {}).get("duration_days")
+        if not days:
+            continue
+        start = float(term["granted_at"])
+        original = max(start, original) + int(days) * 86400
+        if term["booking_id"] != booking_id:
+            remaining = max(start, remaining) + int(days) * 86400
+            latest = term
+    if abs(original - float(sub["expires_at"])) > 0.001 or remaining == original:
+        return
+    if latest and remaining > now:
+        c.execute("UPDATE user_subscriptions SET expires_at=?,plan_id=?,created_at=? WHERE user_id=?",
+                  (remaining, latest["plan_id"], latest["granted_at"], uid))
+    else:
+        c.execute("UPDATE user_subscriptions SET status='CANCELLED',expires_at=? WHERE user_id=?", (now, uid))
+
+
 def _settle_webhook_refund_in_tx(
     c,
     *,
@@ -1735,7 +1780,7 @@ def _settle_webhook_refund_in_tx(
             (rf_id, booking_id, booking["user_id"], booking.get("reference_number") or "", final_amount, gateway_refund_id, now, now, now, now),
         )
     c.execute("UPDATE bookings SET status='REFUNDED' WHERE id=?", (booking_id,))
-    c.execute("UPDATE membership_entitlements SET status='REVOKED' WHERE booking_id=?", (booking_id,))
+    _revoke_refunded_pass(c, booking_id, now)
     existing_debit = c.execute(
         "SELECT id FROM financial_ledger WHERE booking_id=? AND transaction_id=? AND transaction_type='DEBIT'",
         (booking_id, rf_id),
@@ -3165,7 +3210,7 @@ async def process_refund(
                     ),
                 )
                 c.execute("UPDATE bookings SET status='REFUNDED' WHERE id=?", (rf["booking_id"],))
-                c.execute("UPDATE membership_entitlements SET status='REVOKED' WHERE booking_id=?", (rf["booking_id"],))
+                _revoke_refunded_pass(c, rf["booking_id"], now)
                 upi_tx = c.execute(
                     "SELECT id FROM direct_upi_transactions WHERE booking_id=? ORDER BY created_at DESC LIMIT 1",
                     (rf["booking_id"],),
