@@ -84,3 +84,10 @@ def test_endpoint_requires_admin_and_paginates(directory):
     assert response.status_code == 200
     assert len(response.json()["results"]) == 1
     assert client.get(url, params={"limit":101}).status_code == 422
+
+def test_pinned_download_selects_only_india_partitions():
+    from backend.scripts.extract_india_accommodation import source_files, DEFAULT_RELEASE
+    urls = source_files(DEFAULT_RELEASE, (67,6,98,38))
+    assert len(urls) == 2
+    assert all(url.startswith("https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/") for url in urls)
+    assert "part-00012-" in urls[0] and "part-00014-" in urls[1]

@@ -5,11 +5,48 @@ The CSV contains source records, not availability or reservations.
 """
 import argparse
 import os
+import json
+from urllib.request import urlopen
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import uuid
 import re
 
 DEFAULT_RELEASE = "2026-12-16.0"
+# Verified against published STAC item bounds: only partitions 12 and 14 intersect India.
+DEFAULT_PARTS = [
+    "part-00012-f053aff0-1e3d-5802-b17e-c77ff8b7145b-c000.zstd.parquet",
+    "part-00014-eaca0026-27cc-5d1d-8b78-6c053ff70ca1-c000.zstd.parquet",
+]
+
+def source_files(release, bounds):
+    prefix = f"https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/release/{release}/theme=places/type=place/"
+    west, south, east, north = bounds
+    if release == DEFAULT_RELEASE and 67 <= west < east <= 98 and 6 <= south < north <= 38:
+        return [prefix + part for part in DEFAULT_PARTS]
+    stac = f"https://stac.overturemaps.org/{release}/places/place/"
+    def fetch(url):
+        if not url.startswith(stac):
+            raise ValueError("Unexpected source URL")
+        with urlopen(url, timeout=45) as response:
+            return json.load(response)
+    collection = fetch(stac + "collection.json")
+    urls = [link["href"] for link in collection["links"] if link["rel"] == "item"]
+    if not urls or len(urls) != collection["partition:file_count"]:
+        raise RuntimeError("Incomplete STAC partition manifest")
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        items = list(pool.map(fetch, urls))
+    files = []
+    for item in items:
+        x1, y1, x2, y2 = item["bbox"]
+        if x1 <= east and x2 >= west and y1 <= north and y2 >= south:
+            url = item["assets"]["aws"]["href"]
+            if not url.startswith(prefix) or not re.fullmatch(r"part-[a-zA-Z0-9.-]+\.parquet", url.removeprefix(prefix)):
+                raise ValueError("Unexpected GeoParquet path")
+            files.append(url)
+    if not files:
+        raise RuntimeError("No matching partitions")
+    return files
 
 
 def extract(output: Path, release: str, bbox: tuple[float, float, float, float] | None = None) -> None:
@@ -27,7 +64,8 @@ def extract(output: Path, release: str, bbox: tuple[float, float, float, float] 
     db.execute("LOAD httpfs")
     db.execute("SET s3_region='us-west-2'")
     db.execute("SET threads=4")
-    source = f"s3://overturemaps-us-west-2/release/{release}/theme=places/type=place/*"
+    source = source_files(release, (west, south, east, north))
+    source_sql = "[" + ", ".join(repr(url) for url in source) + "]"
     # Country code, not bounding box alone, is authoritative for this extract.
     query = f"""
         WITH candidates AS (
@@ -36,7 +74,7 @@ def extract(output: Path, release: str, bbox: tuple[float, float, float, float] 
                    list_filter(addresses, lambda a: a.country = 'IN')[1] AS addr,
                    bbox.xmin AS longitude, bbox.ymin AS latitude,
                    confidence, coalesce(operating_status, 'unknown') AS operating_status
-            FROM read_parquet('{source}', hive_partitioning=1)
+            FROM read_parquet({source_sql}, hive_partitioning=1)
             WHERE bbox.xmin BETWEEN {west} AND {east}
               AND bbox.ymin BETWEEN {south} AND {north}
               AND list_contains(taxonomy.hierarchy, 'lodging')
