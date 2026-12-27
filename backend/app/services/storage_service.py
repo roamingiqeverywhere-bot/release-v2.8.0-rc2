@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import os
 import re
@@ -123,6 +124,10 @@ class CloudStorageService:
         return ext
 
     async def save_media(self, filename: str, file_bytes: bytes, folder: str = "community") -> Dict[str, Any]:
+        """Keep synchronous Cloudinary and disk I/O off the API event loop."""
+        return await asyncio.to_thread(self._save_media_sync, filename, file_bytes, folder)
+
+    def _save_media_sync(self, filename: str, file_bytes: bytes, folder: str) -> Dict[str, Any]:
         """
         Saves media file to authenticated Cloudinary storage, local persistent uploads
         (when unconfigured outside tests), or isolated test directory.
