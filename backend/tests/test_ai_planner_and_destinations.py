@@ -211,6 +211,10 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
             c.execute("UPDATE destinations SET overview=?, updated_at=? WHERE name=?", ("Road to Goa", 9999999999, "Hampi"))
         result = await search_destination_places(q="Goa", limit=1)
         self.assertEqual(result["results"][0]["name"], "Goa")
+        exact = await search_destination_places(q="gOA", limit=60)
+        self.assertEqual([r["name"] for r in exact["results"] if r["type"] == "destination"], ["Goa"])
+        related = await search_destination_places(q="Road to Goa", limit=10)
+        self.assertIn("Hampi", [r["name"] for r in related["results"]])
 
 
     async def test_place_search_returns_db_curated_attraction_details(self):

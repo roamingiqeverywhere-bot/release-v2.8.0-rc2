@@ -11,6 +11,7 @@ Usage:
 import argparse
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -54,7 +55,6 @@ def run_remote_smoke(base_url: str) -> int:
             status_tag = "PASS" if ok else "FAIL"
             print(f"[{status_tag}] {label} -> HTTP {code}")
             if not ok:
-                print(f"       body={body[:200]}")
                 failed += 1
         except Exception as exc:
             print(f"[FAIL] {label} -> {exc}")
@@ -63,6 +63,7 @@ def run_remote_smoke(base_url: str) -> int:
     # The guide request is derived from a real destination returned by the search response.
     search_url = f"{base}/api/v1/destinations/places/search?{urlencode({'q': 'Goa', 'limit': 10})}"
     try:
+        started = time.monotonic()
         code, body = _http_get(search_url)
         payload = json.loads(body) if body else {}
         results = payload.get("results") if isinstance(payload, dict) else None
@@ -70,10 +71,12 @@ def run_remote_smoke(base_url: str) -> int:
             (item for item in results or [] if isinstance(item, dict) and item.get("type") == "destination" and item.get("id")),
             None,
         )
-        ok = code == 200 and payload.get("status") == "SUCCESS" and destination is not None
-        print(f"[{'PASS' if ok else 'FAIL'}] GET /api/v1/destinations/places/search?q=Goa -> HTTP {code}; results={len(results or [])}")
+        ok = code == 200 and payload.get("status") == "SUCCESS" and destination is not None and (
+            destination.get("name", "").casefold() == "goa"
+            and all("guide" not in item and "destination" not in item for item in results)
+        )
+        print(f"[{'PASS' if ok else 'FAIL'}] GET /api/v1/destinations/places/search?q=Goa -> HTTP {code}; results={len(results or [])} seconds={time.monotonic()-started:.2f}")
         if not ok:
-            print(f"       body={body[:300]}")
             failed += 1
         else:
             guide_url = f"{base}/api/v1/destinations/guides/public/{destination['id']}"
@@ -82,7 +85,6 @@ def run_remote_smoke(base_url: str) -> int:
             guide_ok = guide_code == 200 and guide_payload.get("status") == "SUCCESS" and isinstance(guide_payload.get("guide"), dict)
             print(f"[{'PASS' if guide_ok else 'FAIL'}] GET /api/v1/destinations/guides/public/{{id}} -> HTTP {guide_code}")
             if not guide_ok:
-                print(f"       body={guide_body[:300]}")
                 failed += 1
     except Exception as exc:
         print(f"[FAIL] destination search/public guide flow -> {exc}")

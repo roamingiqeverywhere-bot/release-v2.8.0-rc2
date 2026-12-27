@@ -52,18 +52,39 @@ def check(url, revision):
     require(packages and packages[0].get("prorated_windows") is True, "Missing flexible dates")
 
 
+def verify_source_bucket(service):
+    annotations = service["metadata"].get("annotations", {})
+    location = annotations.get("run.googleapis.com/build-source-location",
+                               annotations.get("run.googleapis.com/source-location", ""))
+    bucket = f"run-sources-{PROJECT}-{REGION}"
+    if location:
+        require(location.startswith("gs://") and "/" in location[5:], "Unknown staging location")
+        bucket = location[5:].split("/", 1)[0]
+    existing = output("gcloud", "storage", "buckets", "list", "--project", PROJECT,
+                      "--format=value(name)").splitlines()
+    require(bucket in existing, "Existing Cloud Run source bucket required. No bucket created.")
+
+
 def release(sha, source):
     before = describe()
     previous = serving(before)
+    require(before["status"]["latestReadyRevisionName"] == previous and
+            before["status"].get("latestCreatedRevisionName", previous) == previous,
+            "A different revision exists. Review traffic and service settings first.")
+    require(not any(t.get("tag") for t in before["status"]["traffic"] if t.get("percent")),
+            "Tagged traffic requires manual rollout")
     template = before["spec"]["template"]["spec"]
     require(len(template["containers"]) == 1, "Unexpected container configuration")
     env = {v["name"]: v for v in template["containers"][0].get("env", [])}
     for key in ("SEED_ON_STARTUP", "AUTO_MIGRATE_ON_STARTUP"):
         require(env.get(key, {}).get("value", "").lower() == "false", "Check " + key)
+    require(env.get("ENVIRONMENT", {}).get("value", "").lower() in ("production", "prod"),
+            "Expected production environment")
     require("DATABASE_URL" in env, "Missing database binding")
     for key in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"):
         print(key, "secret reference" if "valueFrom" in env.get(key, {}) else
               "present" if key in env else "absent")
+    verify_source_bucket(before)
     tag = "verify-" + sha[:10] + "-" + os.urandom(3).hex()
     revision = SERVICE + "-" + tag
     print("Staging", revision, "previous", previous, flush=True)
@@ -76,7 +97,9 @@ def release(sha, source):
         new = staged["spec"]["template"]["spec"]
         require(new["containers"][0].get("env") == template["containers"][0].get("env")
                 and new.get("serviceAccountName") == template.get("serviceAccountName")
-                and new.get("volumes") == template.get("volumes"), "Service configuration changed")
+                and new.get("volumes") == template.get("volumes")
+                and new["containers"][0].get("resources") == template["containers"][0].get("resources")
+                and new["containers"][0].get("volumeMounts") == template["containers"][0].get("volumeMounts"), "Service configuration changed")
         url = next(t["url"] for t in staged["status"]["traffic"]
                    if t.get("tag") == tag and t["revisionName"] == revision)
         check(url, revision)
@@ -87,9 +110,9 @@ def release(sha, source):
     except Exception:
         run("services", "update-traffic", SERVICE, "--remove-tags", tag)
         raise
-    run("services", "update-traffic", SERVICE, "--to-revisions", revision + "=100",
-        "--remove-tags", tag)
     try:
+        run("services", "update-traffic", SERVICE, "--to-revisions", revision + "=100",
+            "--remove-tags", tag)
         live = describe()
         require(serving(live) == revision, "Traffic promotion failed")
         check(live["status"]["url"], revision)
@@ -109,6 +132,9 @@ def main():
     # Check prerequisites without provisioning services.
     os.environ["CLOUDSDK_CORE_DISABLE_PROMPTS"] = "1"
     os.environ["CLOUDSDK_CORE_DISABLE_USAGE_REPORTING"] = "1"
+    billing = output("gcloud", "billing", "projects", "describe", PROJECT,
+                     "--format=value(billingEnabled)")
+    require(billing.lower() == "true", "Existing billing unavailable. No changes made.")
     enabled = output("gcloud", "services", "list", "--enabled", "--project", PROJECT,
                      "--format=value(config.name)").splitlines()
     for api in ("run", "cloudbuild", "artifactregistry", "storage"):
