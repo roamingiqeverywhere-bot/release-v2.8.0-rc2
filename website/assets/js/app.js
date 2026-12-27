@@ -148,15 +148,17 @@ async function searchDestinationMap(query=""){
    const term=encodeURIComponent(query.trim());
    let failed=false;
    try{
-    const response=await api("/destinations/places/search?q="+term+"&limit=60",{auth:false,timeoutMs:5500});
+    const response=await api("/destinations/places/search?q="+term+"&limit=60",{auth:false,timeoutMs:12000});
     rows=response.results||[];
    }catch{failed=true}
    if(stale())return;
    if(!rows.length){
-    const catalog=await api("/destinations/catalog?search="+term+"&page=1&limit=50",{auth:false,timeoutMs:6500});
+    const catalog=await api("/destinations/catalog?q="+term+"&search="+term+"&page=1&limit=50",{auth:false,timeoutMs:15000});
     if(stale())return;
     rows=(Array.isArray(catalog)?catalog:catalog.destinations||catalog.items||[]).map(d=>({...d,type:"destination"}));
-    if(failed&&!rows.length)throw new Error("Place search timed out or is unavailable. Please retry.");
+    const needle=query.trim().toLowerCase();
+    rows=rows.filter(d=>[d.name,d.city,d.district,d.state,d.country,d.location_label].some(v=>String(v||"").toLowerCase().includes(needle)));
+    if(failed&&!rows.length&&!CFG.previewMode)throw new Error("Place search is unavailable. Please retry.");
    }
    destinationRows=rows.filter(x=>x.type==="destination").map(x=>x.destination||x);
   }else{
