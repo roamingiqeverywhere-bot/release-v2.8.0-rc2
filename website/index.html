@@ -51,7 +51,7 @@
   <link href="assets/css/travel-integrations.css" rel="stylesheet">
   <script src="assets/js/config.js?v=20261221-1"></script>
   
-  <script defer src="assets/js/app.js?v=20261227-single1"></script>
+  <script defer src="assets/js/app.js?v=20261227-open2"></script>
   <script defer src="assets/js/android-parity.js?v=20261225-1"></script>
   <script defer src="assets/js/pwa.js?v=20261220-1"></script>
 <style>
@@ -64,6 +64,9 @@
 #guideResults{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:16px}
 #guideResults .destination-results-heading{display:none}
 @media(max-width:575px){#tripSearchForm{gap:6px;padding:6px 6px 6px 12px;border-radius:18px}#tripSearchForm input{font-size:16px}#tripSearchForm>button{padding:14px}#tripSearchForm>button span{display:none}}
+#home #heroSubtitle,#home #heroTitle,#home .hero-proof strong{color:white!important;text-shadow:0 1px 6px #132b32}
+#home #heroTitle em{color:#ffbe76!important}
+#exploreDestinationGrid .destination-card p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 </style></head>
 <body>
 <div class="announcement-bar"><div class="container d-flex justify-content-between align-items-center gap-2"><span><i class="bi bi-stars me-2"></i>Make room for your next story. Discover India with RoamingIQ.</span><a href="#app" class="announcement-link">Get the app <i class="bi bi-arrow-up-right"></i></a></div></div>
@@ -132,7 +135,7 @@
    <div class="ri-detail-topbar"><button type="button" class="ri-icon-button" data-bs-dismiss="modal" aria-label="Back"><i class="bi bi-arrow-left"></i></button><div class="ri-detail-heading"><h4 id="packageDetailTitle">Package details</h4><span id="packageDetailSubtitle">RoamingIQ journey</span></div><button type="button" class="ri-icon-button" aria-label="Save package" data-package-save><i class="bi bi-heart"></i></button><button type="button" class="ri-icon-button" aria-label="Share package" data-package-share><i class="bi bi-share"></i></button></div>
    <div class="ri-detail-tabs" role="navigation" aria-label="Package sections"><a href="#riDepartures">Departures</a><a href="#riItinerary">Itinerary</a><a href="#riInclusions">Inclusions</a><a href="#riPolicy">Policy</a><a href="#riReviews">Reviews</a></div>
    <div class="modal-body ri-detail-scroll"><div id="packageDetailContent"></div></div>
-   <div class="ri-detail-bottom"><div><small>Starting per person</small><strong id="packageDetailPrice">—</strong></div><button type="button" class="btn btn-brand" data-open-package-booking>Request Booking</button></div>
+   <div class="ri-detail-bottom"><div><small>Starting per person</small><strong id="packageDetailPrice">—</strong></div><button type="button" class="btn btn-brand" data-open-package-booking>Check availability</button></div>
   </div>
  </div>
 </div>
