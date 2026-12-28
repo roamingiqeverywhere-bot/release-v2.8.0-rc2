@@ -82,6 +82,16 @@
     if(website)contact.append(link('Website',website));
     if(Number.isFinite(row.latitude)&&Number.isFinite(row.longitude)&&Math.abs(row.latitude)<=90&&Math.abs(row.longitude)<=180)
       contact.append(link('Directions',`https://www.openstreetmap.org/directions?to=${row.latitude}%2C${row.longitude}#map=17/${row.latitude}/${row.longitude}`));
+    const save=node('button','Save hotel','primary-action');save.type='button';
+    save.addEventListener('click',async()=>{
+      save.disabled=true;
+      try{
+        const token=localStorage.getItem('ri_token')||'';
+        if(!token)throw Error('Sign in first');
+        const r=await fetch(apiBase.replace(/\/$/,'')+'/destinations/saved/toggle',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({item_type:'HOTEL_DIRECTORY',item_id:row.source+':'+row.source_id,title:row.name,subtitle:addr})});
+        if(!r.ok)throw Error('Unable to save');const result=await r.json();save.textContent=result.saved?'Saved ✓':'Save hotel';
+      }catch(e){save.textContent='Retry save';}finally{save.disabled=false;}
+    });contact.append(save);
     a.append(contact);return a;
   }
   // Photo-index links launch fresh API searches. They are not inventory or extra result rows.
@@ -137,7 +147,7 @@
       // Promote only actual matches on this API page. Keep server pagination intact.
       const hasPhoto=r=>Number(Boolean(r.photo||reviewed(r)?.photos.length));
       const batch=data.results.map(card);cards.append(...batch);offset+=data.results.length;
-      status.textContent=offset?`${offset} mapped listings shown${data.has_more?' · more available to explore':''}.`:'No matching locations found. Try another city, nearby town or property name.';
+      status.textContent=offset?`${offset} mapped listings shown${data.has_more?' · more available to explore':''}.${current.get('sort')==='popularity'?' Ranked by RoamingIQ user saves; ties use relevance.':''}`:'No matching locations found. Try another city, nearby town or property name.';
       if(pageStatus)pageStatus.textContent='';
       more.hidden=!data.has_more;more.textContent='Load more stays';
     }catch(e){
@@ -155,6 +165,6 @@
   const initial=new URLSearchParams(location.search),initialQuery=initial.get('city')||initial.get('q');
   if(category&&['','hotel','hostel','resort','guest_house','other'].includes(initial.get('category')))category.value=initial.get('category');
   if(source&&['all','overture','osm'].includes(initial.get('source')))source.value=initial.get('source');
-  if(sort&&['relevance','price_asc','price_desc'].includes(initial.get('sort')))sort.value=initial.get('sort');
+  if(sort&&['relevance','price_asc','price_desc','popularity'].includes(initial.get('sort')))sort.value=initial.get('sort');
   if(initialQuery&&initialQuery.length>=2&&initialQuery.length<=160){query.value=initialQuery;load(true);}
 })();
