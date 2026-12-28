@@ -391,6 +391,11 @@ function renderPackages(){
 
 function modal(id){
  const el=$("#"+id);
+ // Keep editor dialogs out of the full-screen portal's clipped grid and stacking context.
+ if(el&&["packageEditModal","activityEditModal","packageDepartureModal"].includes(id)){
+  el.classList.add("admin-editor");
+  if(el.parentElement!==document.body)document.body.append(el);
+ }
  if(globalThis.bootstrap?.Modal)return bootstrap.Modal.getOrCreateInstance(el);
  // Keep the admin/operator portals usable if the Bootstrap bundle CDN is blocked.
  return {
@@ -1732,6 +1737,19 @@ function init(){
  const year=$("#year");if(year)year.textContent=new Date().getFullYear();
  const route=location.pathname.replace(/\/+$/,"");
  const adminRoute=location.hash==="#admin"||route==="/admin";
+ if(route!=="/operator"&&!CFG.previewMode){
+  // The portal and public page initialise different sessions, controls and data.
+  window.addEventListener("hashchange",()=>{
+   if((location.hash==="#admin"||route==="/admin")!==adminRoute)location.reload();
+  });
+  if(adminRoute){
+   for(const close of $$("#adminModal .admin-topbar .btn-close,#adminLoginModal .btn-close")){
+    close.removeAttribute("data-bs-dismiss");
+    close.setAttribute("aria-label","Return to website");
+    close.onclick=()=>location.assign("/");
+   }
+  }
+ }
  if(route==="/operator"){
   initOperatorEvents();showOperator();return;
  }

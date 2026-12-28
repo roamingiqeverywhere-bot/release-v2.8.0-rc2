@@ -150,7 +150,10 @@
 
 /* RoamingIQ admin portal: render as a true standalone workspace on every viewport. */
 body.admin-portal-open{overflow:hidden!important;background:#f5f6f8!important}
-body.admin-portal-open>:not(#adminModal):not(#adminLoginModal):not(#toastArea){display:none!important}
+body.admin-portal-open>:not(#adminModal):not(#adminLoginModal):not(#toastArea):not(.admin-editor):not(.modal-backdrop){display:none!important}
+body.admin-portal-open>.admin-editor{z-index:3020!important;overflow-y:auto}
+body.admin-portal-open>.modal-backdrop{z-index:3010!important}
+body.admin-portal-open>#toastArea{z-index:3030!important}
 body.admin-portal-open #adminModal,
 body.admin-portal-open #adminLoginModal{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none!important;margin:0!important;padding:0!important;overflow:hidden!important;background:#f5f6f8!important;z-index:3000!important}
 body.admin-portal-open #adminModal .modal-dialog,
@@ -356,3 +359,8 @@ body{background:#fff;color:#172b3a}
   #explore .destination-card h3{line-height:1.08}
   .destination-coordinate-note{flex-basis:100%;font-size:.68rem}
 }
+
+/* Partner artwork must never overlap the application action. */
+.partner-art{pointer-events:none}
+.partner-panel [data-open-operator-application]{white-space:normal;max-width:100%}
+@media(max-width:767px){.partner-panel .partner-art{display:none}}

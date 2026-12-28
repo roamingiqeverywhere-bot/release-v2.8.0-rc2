@@ -1,5 +1,6 @@
 import json
 import re
+import sqlite3
 import time
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
@@ -127,13 +128,22 @@ class DestinationKnowledgeService:
             updated_at REAL NOT NULL
         )
         """)
-        existing_cols = {str(r["name"]).lower() for r in c.execute("PRAGMA table_info(destinations)").fetchall()}
-        if "avg_cost_per_day_inr" not in existing_cols:
-            c.execute("ALTER TABLE destinations ADD COLUMN avg_cost_per_day_inr INTEGER NOT NULL DEFAULT 2500")
-        if "rating" not in existing_cols:
-            c.execute("ALTER TABLE destinations ADD COLUMN rating REAL NOT NULL DEFAULT 4.6")
-        if "guide_json" not in existing_cols:
-            c.execute("ALTER TABLE destinations ADD COLUMN guide_json TEXT NOT NULL DEFAULT '{}' ")
+        def columns():
+            return {str(r["name"]).lower() for r in c.execute("PRAGMA table_info(destinations)").fetchall()}
+
+        existing_cols = columns()
+        for name, definition in (
+            ("avg_cost_per_day_inr", "INTEGER NOT NULL DEFAULT 2500"),
+            ("rating", "REAL NOT NULL DEFAULT 4.6"),
+            ("guide_json", "TEXT NOT NULL DEFAULT '{}'"),
+        ):
+            if name not in existing_cols:
+                try:
+                    c.execute(f"ALTER TABLE destinations ADD COLUMN {name} {definition}")
+                except sqlite3.OperationalError as exc:
+                    # Concurrent SQLite catalogue reads may both see the pre-upgrade table.
+                    if "duplicate column name" not in str(exc).lower() or name not in columns():
+                        raise
         seed_fresh_start_destinations(c)
 
     def list_destinations(

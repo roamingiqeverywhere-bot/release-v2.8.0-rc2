@@ -435,3 +435,22 @@ test("test-mode checkout rejects a live key before opening a widget",async()=>{
  const run=new Function("state","window","loadRazorpay","customerPost",code+';return checkoutBooking("booking",99)');
  await assert.rejects(run({paymentReadiness:{mode:"TEST"}},{confirm:()=>true},async()=>{},async()=>({booking_id:"booking",key_id:"rzp_live_invalid",mode:"TEST",amount_paise:9900,order_id:"order",currency:"INR"})),/order changed/);
 });
+
+test("admin editors are mounted above the fullscreen portal, outside clipped panels",()=>{
+ const css=readFileSync(new URL("../css/roamingiq.css",import.meta.url),"utf8");
+ assert.match(css,/admin-portal-open>[^{}]+:not\(\.admin-editor\):not\(\.modal-backdrop\)/);
+ assert.match(css,/admin-portal-open>\.admin-editor\{z-index:3020/);
+ const code=source.slice(source.indexOf("function modal(id)"),source.indexOf("function authOpen",source.indexOf("function modal(id)")));
+ for(const id of ["activityEditModal","packageDepartureModal","packageEditModal"]){
+  const el={classList:{add(x){assert.equal(x,"admin-editor")}}};
+  let mounted=false;
+  new Function("$","document",code+";return modal('"+id+"')")(()=>el,{body:{append(x){mounted=x===el}}});
+  assert.ok(mounted);
+ }
+});
+
+test("decorative partner art cannot intercept application taps",()=>{
+ const css=readFileSync(new URL("../css/roamingiq.css",import.meta.url),"utf8");
+ assert.match(css,/\.partner-art\{pointer-events:none\}/);
+ assert.match(css,/\.partner-panel \.partner-art\{display:none\}/);
+});
