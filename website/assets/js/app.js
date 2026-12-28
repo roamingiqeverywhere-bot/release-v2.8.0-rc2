@@ -188,8 +188,10 @@ function renderGuideResults(rows){
 function destinationPhoto(d){
  const url=String(d?.cover_image_url||d?.image_url||"");
  if(!/^https:\/\//i.test(url))return "";
- const credit=String(d?.license_attribution||"").split(" | Cover: ").pop();
- return '<figure class="mb-3"><img class="img-fluid rounded w-100" style="max-height:320px;object-fit:contain" loading="lazy" decoding="async" src="'+esc(url)+'" alt="'+esc(d.name||"Destination")+'" onerror="this.closest(\'figure\').hidden=true">'+(credit?'<figcaption class="small text-muted mt-1">'+esc(credit)+'</figcaption>':"")+'</figure>';
+ const credit=String(d?.image_attribution||d?.license_attribution||"").split(" | Cover: ").pop();
+ const caption=[d?.image_caption,credit].filter(Boolean).join(" · ");
+ const license=/^https:\/\//i.test(d?.image_license_url||"")?' <a href="'+esc(d.image_license_url)+'" target="_blank" rel="noopener noreferrer">License</a>':"";
+ return '<figure class="mb-3"><img class="img-fluid rounded w-100" style="max-height:320px;object-fit:contain" loading="lazy" decoding="async" src="'+esc(url)+'" alt="'+esc(d.name||"Destination")+'" onerror="this.closest(\'figure\').hidden=true">'+(caption||license?'<figcaption class="small text-muted mt-1">'+esc(caption)+license+'</figcaption>':"")+'</figure>';
 }
 function destinationGallery(d){
  let photos=d?.gallery||d?.gallery_json||[];
@@ -255,7 +257,7 @@ async function openPaidDestinationGuide(id,name){
   }
   if(!result)result=await api("/destinations/guides/public/"+encodeURIComponent(id),{auth:false});
   if(seq!==guideOpenSequence)return;
-  const guide=result.guide||{},days=paid?(guide.day_itinerary||[]):[],attractions=guide.rich_attractions||[],stays=guide.stay_recommendations||[],foods=guide.local_food_guide||[],safety=guide.safety_tips||[],travelTips=guide.travel_tips||[],transport=guide.transport_guide||{};if(host)host.innerHTML=destinationPhoto({...summary,...result.destination})+destinationGallery({...summary,...result.destination})+guideRouteLinks({...summary,...result.destination},name)+'<p>'+esc(guide.description||result.destination?.description||intro)+'</p><div class="d-flex flex-wrap gap-2 mb-3"><span class="badge text-bg-light">'+esc(guide.duration||"Curated guide")+'</span><span class="badge text-bg-light">Best time: '+esc(guide.best_time_to_visit||"See local season")+'</span></div><h6>Day-wise itinerary</h6>'+(days.length?days.map(day=>'<article class="destination-guide-day"><h6>Day '+esc(day.day_number)+' · '+esc(day.title)+'</h6><p class="small text-muted">'+esc(day.theme||"")+'</p>'+(day.stops||[]).map(stop=>'<div class="destination-guide-stop"><strong>'+esc(stop.time)+' · '+esc(stop.title)+'</strong><p>'+esc(stop.description)+'</p><small>'+esc(stop.duration||"")+(stop.travel_tip?' · '+esc(stop.travel_tip):"")+'</small></div>').join("")+'</article>').join(""):paid?'<p>No day-by-day plan has been published yet.</p>':'<p>Sign in with an active itinerary pass to see the day-by-day plan.</p>'+(CFG.previewMode?'<a class="btn btn-outline-dark mb-2" href="https://roamingiq.in/?guide='+encodeURIComponent(id)+'&amp;place='+encodeURIComponent(name)+'">Open on RoamingIQ.in</a>':!state.token?'<button class="btn btn-outline-dark mb-2" data-guide-login>Sign in</button>':"")+actions)+(attractions.length?'<h6 class="mt-4">Attractions</h6>'+attractions.map(a=>'<div class="destination-guide-stop">'+destinationPhoto(a)+'<strong>'+esc(a.name)+'</strong><p>'+esc(a.description)+'</p><small>'+esc(a.location_label||"")+' · '+esc(a.entry_fee||"")+'</small>'+(a.map_query?'<p class="mt-2 mb-0"><a class="btn btn-outline-dark btn-sm" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(String(a.map_query))+'" target="_blank" rel="noopener noreferrer">Find on Google Maps</a> <a class="btn btn-outline-dark btn-sm" href="https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(String(a.map_query))+'" target="_blank" rel="noopener noreferrer">Directions</a></p>':"")+"</div>").join(""):"")+(stays.length?'<h6 class="mt-4">Stay recommendations</h6>'+stays.map(s=>'<p><strong>'+esc(s.name)+'</strong> · '+esc(s.price_range||"")+'<br><small>'+esc(s.location||"")+'</small></p>').join(""):"")+(foods.length?'<h6 class="mt-4">Local food guide</h6>'+foods.map(f=>'<p><strong>'+esc(f.name)+'</strong> · '+esc(f.estimated_price||"")+'<br><small>'+esc(f.description||"")+'</small></p>').join(""):"")+(transport&&Object.keys(transport).length?'<h6 class="mt-4">How to reach</h6>'+Object.entries(transport).map(([k,v])=>'<p><strong>'+esc(k.replaceAll("_"," ").replace(/^./,s=>s.toUpperCase()))+'</strong><br>'+esc(v)+'</p>').join(""):"")+(safety.length?'<h6 class="mt-4">Safety tips</h6><ul>'+safety.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"")+(travelTips.length?'<h6 class="mt-4">Local travel tips</h6><ul>'+travelTips.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"");bindGuideJourney(host)}
+  const guide=result.guide||{},days=paid?(guide.day_itinerary||[]):[],attractions=guide.rich_attractions||[],stays=guide.stay_recommendations||[],foods=guide.local_food_guide||[],safety=guide.safety_tips||[],travelTips=guide.travel_tips||[],transport=guide.transport_guide||{};if(host)host.innerHTML=destinationPhoto({...summary,...result.destination})+destinationGallery({...summary,...result.destination})+guideRouteLinks({...summary,...result.destination},name)+'<p>'+esc(guide.description||result.destination?.description||intro)+'</p><div class="d-flex flex-wrap gap-2 mb-3"><span class="badge text-bg-light">'+esc(guide.duration||"Curated guide")+'</span><span class="badge text-bg-light">Best time: '+esc(guide.best_time_to_visit||"See local season")+'</span></div><h6>Day-wise itinerary</h6>'+(days.length?days.map(day=>'<article class="destination-guide-day"><h6>Day '+esc(day.day_number)+' · '+esc(day.title)+'</h6><p class="small text-muted">'+esc(day.theme||"")+'</p>'+(day.stops||[]).map(stop=>'<div class="destination-guide-stop"><strong>'+esc(stop.time)+' · '+esc(stop.title)+'</strong><p>'+esc(stop.description)+'</p><small>'+esc(stop.duration||"")+(stop.travel_tip?' · '+esc(stop.travel_tip):"")+'</small></div>').join("")+'</article>').join(""):paid?'<p>No day-by-day plan has been published yet.</p>':'<p>Sign in with an active itinerary pass to see the day-by-day plan.</p>'+(CFG.previewMode?'<a class="btn btn-outline-dark mb-2" href="https://roamingiq.in/?guide='+encodeURIComponent(id)+'&amp;place='+encodeURIComponent(name)+'">Open on RoamingIQ.in</a>':!state.token?'<button class="btn btn-outline-dark mb-2" data-guide-login>Sign in</button>':"")+actions)+(attractions.length?'<h6 class="mt-4">Attractions</h6>'+attractions.map(a=>'<div class="destination-guide-stop">'+attractionPhotos(a)+'<strong>'+esc(a.name)+'</strong><p>'+esc(a.description)+'</p><small>'+esc(a.location_label||"")+' · '+esc(a.entry_fee||"")+'</small>'+(a.map_query?'<p class="mt-2 mb-0"><a class="btn btn-outline-dark btn-sm" href="https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(String(a.map_query))+'" target="_blank" rel="noopener noreferrer">Find on Google Maps</a> <a class="btn btn-outline-dark btn-sm" href="https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(String(a.map_query))+'" target="_blank" rel="noopener noreferrer">Directions</a></p>':"")+"</div>").join(""):"")+(stays.length?'<h6 class="mt-4">Stay recommendations</h6>'+stays.map(s=>'<p><strong>'+esc(s.name)+'</strong> · '+esc(s.price_range||"")+'<br><small>'+esc(s.location||"")+'</small></p>').join(""):"")+(foods.length?'<h6 class="mt-4">Local food guide</h6>'+foods.map(f=>'<p><strong>'+esc(f.name)+'</strong> · '+esc(f.estimated_price||"")+'<br><small>'+esc(f.description||"")+'</small></p>').join(""):"")+(transport&&Object.keys(transport).length?'<h6 class="mt-4">How to reach</h6>'+Object.entries(transport).map(([k,v])=>'<p><strong>'+esc(k.replaceAll("_"," ").replace(/^./,s=>s.toUpperCase()))+'</strong><br>'+esc(v)+'</p>').join(""):"")+(safety.length?'<h6 class="mt-4">Safety tips</h6><ul>'+safety.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"")+(travelTips.length?'<h6 class="mt-4">Local travel tips</h6><ul>'+travelTips.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul>':"");bindGuideJourney(host)}
  catch(e){if(seq===guideOpenSequence)host.innerHTML='<p>'+esc(intro)+'</p><p>We couldn’t load more details for this place.</p><button class="btn btn-outline-dark" data-guide-retry>Retry guide</button>'+actions}
 }
 
@@ -1015,7 +1017,7 @@ function syncAdminJump(){
 function adminTab(name){
  const jump=$("#adminJump");if(jump)jump.value=name;
  const layout=$("#adminModal .admin-layout");if(layout)layout.scrollTop=0;
- if(name==="overview")loadAdminOverview();if(name==="destinations")loadAdminDestinations();if(name==="custom-requests")loadAdminCustomRequests();if(name==="ai-knowledge")loadAdminKnowledge();if(name==="ai-config")loadAdminAiConfig();if(name==="ai-engine")loadAdminAiEngine();if(name==="reports")loadAdminReports();if(name==="website")loadAdminWebsite();const adminMain=$("#adminModal .admin-main");if(adminMain)adminMain.scrollTop=0;const adminModal=$("#adminModal");if(adminModal)adminModal.scrollTop=0;$$(".admin-nav[data-admin-tab]").forEach(b=>b.classList.toggle("active",b.dataset.adminTab===name));$$(".admin-pane").forEach(p=>p.classList.toggle("active",p.id==="admin-"+name));if(name==="branding")loadAdminBranding();if(name==="ads")loadAdminBranding();if(name==="packages")loadAdminPackages();if(name==="activities")loadAdminActivities();if(name==="stays")loadAdminStays();if(name==="transport")loadAdminBusSchedules();if(name==="bookings")loadAdminBookings();if(name==="payments")loadAdminPayments();if(name==="subscriptions")loadAdminSubscriptions();if(name==="support")loadAdminSupport();if(name==="community")loadAdminCommunity();if(name==="customers")loadAdminUsers();if(name==="operators")loadAdminOperators();if(name==="operator-applications")loadAdminOperatorApplications();if(name==="staff")loadAdminStaff();if(name==="settings")loadAdminSettings();if(name==="health")loadHealth();if(name==="rbac")loadAdminRbac()}
+ if(name==="overview")loadAdminOverview();if(name==="destinations"){loadAdminDestinations();loadAttractionPhotos()}if(name==="custom-requests")loadAdminCustomRequests();if(name==="ai-knowledge")loadAdminKnowledge();if(name==="ai-config")loadAdminAiConfig();if(name==="ai-engine")loadAdminAiEngine();if(name==="reports")loadAdminReports();if(name==="website")loadAdminWebsite();const adminMain=$("#adminModal .admin-main");if(adminMain)adminMain.scrollTop=0;const adminModal=$("#adminModal");if(adminModal)adminModal.scrollTop=0;$$(".admin-nav[data-admin-tab]").forEach(b=>b.classList.toggle("active",b.dataset.adminTab===name));$$(".admin-pane").forEach(p=>p.classList.toggle("active",p.id==="admin-"+name));if(name==="branding")loadAdminBranding();if(name==="ads")loadAdminBranding();if(name==="packages")loadAdminPackages();if(name==="activities")loadAdminActivities();if(name==="stays")loadAdminStays();if(name==="transport")loadAdminBusSchedules();if(name==="bookings")loadAdminBookings();if(name==="payments")loadAdminPayments();if(name==="subscriptions")loadAdminSubscriptions();if(name==="support")loadAdminSupport();if(name==="community")loadAdminCommunity();if(name==="customers")loadAdminUsers();if(name==="operators")loadAdminOperators();if(name==="operator-applications")loadAdminOperatorApplications();if(name==="staff")loadAdminStaff();if(name==="settings")loadAdminSettings();if(name==="health")loadHealth();if(name==="rbac")loadAdminRbac()}
 function adminAlert(message,type="success"){const el=$("#adminAlert");el.className="alert alert-"+(type==="error"?"danger":"success");el.textContent=message;el.classList.remove("d-none");setTimeout(()=>el.classList.add("d-none"),5000)}
 let websiteView=0;
 function showModuleSummary(){
@@ -1591,6 +1593,92 @@ async function saveOperatorProfile(e){if(e.target.id!=="operatorProfileForm")ret
 async function saveOperatorInventory(e){const form=e.target.closest(".operator-inventory-form");if(!form)return;e.preventDefault();const data=Object.fromEntries(new FormData(form).entries());Object.keys(data).forEach(k=>data[k]=Number(data[k]));const kind=form.dataset.inventoryKind,id=encodeURIComponent(form.dataset.inventoryId);const path=kind==="stay"?"/operators/me/stays/"+id+"/availability":"/operators/me/buses/"+id+"/availability";const btn=form.querySelector("button");btn.disabled=true;try{await api(path,{method:"PATCH",body:JSON.stringify(data)});toast("Availability updated.");await loadOperatorDashboard()}catch(err){toast(err.message,"error")}finally{btn.disabled=false}}
 function showOperator(){state.operatorToken=localStorage.getItem("ri_operator_token")||"";if(state.operatorToken){$("#operatorLoginView").classList.add("d-none");$("#operatorDashboard").classList.remove("d-none");loadOperatorDashboard().catch(e=>{localStorage.removeItem("ri_operator_token");state.operatorToken="";$("#operatorDashboard").classList.add("d-none");$("#operatorLoginView").classList.remove("d-none");$("#operatorLoginStatus").textContent=e.message})}}
 
+
+let attractionPhotoOffset=0,attractionPhotoVersion=0,attractionPhotoBusy=false;
+async function loadAttractionPhotos(offset=0){
+ const host=$("#attractionPhotoRows"),status=$("#attractionPhotoStatus");
+ if(!host||attractionPhotoBusy)return;
+ const version=++attractionPhotoVersion,limit=20;
+ host.textContent="Loading attraction photos…";
+ $("#attractionPhotoPrev").disabled=true;$("#attractionPhotoNext").disabled=true;
+ const params=new URLSearchParams({search:$("#attractionPhotoQuery").value.trim(),needs_photo:$("#attractionPhotoFilter").value,limit,offset});
+ try{
+  const data=await api("/destinations/admin/attraction-photos?"+params,{cache:"no-store"});
+  if(version!==attractionPhotoVersion)return;
+  const rows=data.items||[];
+  if(!rows.length&&offset>0){return loadAttractionPhotos(Math.max(0,offset-limit))}
+  attractionPhotoOffset=offset;
+  status.textContent=data.pending+" of "+data.catalogue_total+" attractions need photos. "+(rows.length?(offset+1)+"–"+(offset+rows.length)+" of "+data.total+" matching records.":"No matching records.");
+  host.replaceChildren();
+  rows.forEach(a=>{
+   const card=document.createElement("form");
+   card.className="border rounded-3 p-3 mb-2";
+   card.innerHTML='<div class="d-flex flex-wrap gap-2 align-items-start"><div class="flex-grow-1"><strong>'+esc(a.name)+'</strong><div class="small text-muted">'+esc(a.destination)+' · '+esc(a.location||a.slug)+'</div><span class="badge text-bg-'+(a.needs_photo?'warning':'success')+'">'+(a.needs_photo?'Needs photo':'Photo available')+'</span></div><div data-current></div></div><div class="small my-2">'+esc((a.image_gallery||[]).length)+' additional photos</div><label class="w-100">Upload photos<input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp" class="form-control" required></label><div data-previews class="d-flex flex-wrap gap-2 my-2"></div><label class="w-100">Photo action<select name="mode" class="form-select"><option value="replace">Replace main photo (keep genuine old photo in gallery)</option><option value="append">Add to existing gallery</option></select></label><label class="w-100">Photographer / owner<input name="attribution" maxlength="300" class="form-control" required placeholder="Name or RoamingIQ, if owned by RoamingIQ"></label><label class="w-100">Caption (optional)<input name="caption" maxlength="500" class="form-control"></label><label class="w-100">License URL (optional for owned or expressly permitted photos)<input type="url" name="license_url" maxlength="1000" class="form-control"></label><label class="form-check my-2"><input type="checkbox" name="rights" class="form-check-input" required><span class="form-check-label">I confirm these photos show this attraction and I have permission to publish them.</span></label><button type="submit" class="btn btn-brand">Upload & save photos</button><p data-photo-result class="small mt-2 mb-0" role="status"></p>';
+   const current=card.querySelector("[data-current]");
+   if(/^https:\/\//i.test(a.image_url||"")){
+    const img=document.createElement("img");img.src=a.image_url;img.alt=a.needs_photo?"Current stock image":"Current attraction photo";img.width=110;img.height=78;img.className="rounded object-fit-cover";img.loading="lazy";img.referrerPolicy="no-referrer";current.append(img);
+   }else current.textContent="No photo";
+   const picker=card.elements.photos,result=card.querySelector("[data-photo-result]"),button=card.querySelector("[type=submit]"),preview=card.querySelector("[data-previews]");
+   if(a.needs_photo)card.elements.mode.value="replace";
+   let uploaded=[],selected=[],objectUrls=[];
+   const clearPreviews=()=>{objectUrls.forEach(u=>URL.revokeObjectURL(u));objectUrls=[];preview.replaceChildren()};
+   picker.addEventListener("change",()=>{
+    clearPreviews();uploaded=[];selected=Array.from(picker.files||[]);
+    if(selected.length>5||selected.some(f=>!["image/jpeg","image/png","image/webp"].includes(f.type)||!f.size||f.size>5242880)){
+     picker.value="";selected=[];result.textContent="Choose one to five JPG, PNG or WebP photos up to 5 MB each.";return
+    }
+    for(const file of selected){
+     const img=document.createElement("img"),url=URL.createObjectURL(file);objectUrls.push(url);img.src=url;img.width=80;img.height=60;img.className="rounded object-fit-cover";img.alt=file.name;preview.append(img);
+    }
+    result.textContent=selected.length+" selected. First photo becomes main when replacing.";
+   });
+   card.onsubmit=async e=>{
+    e.preventDefault();
+    if(attractionPhotoBusy)return;
+    if(!state.adminToken||CFG.previewMode){result.textContent="Sign in as an administrator on RoamingIQ.in.";return}
+    if(!selected.length||!card.elements.rights.checked)return;
+    const token=state.adminToken,metadata={mode:card.elements.mode.value,expected_image_url:a.image_url||"",attribution:card.elements.attribution.value.trim(),caption:card.elements.caption.value.trim(),license_url:card.elements.license_url.value.trim(),rights_confirmed:true};
+    if(!metadata.attribution){result.textContent="Enter a photographer or owner.";return}
+    attractionPhotoBusy=true;button.disabled=true;
+    const controls=Array.from(card.querySelectorAll("input,select,button"));controls.forEach(el=>el.disabled=true);
+    let saved=false;
+    try{
+     for(let i=uploaded.length;i<selected.length;i++){
+      if(token!==state.adminToken||!card.isConnected)throw Error("Admin session changed. Sign in again.");
+      result.textContent="Uploading "+(i+1)+" of "+selected.length+"…";
+      const body=new FormData();body.append("folder","destinations");body.append("listing_id",a.destination_id);body.append("target_entity_type","attraction");body.append("file",selected[i]);
+      const asset=await api("/media/upload",{method:"POST",body,timeoutMs:60000});
+      if(!asset.asset_id||asset.approval_status!=="APPROVED"||!/^https:\/\//i.test(asset.secure_url||asset.url||""))throw Error("Storage did not return an approved photo.");
+      uploaded.push(asset.asset_id);
+     }
+     if(token!==state.adminToken||!card.isConnected)throw Error("Admin session changed. Sign in again.");
+     result.textContent="Saving attraction photos…";
+     await api("/destinations/admin/attraction-photos/"+encodeURIComponent(a.destination_id)+"/"+encodeURIComponent(a.attraction_id),{method:"PATCH",body:JSON.stringify({...metadata,asset_ids:uploaded})});
+     saved=true;clearPreviews();toast("Attraction photos saved.");
+    }catch(err){result.textContent=(err.message||"Photo upload failed.")+(uploaded.length?" "+uploaded.length+" file(s) uploaded; retry Save without selecting files again.":"")}
+    finally{attractionPhotoBusy=false;controls.forEach(el=>el.disabled=false);button.disabled=false}
+    if(saved)await loadAttractionPhotos(attractionPhotoOffset);
+   };
+   host.append(card);
+  });
+  $("#attractionPhotoPrev").disabled=offset===0;$("#attractionPhotoNext").disabled=offset+rows.length>=data.total;
+ }catch(e){if(version===attractionPhotoVersion){host.textContent="Photo manager unavailable: "+e.message;status.textContent="Use Refresh photos to retry."}}
+}
+function initAttractionPhotos(){
+ const search=$("#attractionPhotoSearch");if(!search)return;
+ search.onsubmit=e=>{e.preventDefault();loadAttractionPhotos()};
+ $("#attractionPhotoFilter").onchange=()=>loadAttractionPhotos();
+ $("#attractionPhotoRefresh").onclick=()=>loadAttractionPhotos(attractionPhotoOffset);
+ $("#attractionPhotoPrev").onclick=()=>loadAttractionPhotos(Math.max(0,attractionPhotoOffset-20));
+ $("#attractionPhotoNext").onclick=()=>loadAttractionPhotos(attractionPhotoOffset+20);
+}
+function attractionPhotos(a){
+ const primary={...a,license_attribution:a.image_attribution||a.license_attribution||""};
+ if(/unsplash/i.test(a.image_url||""))primary.image_caption="Illustrative stock photo — genuine attraction photograph pending.";
+ const gallery=Array.isArray(a.image_gallery)?a.image_gallery:[];
+ return destinationPhoto(primary)+gallery.slice(0,12).map(p=>destinationPhoto({...p,name:a.name,license_attribution:p.image_attribution||""})).join("");
+}
+
 let destinationOffset=0,destinationVersion=0;
 async function loadAdminDestinations(offset=0){
  const host=$("#adminDestinationsTable"),version=++destinationVersion;
@@ -1609,6 +1697,7 @@ async function loadAdminDestinations(offset=0){
  }catch(e){if(version===destinationVersion)host.textContent="Destinations unavailable. "+e.message}
 }
 function initDestinations(){
+ initAttractionPhotos();
  const form=$("#destEdit"),notice=$("#destNotice");
  let editing="",version=0,original=[];
  $("#destSearch").onsubmit=e=>{e.preventDefault();loadAdminDestinations()};

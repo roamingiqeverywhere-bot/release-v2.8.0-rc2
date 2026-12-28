@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 from typing import List, Dict, Any, Optional
 try:
@@ -25,7 +26,8 @@ except ImportError:
                 setattr(self, k, v)
 
 from ...services.destination_service import destination_service
-from ...core.db import connect
+from ...core.db import connect, connect_write_tx, lock_row_clause
+from ...core.cache import cache
 from ...core.auth import (
     HTTPException,
     get_current_user,
@@ -283,6 +285,146 @@ async def admin_list_destinations(
         "limit": limit,
         "offset": offset,
     }
+
+
+
+def _needs_attraction_photo(attraction):
+    url = str(attraction.get("image_url") or "").strip()
+    return not url.lower().startswith("https://") or "unsplash" in url.lower()
+
+
+def _photo_fields(attraction):
+    return {k: attraction[k] for k in (
+        "image_url", "image_attribution", "image_caption", "image_source_url",
+        "image_license_url", "image_rights"
+    ) if k in attraction}
+
+
+@router.get("/admin/attraction-photos", dependencies=[Depends(require_admin_key)])
+def admin_attraction_photos(
+    search: str = Query(default="", max_length=150),
+    needs_photo: bool = Query(default=True),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    """One live, paginated queue; never depend on third-party image searches."""
+    with connect() as c:
+        rows = c.execute("SELECT id, slug, name, guide_json FROM destinations ORDER BY name, slug, id").fetchall()
+    items = []
+    needle = search.strip().casefold()
+    pending = total = 0
+    for row in rows:
+        d = dict(row)
+        try:
+            guide = json.loads(d["guide_json"] or "{}")
+        except (ValueError, TypeError):
+            continue
+        attractions = guide.get("rich_attractions", []) if isinstance(guide, dict) else []
+        if not isinstance(attractions, list):
+            continue
+        for a in attractions:
+            if not isinstance(a, dict) or not a.get("id"):
+                continue
+            missing = _needs_attraction_photo(a)
+            total += 1
+            pending += int(missing)
+            if needs_photo and not missing:
+                continue
+            if needle and needle not in " ".join(str(x or "") for x in (
+                d["name"], d["slug"], a.get("name"), a.get("location_label"), a.get("map_query")
+            )).casefold():
+                continue
+            items.append({"destination_id": d["id"], "destination": d["name"],
+                          "slug": d["slug"], "attraction_id": a["id"],
+                          "name": a.get("name"), "location": a.get("location_label"),
+                          "map_query": a.get("map_query"), "needs_photo": missing,
+                          **_photo_fields(a), "image_gallery": a.get("image_gallery") or []})
+    return {"items": items[offset:offset + limit], "total": len(items),
+            "pending": pending, "catalogue_total": total}
+
+
+@router.patch("/admin/attraction-photos/{dest_id}/{attraction_id}",
+              dependencies=[Depends(require_admin_key)])
+def save_admin_attraction_photos(
+    dest_id: str, attraction_id: str, payload: Dict[str, Any] = Body(...),
+    admin_auth: Dict[str, Any] = Depends(require_admin_key),
+):
+    """Attach approved admin uploads only; preserve unrelated guide content."""
+    asset_ids = payload.get("asset_ids")
+    if (not isinstance(asset_ids, list) or not 1 <= len(asset_ids) <= 5
+            or any(not isinstance(x, str) or not x or len(x) > 128 for x in asset_ids)
+            or len(set(asset_ids)) != len(asset_ids)):
+        raise HTTPException(status_code=422, detail="Upload one to five distinct photos.")
+    if payload.get("rights_confirmed") is not True:
+        raise HTTPException(status_code=422, detail="Confirm permission to publish these photographs.")
+    attribution = str(payload.get("attribution") or "").strip()
+    caption = str(payload.get("caption") or "").strip()
+    license_url = str(payload.get("license_url") or "").strip()
+    mode = payload.get("mode", "replace")
+    expected = payload.get("expected_image_url")
+    if not attribution or len(attribution) > 300 or len(caption) > 500 or len(license_url) > 1000:
+        raise HTTPException(status_code=422, detail="Enter a photo credit and valid caption.")
+    if license_url and not license_url.startswith("https://"):
+        raise HTTPException(status_code=422, detail="Use an HTTPS license link or leave it blank.")
+    if mode not in ("replace", "append") or not isinstance(expected, str):
+        raise HTTPException(status_code=422, detail="Choose a valid photo action and current image.")
+    with connect_write_tx() as c:
+        row = c.execute("SELECT guide_json FROM destinations WHERE id=?" + lock_row_clause(c), (dest_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Destination not found.")
+        guide = json.loads(row["guide_json"] or "{}")
+        attractions = guide.get("rich_attractions", []) if isinstance(guide, dict) else []
+        matches = [a for a in attractions if isinstance(a, dict) and a.get("id") == attraction_id]
+        if len(matches) != 1:
+            raise HTTPException(status_code=409, detail="Attraction missing or ambiguous; refresh the catalogue.")
+        a = matches[0]
+        if str(a.get("image_url") or "") != expected:
+            raise HTTPException(status_code=409, detail="Photo changed since you opened this record. Refresh and retry.")
+        uploaded = []
+        for asset_id in asset_ids:
+            asset = c.execute(
+                "SELECT secure_url, resource_type, uploader_role, approval_status, target_entity_type, target_entity_id "
+                "FROM media_assets WHERE id=?", (asset_id,)
+            ).fetchone()
+            if (not asset or asset["resource_type"] != "image"
+                    or asset["uploader_role"] not in ("ADMIN", "SUPERADMIN")
+                    or asset["approval_status"] != "APPROVED"
+                    or asset["target_entity_type"] != "attraction"
+                    or asset["target_entity_id"] != dest_id
+                    or not str(asset["secure_url"]).startswith("https://")):
+                raise HTTPException(status_code=422, detail="Use approved image uploads for this destination.")
+            uploaded.append({"image_url": asset["secure_url"], "image_source_url": asset["secure_url"],
+                             "image_attribution": attribution, "image_caption": caption,
+                             "image_license_url": license_url, "image_rights": "ADMIN_CONFIRMED"})
+        gallery = a.get("image_gallery") or []
+        if not isinstance(gallery, list) or any(not isinstance(p, dict) for p in gallery):
+            raise HTTPException(status_code=409, detail="Existing gallery needs editorial review.")
+        gallery = list(gallery)
+        if mode == "replace" or _needs_attraction_photo(a):
+            old = _photo_fields(a)
+            if old.get("image_url"):
+                a["previous_image_url"] = old["image_url"]
+                a["previous_image_metadata"] = old
+                if not _needs_attraction_photo(a):
+                    gallery.insert(0, old)
+            a.update(uploaded.pop(0))
+        gallery.extend(uploaded)
+        unique = {}
+        for p in gallery:
+            url = p.get("image_url")
+            if url and url != a.get("image_url"):
+                unique.setdefault(url, p)
+        if len(unique) > 12:
+            raise HTTPException(status_code=422, detail="Attraction gallery supports up to 12 additional photos.")
+        a["image_gallery"] = list(unique.values())
+        c.execute("UPDATE destinations SET guide_json=?, updated_at=? WHERE id=?",
+                  (json.dumps(guide, ensure_ascii=False), time.time(), dest_id))
+    cache.clear()
+    actor = admin_auth.get("sub") or admin_auth.get("user_id") or "admin"
+    log_security_event("ATTRACTION_PHOTOS_UPDATED", actor, "ADMIN", "SUCCESS",
+                       f"Updated attraction {attraction_id} ({len(asset_ids)} uploads)", target_resource_id=dest_id)
+    return {"status": "SUCCESS", "attraction_id": attraction_id,
+            **_photo_fields(a), "image_gallery": a["image_gallery"]}
 
 
 @router.post("", dependencies=[Depends(require_admin_key)])
