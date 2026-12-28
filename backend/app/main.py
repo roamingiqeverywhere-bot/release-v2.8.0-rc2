@@ -61,7 +61,7 @@ from .core.db import (
     connect,
     get_database_status,
     validate_database_engine,
-    is_database_ready,
+    probe_database,
     is_production_environment,
 )
 from .services.storage_service import storage_service
@@ -678,9 +678,11 @@ app.include_router(excel.router, prefix="/api/v1")
 @app.get("/health")
 async def health():
     cld_set = storage_service.get_cloudinary_credentials() is not None
-    db_status = get_database_status()
+    db_status = dict(await probe_database())
+    for key in ("error", "sqlite_path"):
+        db_status.pop(key, None)
     is_prod = is_production_environment()
-    ready_state = is_database_ready()
+    ready_state = bool(db_status.get("connected")) and (not is_prod or db_status.get("active_engine") == "postgresql")
     return {
         "status": "ok" if ready_state else "degraded",
         "service": "roamingiq-backend",
@@ -708,9 +710,11 @@ async def ready():
       - In production and PostgreSQL connection is unavailable or SQLite is active.
       - In development and database is disconnected.
     """
-    db_status = get_database_status()
+    db_status = dict(await probe_database())
+    for key in ("error", "sqlite_path"):
+        db_status.pop(key, None)
     is_prod = is_production_environment()
-    ready_state = is_database_ready()
+    ready_state = bool(db_status.get("connected")) and (not is_prod or db_status.get("active_engine") == "postgresql")
 
     if not ready_state:
         detail_msg = (

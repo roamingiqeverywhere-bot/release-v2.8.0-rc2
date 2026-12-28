@@ -153,7 +153,7 @@ class DestinationKnowledgeService:
 
         with connect() as c:
             self._ensure_table(c)
-            where = ["status != 'ARCHIVED'"]
+            where = ["1=1"] if include_drafts and (status or "").upper()=="ARCHIVED" else ["status != 'ARCHIVED'"]
             params: List[Any] = []
 
             if status and status.strip() and status.strip().upper() != "ALL":
@@ -199,8 +199,15 @@ class DestinationKnowledgeService:
                 rank = "CASE WHEN LOWER(name)=? THEN 0 WHEN LOWER(name) LIKE ? THEN 1 ELSE 2 END, "
                 ordering = [search.strip().lower(), search.strip().lower() + "%"]
             # Count in the same snapshot, avoiding a second scan of guide_json.
+            columns = "*" if include_guide else (
+                "id,slug,name,state,country,latitude,longitude,overview,description,history_culture,"
+                "highlights_json,categories_json,tags_json,cover_image_url,gallery_json,top_attractions_json,"
+                "famous_foods_json,popular_stay_areas_json,best_seasons,weather_notes,local_experiences_json,"
+                "transport_access,safety_tips_json,source_url,license_attribution,verified_date,status,review_status,"
+                "is_published,avg_cost_per_day_inr,rating,created_at,updated_at"
+            )
             rows = c.execute(
-                f"SELECT *, COUNT(*) OVER () AS match_count FROM destinations WHERE {where_sql} "
+                f"SELECT {columns}, COUNT(*) OVER () AS match_count FROM destinations WHERE {where_sql} "
                 f"ORDER BY {rank}is_published DESC, updated_at DESC, id LIMIT ? OFFSET ?",
                 tuple(params + ordering + [safe_limit, safe_offset]),
             ).fetchall()
@@ -339,7 +346,7 @@ class DestinationKnowledgeService:
 
             c.execute(
                 """
-                INSERT OR REPLACE INTO destinations (
+                INSERT INTO destinations (
                     id, slug, name, state, country, latitude, longitude, overview, description,
                     history_culture, highlights_json, categories_json, tags_json, cover_image_url,
                     gallery_json, top_attractions_json, famous_foods_json, popular_stay_areas_json,
@@ -347,6 +354,39 @@ class DestinationKnowledgeService:
                     safety_tips_json, source_url, license_attribution, verified_date,
                     status, review_status, is_published, avg_cost_per_day_inr, rating, guide_json, created_at, updated_at
                 ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT (id) DO UPDATE SET
+                slug=excluded.slug,
+                name=excluded.name,
+                state=excluded.state,
+                country=excluded.country,
+                latitude=excluded.latitude,
+                longitude=excluded.longitude,
+                overview=excluded.overview,
+                description=excluded.description,
+                history_culture=excluded.history_culture,
+                highlights_json=excluded.highlights_json,
+                categories_json=excluded.categories_json,
+                tags_json=excluded.tags_json,
+                cover_image_url=excluded.cover_image_url,
+                gallery_json=excluded.gallery_json,
+                top_attractions_json=excluded.top_attractions_json,
+                famous_foods_json=excluded.famous_foods_json,
+                popular_stay_areas_json=excluded.popular_stay_areas_json,
+                best_seasons=excluded.best_seasons,
+                weather_notes=excluded.weather_notes,
+                local_experiences_json=excluded.local_experiences_json,
+                transport_access=excluded.transport_access,
+                safety_tips_json=excluded.safety_tips_json,
+                source_url=excluded.source_url,
+                license_attribution=excluded.license_attribution,
+                verified_date=excluded.verified_date,
+                status=excluded.status,
+                review_status=excluded.review_status,
+                is_published=excluded.is_published,
+                avg_cost_per_day_inr=excluded.avg_cost_per_day_inr,
+                rating=excluded.rating,
+                guide_json=excluded.guide_json,
+                updated_at=excluded.updated_at
                 """,
                 (
                     dest_id,

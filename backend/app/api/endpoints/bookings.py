@@ -456,11 +456,15 @@ async def create_booking(
             booking_operator_id = "platform_roamingiq"
         elif cat_upper == "PACKAGE":
             pkg = c.execute(
-                f"SELECT id, price_inr, discounted_price_inr, operator_id, operator_name, status, min_group_size, max_group_size, duration_nights, booking_deadline_days FROM packages WHERE id=?{lock_row_clause(c)}",
+                f"SELECT id, title, price_inr, discounted_price_inr, operator_id, operator_name, status, min_group_size, max_group_size, duration_nights, booking_deadline_days FROM packages WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
             if not pkg or str(pkg["status"] or "").upper() != "PUBLISHED":
                 raise HTTPException(status_code=404, detail="Package not found or no longer bookable.")
+            body.item_title = pkg["title"]
+            # Fixed group departures pool seats across individual reservations.
+            if body.checkout_date and pax < max(1, int(pkg["min_group_size"] or 1)):
+                raise HTTPException(status_code=422, detail="Below package minimum group size.")
             maximum_group = max(1, int(pkg["max_group_size"] or 20))
             if pax > maximum_group:
                 raise HTTPException(status_code=422, detail=f"This package allows at most {maximum_group} travellers per booking.")
@@ -542,7 +546,7 @@ async def create_booking(
                     raise HTTPException(status_code=409, detail="Not enough seats remain for this departure. Please choose another date or reduce the traveller count.")
         elif cat_upper == "ACTIVITY" and body.item_id:
             act = c.execute(
-                f"SELECT price_inr, discounted_price_inr, operator_id, status, available_slots, schedules_json FROM activities WHERE id=?{lock_row_clause(c)}",
+                f"SELECT title, price_inr, discounted_price_inr, operator_id, status, available_slots, schedules_json, availability_type FROM activities WHERE id=?{lock_row_clause(c)}",
                 (body.item_id,),
             ).fetchone()
             if not act or str(act["status"] or "").upper() != "PUBLISHED":
@@ -552,12 +556,15 @@ async def create_booking(
                 activity_schedules = json.loads(act["schedules_json"] or "[]")
             except (TypeError, ValueError):
                 raise HTTPException(status_code=422, detail="Choose a valid published activity date.")
-            scheduled_dates = {
-                str(value or "").strip()[:10]
-                for value in (activity_schedules if isinstance(activity_schedules, list) else [])
-            }
-            if requested_activity_date < date_type.today() or requested_activity_date.isoformat() not in scheduled_dates:
-                raise HTTPException(status_code=409, detail="This activity is not scheduled for the selected date. Choose one of the published dates or request availability.")
+            from .activities import valid_session
+            body.item_title = act["title"]
+            if act["availability_type"] == "ENQUIRY_ONLY":
+                raise HTTPException(status_code=409, detail="This experience accepts enquiries only.")
+            session = (body.sub_item_id or body.date).strip()
+            published = {str(s).strip() for s in activity_schedules} if isinstance(activity_schedules, list) else set()
+            if session not in published or session[:10] != requested_activity_date.isoformat() or not valid_session(session):
+                raise HTTPException(status_code=409, detail="Choose an available published activity date and session.")
+            body.sub_item_id = session
             available_slots = max(0, int(act["available_slots"] or 0))
             if available_slots < pax:
                 raise HTTPException(status_code=409, detail="Not enough activity places remain. Please reduce the traveller count or request another date.")
@@ -636,10 +643,17 @@ async def create_booking(
         if server_amount_inr <= 0:
             raise HTTPException(status_code=422, detail="Booking amount must be greater than zero")
 
-        if body.sub_item_id:
+        if cat_upper == "PACKAGE":
+            duplicate = c.execute("""
+                SELECT 1 FROM bookings WHERE user_id=? AND item_id=? AND category='PACKAGE'
+                AND date=? AND COALESCE(checkout_date,'')=? AND status NOT IN ('CANCELLED','REJECTED','REFUNDED')
+            """, (user_id,body.item_id,body.date,body.checkout_date or "")).fetchone()
+            if duplicate:
+                raise HTTPException(status_code=409, detail="You already have this trip in My bookings.")
+        elif body.sub_item_id:
             duplicate = c.execute("""
             SELECT id FROM bookings
-            WHERE user_id=? AND item_id=? AND sub_item_id=? AND date=? AND status NOT IN ('CANCELLED', 'REJECTED')
+            WHERE user_id=? AND item_id=? AND sub_item_id=? AND date=? AND status NOT IN ('CANCELLED', 'REJECTED', 'REFUNDED')
             """, (user_id, body.item_id, body.sub_item_id, body.date)).fetchone()
             if duplicate:
                 audit_rejection("BOOKING_DUPLICATE_REJECTED", user_id, current_user.get("role", "CUSTOMER"), "REJECTED", f"Duplicate booking prevented for seat/room {body.sub_item_id}")
@@ -919,7 +933,7 @@ async def get_booking_invoice(
                         (booking_id, b["user_id"], b["reference_number"], int(b["amount_paid_inr"]) * 100)).fetchone()):
                 result["ticket"] = {
                     "number": "RIQ-" + booking_id, "guest": b["guest_name"], "item": b["item_title"],
-                    "start": b["date"], "end": b.get("checkout_date") or "",
+                    "start": (b.get("sub_item_id") or b["date"]) if b["category"] == "ACTIVITY" else b["date"], "end": b.get("checkout_date") or "",
                     "travellers": b["passenger_count"], "status": b["status"],
                 }
             return result

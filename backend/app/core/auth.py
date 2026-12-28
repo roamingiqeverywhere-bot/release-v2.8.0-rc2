@@ -193,6 +193,18 @@ async def get_current_user(
         if payload:
             role = str(payload.get("role") or "CUSTOMER").strip().upper()
             is_admin = role in ("ADMIN", "SUPERADMIN")
+            if is_admin:
+                verified = await require_admin_key(authorization=authorization, x_admin_key=None)
+                role = verified["role"]
+            if role == "OPERATOR":
+                import asyncio
+                def approved():
+                    from .db import connect
+                    with connect() as c:
+                        row = c.execute("SELECT status FROM operators WHERE id=?", (payload.get("operator_id") or payload.get("sub"),)).fetchone()
+                        return row and row["status"] == "APPROVED"
+                if not await asyncio.to_thread(approved):
+                    raise HTTPException(status_code=403, detail="Approved operator account required")
             op_type = payload.get("operator_type")
             if role == "OPERATOR" and not op_type:
                 op_type = resolve_operator_type(payload.get("category", ""), "")
@@ -234,7 +246,22 @@ async def require_app_key(
         return {"role": "SERVICE"}
     raise HTTPException(status_code=401, detail="Valid customer authorization or service API key required")
 
+class VerifiedStaff(dict):
+    """Internal request-scoped result, never reconstructed from JWT claims."""
+
+
 async def require_admin_key(
+    x_admin_key: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None)
+):
+    import asyncio
+    from .db import _custom_postgres_factory
+    if _custom_postgres_factory is not None:
+        return _check_staff(x_admin_key, authorization)
+    return await asyncio.to_thread(_check_staff, x_admin_key, authorization)
+
+
+def _check_staff(
     x_admin_key: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None)
 ):
@@ -260,11 +287,12 @@ async def require_admin_key(
                             if db_status != "ACTIVE":
                                 log_security_event("ADMIN_SUSPENDED_REJECTED", admin_uid, db_role, "FORBIDDEN", f"Admin JWT rejected because account status is {db_status}")
                                 raise HTTPException(status_code=403, detail="Administrator account has been suspended or deactivated.")
+                            return VerifiedStaff({**payload, "role": db_role, "user_id": admin_uid})
                     except HTTPException:
                         raise
-                    except Exception:
-                        pass
-                return payload
+                    except Exception as exc:
+                        raise HTTPException(status_code=503, detail="Staff authorization is temporarily unavailable") from exc
+                raise HTTPException(status_code=403, detail="Active staff account required")
             log_security_event("ADMIN_ACCESS_DENIED", payload.get("sub"), payload.get("role", "UNKNOWN"), "FORBIDDEN", "Attempted admin endpoint access without admin role")
             raise HTTPException(status_code=403, detail="Admin permission required")
     # 2. Check admin key header

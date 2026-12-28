@@ -535,3 +535,76 @@ def test_verified_ticket_access_and_refund(isolated_db, category, item):
     with connect() as c:
         c.execute("UPDATE bookings SET status='REFUNDED' WHERE id=?", (bid,))
     assert "ticket" not in read()
+
+
+def test_enquiry_and_exact_activity_inventory(isolated_db):
+    import json
+    from backend.app.api.endpoints.activities import valid_session
+    slot = TRAVEL_DATE + " 09:00-12:00"
+    assert not valid_session(TRAVEL_DATE + " 12:00-09:00")
+    assert not valid_session("09:00-12:00")
+    with connect() as c:
+        c.execute("UPDATE activities SET schedules_json=?, availability_type='ENQUIRY_ONLY' WHERE id='activity_owned'", (json.dumps([slot]),))
+    req = booking_payload()
+    req.sub_item_id = slot
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(req)
+    assert exc.value.status_code == 409
+    with connect() as c:
+        c.execute("UPDATE activities SET availability_type='ADMIN_MANAGED' WHERE id='activity_owned'")
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(booking_payload())
+    assert exc.value.status_code == 409
+    create_as_customer(req)
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(req)
+    assert exc.value.status_code == 409
+    with connect() as c:
+        row = c.execute("SELECT item_title,sub_item_id FROM bookings WHERE item_id='activity_owned'").fetchone()
+        assert tuple(row) == ("Test Kayak", slot)
+        assert c.execute("SELECT available_slots FROM activities WHERE id='activity_owned'").fetchone()[0] == 14
+
+
+@pytest.mark.parametrize("end,total", [("2027-01-04",8998),("2027-01-03",6748)])
+def test_four_night_offer_in_five_night_window(isolated_db, monkeypatch, end, total):
+    class TripDate(calendar_date):
+        @classmethod
+        def today(cls):
+            return cls(2026,12,28)
+    monkeypatch.setattr(bookings_module, "date_type", TripDate)
+    with connect() as c:
+        c.execute("""UPDATE packages SET duration_nights=4,duration_days=5,price_inr=4499,
+            discounted_price_inr=0,booking_deadline_days=3 WHERE id='package_owned'""")
+        c.execute("""INSERT INTO package_booking_windows
+            (id,package_id,window_start_date,window_end_date,total_capacity,available_slots,status,updated_at)
+            VALUES ('window','package_owned','2026-12-30','2027-01-04',20,20,'AVAILABLE',?)""", (time.time(),))
+    req = booking_payload(category="PACKAGE",item_id="package_owned",date="2026-12-31")
+    req.checkout_date = end
+    req.passenger_count = 2
+    assert create_as_customer(req)["amount_paid_inr"] == total
+    with pytest.raises(HTTPException) as exc:
+        create_as_customer(req)
+    assert exc.value.status_code == 409
+    with connect() as c:
+        assert c.execute("SELECT available_slots FROM package_booking_windows WHERE id='window'").fetchone()[0] == 18
+
+
+def test_booking_filters_pages_and_privacy(isolated_db):
+    from backend.app.api.endpoints.admin import booking_page, booking_history
+    with connect() as c:
+        for i in range(29):
+            c.execute("""INSERT INTO bookings(id,user_id,operator_id,item_title,category,status,date,
+                    reference_number,guest_name,created_at,amount_paid_inr)
+                    VALUES (?, 'test','op','Kayak','ACTIVITY',?,?,'ref','Tester',1,?)""",
+                      (f"page_{i}", "PAID" if i == 0 else "REQUESTED",TRAVEL_DATE,i))
+    first = booking_page(q="kAyAK",travel=TRAVEL_DATE,status="PENDING")
+    second = booking_page(q="Tester",status="PENDING",offset=25)
+    assert first["more"] and not second["more"]
+    assert len({r["id"] for r in first["bookings"]+second["bookings"]}) == 28
+    assert "passenger_phone" not in first["bookings"][0]
+    assert booking_page(status="CONFIRMED",q="ref")["bookings"][0]["id"] == "page_0"
+    assert booking_page(q="%")["bookings"] == []
+    assert booking_page(sort="amount",q="Kayak")["bookings"][0]["amount_paid_inr"] == 28
+    assert booking_history("page_0") == {"payments":[],"events":[]}
+    with pytest.raises(HTTPException):
+        booking_page(sort="arbitrary")
