@@ -149,3 +149,52 @@ body .table td{vertical-align:middle}
 }
 
 #journeyPage .dg-ai-photo img{object-fit:contain;height:auto;max-height:360px;background:#f2eee8} #journeyPage .dg-ai-label{color:#fff;font-weight:800} #journeyPage .g-tabs a{min-width:0} 
+
+/* Website release: unified orange surface hierarchy and readable, responsive forms. */
+:root{--ri-orange:#b94b08;--ri-orange-deep:#8f3400;--ri-orange-soft:#fff0df;--ri-paper:#fffcf7;--ri-ink:#172e32;--ri-rule:#e8e0d6}
+body :is(.btn-brand,.g-cta,.primary-action){background:var(--ri-orange);border-color:var(--ri-orange);color:#fff}
+body :is(.btn-brand,.g-cta,.primary-action):hover{background:var(--ri-orange-deep);color:white}
+body :is(.btn-outline-brand,.btn-outline-dark){border-color:#a86232}
+body :is(.form-control,.form-select,input,select,textarea){scroll-margin:100px;max-width:100%}
+body :is(.btn,.ri-icon-button,.admin-nav,.customer-hub-nav button){min-height:44px}
+body :is(.package-card,.trip-card,.service-card,.hotel-card,.ai-planner-card,.ai-result-card,.partner-panel,.customer-hub-content){min-width:0;overflow-wrap:anywhere}
+body :is(.package-card,.trip-card,.service-card,.hotel-card) :is(h3,h4,h5){line-height:1.3}
+body :is(.package-card,.trip-card,.service-card,.hotel-card) :is(img){max-width:100%;object-fit:cover}
+body #tripSearchForm :is(input,select,button){min-height:48px}
+body .ri-detail-topbar{background:#fff7ec;color:var(--ri-ink);border-bottom:1px solid var(--ri-rule);gap:10px}
+body .ri-detail-heading{flex:1;min-width:0}
+body .ri-detail-heading h4{overflow-wrap:anywhere}
+body .ri-detail-tabs{background:#fff;gap:6px;padding:8px;overflow-x:auto;scrollbar-width:thin}
+body .ri-detail-tabs a{white-space:nowrap;padding:10px 14px;border-radius:12px}
+body .ri-detail-bottom{background:#fffaf4;border-top:1px solid var(--ri-rule);gap:10px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+body .ri-detail-scroll{background:var(--ri-paper)}
+body .package-detail-section{background:#fff;border:1px solid var(--ri-rule);border-radius:20px;padding:clamp(16px,3vw,28px);margin-block:16px}
+body :is(#bookingModal,#authModal,#operatorApplicationModal) .modal-content{overflow:hidden;border:1px solid var(--ri-rule)}
+body #customerHubNav{display:flex;gap:8px;overflow-x:auto;scrollbar-width:thin;padding:8px 0 14px}
+body #customerHubNav button{flex:0 0 auto;border-radius:12px;border:1px solid var(--ri-rule);padding:10px 15px}
+body #accountContent{background:#fff;border:1px solid var(--ri-rule);border-radius:20px;padding:clamp(12px,2vw,24px)}
+body #adminModal .admin-topbar{background:#183b38}
+body #adminModal .admin-page-heading{gap:10px;align-items:flex-start}
+body #adminModal .admin-card{padding:clamp(14px,2.5vw,24px)}
+body #adminModal .table-responsive{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+body #adminModal .admin-card :is(.btn,.form-select){white-space:normal}
+body #adminModal .admin-nav:is(.active,:hover){background:var(--ri-orange-soft);color:var(--ri-orange-deep)}
+body #itineraryPlanCards .package-card{border-color:#e7d5c1;box-shadow:0 8px 24px #6b391112}
+body #itineraryPlanCards .display-6{color:var(--ri-orange-deep)}
+.g-plan-select{display:block;text-align:center;margin-top:12px;font-weight:700}
+#journeyPage .g-tabs{grid-template-columns:repeat(8,minmax(0,1fr))}
+#journeyPage .g-tabs a{min-height:44px;position:relative}
+#journeyPage .g-tab-lock{font-size:10px;color:inherit;opacity:.75}
+.g-pass-benefits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:20px 0}
+.g-pass-benefits span{border:1px solid #f0d5bc;background:#fff9f1;padding:10px;border-radius:12px;font-size:.86rem;font-weight:650}
+.g-lock-actions,.g-filter{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:12px 0}
+#journeyPage .g-lock small{display:block;color:#634d3c}
+#journeyPage .g-fields select{display:block;width:100%;min-height:48px;border:1px solid #cdd8d6;border-radius:12px;margin-top:6px;padding:10px;background:white}
+.g-budget-summary{background:#fff0df;border:1px solid #edcfb4;padding:20px;border-radius:18px;margin:16px 0;display:grid;gap:4px}
+.g-budget-summary strong{font-size:clamp(1.8rem,4vw,2.7rem);color:#8f3400;line-height:1.2}
+.g-cost-details summary{cursor:pointer;padding:12px 0;font-weight:700}
+.g-cost-details[open] summary{border-bottom:1px solid var(--ri-rule);margin-bottom:14px}
+#journeyPage .g-hero figure.dg-ai-photo img{object-fit:contain}
+#journeyPage .g-dock{bottom:max(10px,env(safe-area-inset-bottom))}
+@media(max-width:900px){#journeyPage .g-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:600px){body .ri-detail-topbar{padding:10px 8px}body .ri-detail-heading h4{font-size:1rem}body .ri-detail-bottom{flex-wrap:wrap}body .ri-detail-bottom .btn{flex:1;min-width:140px}body #accountContent{padding:12px}body #adminModal .admin-card{padding:14px}.g-pass-benefits{gap:6px}.g-pass-benefits span{font-size:.78rem;padding:8px}#journeyPage .g-dock{gap:6px;width:96%}#journeyPage .g-dock a{font-size:clamp(10px,2.7vw,13px);padding-inline:5px;min-width:0;overflow-wrap:anywhere}}
