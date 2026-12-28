@@ -68,3 +68,12 @@ def test_public_route_read_only(directory):
     assert client.get(url,params={'q':'   '}).status_code==422
     with directory() as db: db.execute("UPDATE platform_settings SET value_json='{}'")
     assert client.get(url,params={'q':'Pune'}).status_code==503
+
+
+def test_photo_only_for_verified_property():
+    row = dict(source="osm", source_id="way/211082516", name="JW Marriott Pune", latitude=18.532348, longitude=73.829557)
+    p=service.verified_photo(row)
+    assert p["author"]=="DesiBoy101" and p["license"]=="CC BY 4.0"
+    assert service.verified_photo(row|{"name":"Different hotel"}) is None
+    assert service.verified_photo(row|{"latitude":25}) is None
+    assert service.verified_photo(row|{"source":"overture"}) is None

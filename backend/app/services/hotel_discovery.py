@@ -19,6 +19,26 @@ BUDGET_GUIDE = "https://indiasomeday.com/en/article/cost-traveling-india/"
 STATE_CODES = dict(zip(('andaman and nicobar islands','andhra pradesh','arunachal pradesh','assam','bihar','chandigarh','chhattisgarh','delhi','goa','gujarat','haryana','himachal pradesh','jammu and kashmir','jharkhand','karnataka','kerala','ladakh','lakshadweep','madhya pradesh','maharashtra','manipur','meghalaya','mizoram','nagaland','odisha','puducherry','punjab','rajasthan','sikkim','tamil nadu','telangana','tripura','uttar pradesh','uttarakhand','west bengal','dadra and nagar haveli and daman and diu'),('an','ap','ar','as','br','ch','ct','dl','ga','gj','hr','hp','jk','jh','ka','kl','la','ld','mp','mh','mn','ml','mz','nl','or','py','pb','rj','sk','tn','tg','tr','up','uk','wb','dh')))
 
 
+# Manually verified Commons file pages, exact OSM way IDs, described subject,
+# coordinates, creator and commercial-use license. The mismatched Courtyard
+# reference was excluded. Never infer a photo from a nearby/likewise named hotel.
+REVIEWED_PHOTOS = {
+    "way/211082516": {"property_name":"JW Marriott Pune", "latitude":18.532348, "longitude":73.829557,
+        "image_url":"https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b0/Side_view_of_JW_Marriot%2C_Pune.jpg/960px-Side_view_of_JW_Marriot%2C_Pune.jpg",
+        "file_url":"https://commons.wikimedia.org/wiki/File:Side_view_of_JW_Marriot,_Pune.jpg", "author":"DesiBoy101", "license":"CC BY 4.0", "license_url":"https://creativecommons.org/licenses/by/4.0/", "caption":"Exterior, photographed 2024"},
+    "way/1211582154": {"property_name":"Four Points by Sheraton", "latitude":28.528336, "longitude":77.098865,
+        "image_url":"https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bf/Four_Points_hotel%2C_Delhi.jpg/960px-Four_Points_hotel%2C_Delhi.jpg",
+        "file_url":"https://commons.wikimedia.org/wiki/File:Four_Points_hotel,_Delhi.jpg", "author":"Ravi Dwivedi", "license":"CC BY-SA 4.0", "license_url":"https://creativecommons.org/licenses/by-sa/4.0/", "caption":"Property signage, photographed 2023"},
+}
+
+
+def verified_photo(row):
+    p=REVIEWED_PHOTOS.get(row.get("source_id")) if row.get("source")=="osm" else None
+    if not p or row.get("name", "").casefold()!=p["property_name"].casefold(): return None
+    if math.hypot(row["latitude"]-p["latitude"],row["longitude"]-p["longitude"])>0.003: return None
+    return {k:v for k,v in p.items() if k not in {"property_name","latitude","longitude"}}
+
+
 def planning_budget(category):
     """Give contextual budgets, never fabricate a rate for a named property."""
     if category in {"hostel", "guest_house", "guesthouse", "bed_and_breakfast", "budget_hotel"}:
@@ -133,7 +153,7 @@ def search(q, *, source="all", category="", limit=25, offset=0):
     results=[]
     for item in rows[:limit]:
         row=dict(item); row.pop("quality",None)
-        row.update(booking_supported=False,price_inr=None,available_rooms=None,availability_state="NOT_VERIFIED",planning_budget=planning_budget(row["category"]))
+        row.update(booking_supported=False,price_inr=None,available_rooms=None,availability_state="NOT_VERIFIED",planning_budget=planning_budget(row["category"]),photo=verified_photo(row))
         results.append(row)
     return {"results":results,"has_more":len(rows)>limit,"offset":offset,"limit":limit,"notice":NOTICE,
             "attributions":[{"label":OSM_ATTRIBUTION,"url":OSM_LICENSE},{"label":"Overture Maps Foundation","url":OVERTURE_LICENSE}]}
