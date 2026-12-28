@@ -7,6 +7,7 @@ const html=readFileSync(new URL('../../hotels/index.html',import.meta.url),'utf8
 class Element {
   constructor(tag='div'){this.tagName=tag;this.children=[];this.listeners={};this.hidden=false;this.value='';this.textContent='';this.disabled=false;this.attrs={};}
   addEventListener(type,fn){this.listeners[type]=fn;}
+  prepend(...nodes){this.children.unshift(...nodes);}
   append(...nodes){this.children.push(...nodes);}
   replaceChildren(...nodes){this.children=nodes;}
   setAttribute(name,value){this.attrs[name]=value;}
@@ -14,13 +15,13 @@ class Element {
 const tick=()=>new Promise(r=>setImmediate(r));
 const settle=async()=>{await tick();await tick();};
 const descendants=e=>[e,...e.children.flatMap(descendants)];
-function fixture(search=''){
-  const ids=Object.fromEntries(['hotel-page-status','hotel-form','hotel-query','hotel-category','hotel-source','hotel-popular','hotel-cards','hotel-status','hotel-more','hotel-retry','hotel-submit','results-heading'].map(id=>[id,new Element()]));
+function fixture(search='',media){
+  const ids=Object.fromEntries(['photo-searches','hotel-page-status','hotel-form','hotel-query','hotel-category','hotel-source','hotel-popular','hotel-cards','hotel-status','hotel-more','hotel-retry','hotel-submit','results-heading'].map(id=>[id,new Element()]));
   ids['hotel-query'].value='Beed';ids['hotel-category'].value='hotel';ids['hotel-source'].value='all';
   const requests=[],responses=[],history=[];
   const fetch=async(url,opts)=>{requests.push({url,opts});return responses.shift()??{ok:false};};
   const doc={getElementById:id=>ids[id],createElement:tag=>new Element(tag)};
-  vm.runInNewContext(src,{document:doc,window:{ROAMINGIQ_CONFIG:{apiBase:'https://example.com/api/v1'},history:{replaceState(...args){history.push(args[2]);}}},location:{search},fetch,FormData:class{[Symbol.iterator](){return [['q',ids['hotel-query'].value],['source',ids['hotel-source'].value],['category',ids['hotel-category'].value]][Symbol.iterator]();}},URLSearchParams,URL,Intl,Number,Math,AbortController,setTimeout,clearTimeout});return {ids,requests,responses,history};
+  vm.runInNewContext(src,{document:doc,window:{RI_PROPERTY_MEDIA:media,ROAMINGIQ_CONFIG:{apiBase:'https://example.com/api/v1'},history:{replaceState(...args){history.push(args[2]);}}},location:{search},fetch,FormData:class{[Symbol.iterator](){return [['q',ids['hotel-query'].value],['source',ids['hotel-source'].value],['category',ids['hotel-category'].value]][Symbol.iterator]();}},URLSearchParams,URL,Intl,Number,Math,AbortController,setTimeout,clearTimeout});return {ids,requests,responses,history};
 }
 const row={source:'osm',name:'<img onerror=alert(1)>',category:'hotel',locality:'Beed',latitude:18.99,longitude:75.75,website:'javascript:alert(1)',phone:'abc',planning_budget:{min_inr:2000,max_inr:10000,unit:'room/night',source_url:'https://example.org'},booking_supported:false};
 const success=(rows,more=false)=>({ok:true,json:async()=>({results:rows,has_more:more})});
@@ -70,4 +71,57 @@ test('homepage has one destination search and flag-controlled quick links',()=>{
  assert.equal((hero.match(/type="search"/g)||[]).length,1);
  assert.match(hero,/href="#trips"/);assert.match(hero,/href="#travel-services"/);
  assert.match(hero,/class="d-none" data-hotel-discovery-link href="\/hotels\/"/);
+});
+const mediaScope={window:{}};
+vm.runInNewContext(readFileSync(new URL('./property-photos.js',import.meta.url),'utf8'),mediaScope);
+const media=mediaScope.window.RI_PROPERTY_MEDIA;
+test('reviewed assignments have attribution and a license for each property photo',()=>{
+ for(const [key,r] of Object.entries(media.listings)){
+  assert.match(key,/^(overture|osm):.+/);assert.ok(r.name&&r.city&&Number.isFinite(r.latitude)&&Number.isFinite(r.longitude));
+  assert.ok(r.photos.length||r.gallery);
+  for(const id of r.photos){
+   const p=media.photos[id];assert.equal(p.status,'verified');
+   assert.ok(p.author&&p.title&&p.reviewed&&p.license);
+   assert.match(p.file_url,/^https:\/\/commons\.wikimedia\.org\/wiki\/File:/);
+   assert.match(p.license_url,/^https:\/\/creativecommons\.org\/licenses\/by(-sa)?\/[234]\.0\/?$/);
+  }
+ }
+});
+test('same name elsewhere, changed name or changed source ID never inherit a reviewed image',async()=>{
+ const {ids,responses}=fixture('',media);
+ const [key,prop]=Object.entries(media.listings).find(([,item])=>item.photos.length>1);
+ const [source,source_id]=key.split(':');
+ const exact={...row,...prop,source,source_id};
+ responses.push(success([exact,{...exact,latitude:exact.latitude+1},{...exact,name:'Annex'},{...exact,source_id:'other'}]));
+ ids['hotel-form'].listeners.submit({preventDefault(){}});await settle();
+ const cards=ids['hotel-cards'].children;
+ assert.deepEqual(cards.map(c=>descendants(c).filter(e=>e.tagName==='img').length),[1,0,0,0]);
+ assert.ok(descendants(cards[0]).find(e=>e.textContent==='Next'));
+});
+test('Baale shows only a direct owner gallery, with no unlicensed embedded image',async()=>{
+ const {ids,responses}=fixture('',media);
+ const [key,prop]=Object.entries(media.listings).find(([,item])=>item.name==='Baale Resort Goa');
+ const [source,source_id]=key.split(':');
+ responses.push(success([{...row,...prop,source,source_id}]));
+ ids['hotel-form'].listeners.submit({preventDefault(){}});await settle();
+ const nodes=descendants(ids['hotel-cards']);
+ assert.ok(nodes.some(e=>e.href==='https://baaleresortgoa.com/image-gallery/'));
+ assert.ok(!nodes.some(e=>e.tagName==='img'));
+});
+test('menu, hero and Explore use the same discovery switch and direct route',()=>{
+ const home=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
+ for(const region of ['id="mainNav"','id="home"','id="explore"']){
+  assert.match(home.split(region)[1].split('</section>')[0].split('</nav>')[0],/data-hotel-discovery-link href="\/hotels\/">.*Hotels &amp; Stays/);
+ }
+ assert.match(home,/cache:"no-store",credentials:"omit"/);
+});
+test('city photo shortcuts open real searches and do not change result counts',async()=>{
+ const {ids,responses}=fixture('',media);
+ ids['hotel-query'].value='Goa';ids['hotel-category'].value='';
+ responses.push(success([{...row,name:'Test',locality:'Goa'}]));
+ ids['hotel-form'].listeners.submit({preventDefault(){}});await settle();
+ const shortcuts=ids['photo-searches'].children.filter(n=>n.tagName==='a');
+ assert.ok(shortcuts.some(a=>a.href.includes('Goa+Marriott+Resort')));
+ assert.ok(shortcuts.every(a=>a.href.startsWith('/hotels/?q=')));
+ assert.equal(ids['hotel-cards'].children.length,1);
 });
