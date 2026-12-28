@@ -88,3 +88,15 @@ class AttractionPhotoTests(unittest.TestCase):
         result = self.save(asset_ids=["photo2"], mode="append",
                            expected_image_url="https://example.test/photo1.jpg")
         self.assertEqual(len(result["image_gallery"]), 1)
+
+
+    def test_ai_illustrations_stay_pending_and_not_kept_in_real_gallery(self):
+        guide = self.read()
+        guide["rich_attractions"][0].update(image_url="https://example.test/ai-illustrations/fort.jpg",
+                                           image_rights="AI_GENERATED")
+        self.db.execute("UPDATE destinations SET guide_json=? WHERE id='d'", (json.dumps(guide),))
+        self.db.commit()
+        self.assertEqual(endpoint.admin_attraction_photos("", True, 20, 0)["pending"], 1)
+        result = self.save(asset_ids=["photo1"], expected_image_url=guide["rich_attractions"][0]["image_url"])
+        self.assertEqual(result["image_gallery"], [])
+        self.assertEqual(endpoint.admin_attraction_photos("", True, 20, 0)["pending"], 0)
