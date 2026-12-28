@@ -86,7 +86,7 @@
   })();
   </script>
   
-  <script defer src="assets/js/app.js?v=20261228-web20"></script>
+  <script defer src="assets/js/app.js?v=20261229-guide1"></script>
   <script defer src="assets/js/android-parity.js?v=20261225-1"></script>
   <script defer src="assets/js/pwa.js?v=20261220-1"></script>
 <style>
@@ -146,6 +146,117 @@ body.admin-portal-open #adminModal .admin-sidebar:has(#adminJump option)>:not(#a
 body.admin-portal-open #adminModal #adminJump:has(option){display:block!important;width:100%!important;font-size:16px}
 body.admin-portal-open #adminModal .admin-main{flex:1 1 0!important;width:100%!important;height:auto!important;padding:14px!important}
 }
+
+/* Destination workspace: scoped so marketplace and administration are unchanged. */
+#destinationGuideModal{--dg-ink:#172b39;--dg-muted:#586b78;--dg-bg:#f7f7f4;--dg-line:#e2e6e7;--dg-brand:#b9470a;--dg-orange:#ed711b}
+#destinationGuideModal .modal-dialog{width:min(1120px,96vw);max-width:1120px;margin:12px auto}
+#destinationGuideModal .modal-content{border:0;border-radius:24px;overflow:hidden;max-height:calc(100dvh - 24px);background:var(--dg-bg);color:var(--dg-ink)}
+#destinationGuideModal .modal-header{background:#fff;padding:14px 22px;border-bottom:1px solid var(--dg-line)}
+#destinationGuideModal .modal-header .eyebrow{font-size:.68rem;letter-spacing:.15em;color:var(--dg-brand)}
+#destinationGuideModal .modal-title{font-size:1.15rem;line-height:1.3;overflow-wrap:anywhere}
+#destinationGuideModal .modal-body{padding:0;min-width:0;overscroll-behavior:contain;overflow-x:hidden}
+#destinationGuideContent .dg-shell{min-width:0;display:flex;flex-direction:column;min-height:100%;color:var(--dg-ink);line-height:1.55}
+.dg-shell h1,.dg-shell h2,.dg-shell h3{color:var(--dg-ink);letter-spacing:-.025em;line-height:1.25;margin:0 0 .5rem;overflow-wrap:anywhere}
+.dg-shell h1{font-size:clamp(2rem,4vw,3.3rem);font-weight:800}
+.dg-shell h2{font-size:clamp(1.35rem,2.4vw,1.8rem);font-weight:800}
+.dg-shell h3{font-size:1.13rem;font-weight:750}
+.dg-shell p{margin:0 0 .75rem;overflow-wrap:anywhere}
+.dg-shell .dg-hero{display:grid;grid-template-columns:1fr 1.05fr;gap:22px;padding:20px 24px;background:linear-gradient(125deg,#fff3e7,#fff 72%);align-items:center;border-bottom:1px solid var(--dg-line)}
+.dg-hero-content{min-width:0;display:grid;gap:.5rem;align-content:center}
+.dg-hero-content p{color:var(--dg-muted)}
+.dg-kicker{display:block;font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--dg-brand)}
+.dg-photo{margin:0;min-width:0;border-radius:14px;overflow:hidden;background:#fff}
+.dg-photo img{width:100%;height:190px;object-fit:cover;display:block}
+.dg-photo img[hidden],.dg-photo-fallback[hidden]{display:none!important}
+.dg-hero-photo img{height:245px}
+.dg-photo.dg-ai-photo img{object-fit:contain;height:auto;max-height:360px;background:#f2eee8}
+.dg-photo figcaption{display:flex;flex-direction:column;gap:3px;padding:7px 10px;font-size:.72rem;color:#59646c;overflow-wrap:anywhere}
+.dg-photo figcaption:empty{display:none}
+.dg-photo figcaption a{color:#9b3b09;text-decoration:underline}
+.dg-photo figcaption details summary{cursor:pointer;font-weight:600}
+.dg-ai-label{font-size:.75rem;color:#9b3b09}
+.dg-photo-fallback{min-height:110px;display:grid;place-content:center;text-align:center;gap:6px;background:#f0eee8;color:#68767b}
+.dg-access{font-size:.8rem;font-weight:700;color:#17654b}
+.dg-chips{display:flex;gap:7px;flex-wrap:wrap}
+.dg-chip{border:1px solid #e5e5df;background:#fff;color:#3c505d;border-radius:100px;padding:7px 12px;font-size:.79rem;font-weight:650;line-height:1.3}
+button.dg-chip{cursor:pointer}
+.dg-chip.selected,.dg-tab.selected{background:#fff0e3;border-color:#f0a46c;color:#a83e08}
+.dg-tabs{display:flex;position:sticky;top:0;z-index:4;gap:5px;overflow-x:auto;scrollbar-width:thin;background:#fff;padding:10px 20px;border-bottom:1px solid var(--dg-line)}
+.dg-tab{display:flex;align-items:center;gap:6px;flex:none;border:1px solid transparent;background:#fff;color:#415564;white-space:nowrap;padding:10px 12px;border-radius:11px;font-size:.86rem;font-weight:700}
+.dg-mini-lock{font-size:.65rem;color:#8c6b53}
+.dg-panel{display:grid;gap:16px;padding:22px 24px 28px;align-content:start;min-width:0;flex:1}
+.dg-section-heading p,.dg-muted{color:var(--dg-muted);font-size:.88rem}
+.dg-section-heading p{margin:0}
+.dg-card{min-width:0;background:#fff;border:1px solid var(--dg-line);border-radius:16px;padding:17px;box-shadow:0 3px 12px rgba(27,42,52,.035)}
+.dg-card p:last-child{margin-bottom:0}
+.dg-card>ul{padding-left:20px;margin-bottom:0}
+.dg-card>ul li{margin:.45rem 0}
+.dg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.dg-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.dg-facts strong,.dg-facts small{display:block}
+.dg-facts small{color:var(--dg-muted);margin-bottom:6px}
+.dg-attraction{padding:0;overflow:hidden}
+.dg-attraction>.dg-photo{border-radius:15px 15px 0 0}
+.dg-card-inner{display:grid;gap:9px;padding:16px}
+.dg-card-inner p,.dg-card-inner h3{margin:0}
+.dg-actions{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:8px}
+.dg-link{background:#fff;border:1px solid #dce2e5;border-radius:10px;color:#9f3c09;font-weight:700;font-size:.85rem;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 12px;text-decoration:none;cursor:pointer}
+.dg-link:hover{color:#793006;background:#fff4ea}
+.dg-filter{padding-bottom:2px}
+.dg-day-title,.dg-stop-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dg-day-title>strong,.dg-stop-top>strong{color:#a83e08}
+.dg-timeline{border-left:2px solid #f4c5a3;margin-left:13px;padding-left:20px;display:grid;gap:12px}
+.dg-stop{position:relative}
+.dg-stop-icon{position:absolute;left:-35px;top:17px;width:28px;height:28px;display:grid;place-items:center;color:#9f3c09;background:#fff0e3;border:1px solid #f4c5a3;border-radius:50%;font-size:.85rem}
+.dg-stop h3{margin-top:.5rem}
+.dg-tip{background:#fff4e9;color:#75421f;border-radius:9px;padding:9px 11px;font-size:.85rem;margin-top:.7rem!important}
+.dg-lock,.dg-empty,.dg-loading{background:#fff;border:1px solid var(--dg-line);border-radius:16px;padding:24px;text-align:center;display:grid;justify-items:center;gap:12px;color:var(--dg-muted)}
+.dg-lock>i,.dg-empty>i{font-size:2rem;color:var(--dg-orange)}
+.dg-lock p,.dg-empty p{max-width:50ch;margin:0}
+.dg-route{display:grid;gap:10px}
+.dg-route .dg-actions{margin:0;flex-wrap:nowrap}
+.dg-route .dg-actions input{min-width:0;flex:1}
+.dg-fuel{border-top:1px solid var(--dg-line);padding-top:12px}
+.dg-fuel .dg-facts{margin:12px 0}
+.dg-fuel summary{cursor:pointer;font-weight:700}
+.dg-counter{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 16px}
+.dg-counter>div{display:flex;gap:5px;align-items:center}
+.dg-counter button{width:36px;height:36px;border-radius:10px;background:#fff0e3;color:#9b3b09;border:1px solid #f4c5a3;font-size:1.25rem;line-height:1}
+.dg-counter input{width:56px;text-align:center;border:1px solid var(--dg-line);border-radius:8px;padding:7px 2px}
+.dg-budget-total{margin:18px 0 12px;padding:16px;background:#fff0e3;border-radius:12px;display:grid;gap:3px;color:#84350b}
+.dg-budget-total strong{font-size:2rem;font-weight:800}
+.dg-budget-total span,.dg-budget-total small{font-size:.85rem}
+.dg-cost-row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--dg-line);padding:11px 0;font-size:.9rem}
+.dg-footer{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid var(--dg-line);padding:12px 24px max(12px,env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 -6px 18px rgba(25,41,51,.06)}
+.dg-footer>div:first-child{min-width:0;display:grid;gap:2px}
+.dg-footer small,.dg-footer span{font-size:.7rem;color:var(--dg-muted);line-height:1.25}
+.dg-footer strong{font-size:1rem;color:#a83e08;overflow-wrap:anywhere;line-height:1.25}
+.dg-footer-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.dg-footer-actions .btn,.dg-footer-actions .dg-link{font-size:.8rem;padding:10px 12px;min-height:40px;white-space:nowrap}
+.dg-shell button:focus-visible,.dg-shell a:focus-visible,.dg-shell input:focus-visible{outline:3px solid #d67b3c;outline-offset:2px}
+@media(max-width:700px){
+ #destinationGuideModal .modal-dialog{width:100%;max-width:100%;height:100dvh;margin:0}
+ #destinationGuideModal .modal-content{max-height:100dvh;height:100dvh;border-radius:0}
+ #destinationGuideModal .modal-header{padding:12px 16px}
+ #destinationGuideModal .dg-hero{grid-template-columns:1fr;gap:12px;padding:14px 16px}
+ .dg-hero-photo img{height:190px}
+ .dg-hero-content{gap:4px}
+ .dg-tabs{padding:8px 12px}
+ .dg-tab{font-size:.82rem;padding:10px}
+ .dg-panel{padding:16px;gap:12px}
+ .dg-grid{grid-template-columns:minmax(0,1fr)}
+ .dg-card{padding:14px}
+ .dg-attraction{padding:0}
+ .dg-card-inner{padding:13px}
+ .dg-footer{flex-wrap:wrap;padding:10px 12px max(10px,env(safe-area-inset-bottom));gap:7px}
+ .dg-footer>div:first-child{flex:1 1 100%;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+ .dg-footer-actions{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+ .dg-footer-actions .btn,.dg-footer-actions .dg-link{padding:9px 5px;white-space:normal}
+ .dg-facts{gap:8px}
+ .dg-counter input{width:48px}
+ .dg-counter button{width:32px;height:32px}
+}
+
 </style><style>
 #adminModal :is(.admin-main,.admin-pane,.admin-card,.table-responsive,.admin-page-heading,.admin-layout){min-width:0!important;max-width:100%;overflow-wrap:anywhere}
 #adminModal .admin-page-heading{flex-wrap:wrap;gap:10px}
@@ -291,7 +402,7 @@ main .trust-strip{padding:22px 0}
 <div class="modal fade" id="operatorApplicationModal" tabindex="-1" aria-labelledby="operatorApplicationTitle" aria-hidden="true"><div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"><form id="operatorApplicationForm"><div class="modal-header"><h5 class="modal-title" id="operatorApplicationTitle">Become a RoamingIQ partner</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><p class="text-muted">Tell us about your travel business. The RoamingIQ admin team will review your application before any partner account or listing is activated.</p><div class="row g-3"><div class="col-md-6"><label class="form-label" for="operatorApplyBusiness">Business / brand name</label><input class="form-control" id="operatorApplyBusiness" name="business_name" maxlength="120" required></div><div class="col-md-6"><label class="form-label" for="operatorApplyCategory">Partner type</label><select class="form-select" id="operatorApplyCategory" name="category" required><option value="">Choose a category</option><option>Travel operator</option><option>Local guide</option><option>Activities & experiences</option><option>Stay / homestay</option><option>Transport provider</option><option>Other</option></select></div><div class="col-md-6"><label class="form-label" for="operatorApplyName">Contact person</label><input class="form-control" id="operatorApplyName" name="contact_name" maxlength="120" required></div><div class="col-md-6"><label class="form-label" for="operatorApplyEmail">Business email</label><input class="form-control" id="operatorApplyEmail" name="contact_email" type="email" maxlength="254" required></div><div class="col-md-6"><label class="form-label" for="operatorApplyPhone">Phone number</label><input class="form-control" id="operatorApplyPhone" name="phone" type="tel" maxlength="24" required></div><div class="col-md-6"><label class="form-label" for="operatorApplyCity">City / operating area</label><input class="form-control" id="operatorApplyCity" name="city" maxlength="120" required></div><div class="col-12"><label class="form-label" for="operatorApplyWebsite">Website or social link (optional)</label><input class="form-control" id="operatorApplyWebsite" name="website" type="url" maxlength="500" placeholder="https://"></div><div class="col-12"><label class="form-label" for="operatorApplyMessage">Tell us about your services</label><textarea class="form-control" id="operatorApplyMessage" name="message" rows="4" maxlength="2000" required></textarea></div></div><div id="operatorApplicationStatus" class="small mt-3" role="status" aria-live="polite"></div></div><div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-brand">Submit application</button></div></form></div></div></div>
 <section id="app" class="app-section"><div class="container"><div class="row align-items-center g-4"><div class="col-lg-7"><div class="eyebrow light-eyebrow">YOUR JOURNEY, IN YOUR POCKET</div><h2>RoamingIQ is ready<br><em>for your home screen.</em></h2><p>Use the complete RoamingIQ travel platform directly from your browser. Add it to your phone home screen for quick, app-like access to trips, travel search and your bookings.</p><button id="installRoamingIQ" class="btn btn-brand rounded-pill px-4" type="button"><i class="bi bi-phone me-2"></i>Add RoamingIQ to Home Screen</button><small class="d-block mt-3 app-note" id="installRoamingIQNote" aria-live="polite">No APK required. Open RoamingIQ in your browser and add a shortcut to your home screen.</small></div><div class="col-lg-5 text-center"><div class="phone-mock"><div class="phone-screen"><div class="phone-top">Roaming<span>IQ</span></div><div class="phone-landscape"></div><div class="phone-copy">Your next<br><b>great escape.</b></div><div class="phone-chips"><span>Explore</span><span>Trips</span><span>Bookings</span></div></div></div></div></div></div></section>
 <section id="contact" class="section-space"><div class="container"><div class="row g-4 g-lg-5"><div class="col-lg-5"><div class="eyebrow">LET'S TALK TRAVEL</div><h2>Questions? We've got <em>you.</em></h2><p class="text-muted">Need help with a trip or booking? You can submit a support request any time from My RoamingIQ → Support. Our team will follow up as soon as possible.</p><div class="contact-detail"><i class="bi bi-envelope"></i><span id="supportEmail">support@roamingiq.in</span></div><div class="contact-detail"><i class="bi bi-telephone"></i><span id="supportPhone">Travel support team</span></div><div class="d-flex gap-2 flex-wrap mt-3"><a class="btn btn-outline-dark rounded-pill" href="https://wa.me/917020061857" rel="noopener noreferrer" target="_blank">WhatsApp support</a><a class="btn btn-outline-dark rounded-pill" href="https://www.instagram.com/roamingiq.in/" rel="noopener noreferrer" target="_blank">Instagram</a></div></div><div class="col-lg-7"><form id="contactForm" class="contact-form"><div class="row g-3"><div class="col-md-6"><label class="form-label">Your name</label><input class="form-control" name="name" aria-label="Your name" required></div><div class="col-md-6"><label class="form-label">Email address</label><input class="form-control" name="email" type="email" aria-label="Your email address" required></div><div class="col-12"><label class="form-label">What can we help with?</label><label class="visually-hidden" style="left:0" for="supportTopic">Support topic</label><select class="form-select" id="supportTopic" name="topic"><option>Trip enquiry</option><option>Custom itinerary</option><option>Partner with us</option><option>Existing booking</option><option>Other</option></select></div><div class="col-12"><label class="form-label">Your message</label><textarea class="form-control" rows="4" name="message" aria-label="Your message" required></textarea></div><div class="col-12"><button class="btn btn-brand rounded-pill px-4" type="submit">Send enquiry <i class="bi bi-arrow-up-right ms-2"></i></button><span id="contactStatus" class="small ms-3"></span></div></div></form></div></div></div></section>
-<section id="itinerary-plans" class="section-space"><div class="container"><div class="section-heading"><div><div class="eyebrow">ROAMINGIQ ITINERARY ACCESS</div><h2>Plan more. <em>Travel better.</em></h2><p>Choose an itinerary search pass. Need a destination not listed in our packages? Send us a custom trip request.</p></div></div><div id="itineraryPlanCards" class="row g-3"><div class="col-12 text-center py-4"><div class="spinner-border text-warning"></div></div></div><div id="itineraryPlanStatus" class="small text-muted mt-3 text-center"></div></div></section>
+<section id="itinerary-plans" class="section-space"><div class="container"><div class="section-heading"><div><div class="eyebrow">ROAMINGIQ ITINERARY ACCESS</div><h2>Plan more. <em>Travel better.</em></h2><p>Explore destinations and essential safety information for free. An active pass unlocks detailed day plans, accommodation and food recommendations, transport guidance, budget planning and personalized AI itineraries. Travel bookings and actual travel costs are separate.</p></div></div><div id="itineraryPlanCards" class="row g-3"><div class="col-12 text-center py-4"><div class="spinner-border text-warning"></div></div></div><div id="itineraryPlanStatus" class="small text-muted mt-3 text-center"></div></div></section>
 <div class="ad-slot-wrap container" data-ad-slot="footer"><div class="ad-label">ADVERTISEMENT</div><div class="ad-slot" id="ad-footer"></div></div>
 </main>
 <footer class="site-footer"><div class="container"><div class="row g-4"><div class="col-lg-5"><a class="navbar-brand brand-lockup text-white" href="#"><span class="brand-mark"><i class="bi bi-compass-fill"></i></span><span data-brand-name>Roaming<span class="brand-iq">IQ</span><small>TRAVEL, YOUR WAY</small></span></a><p class="footer-about mt-3">Thoughtful journeys for curious people. Travel smarter, explore more and make every trip count.</p></div><div class="col-6 col-lg-2"><h6>Discover</h6><a href="#explore">Destinations</a><a href="#trips">Group trips</a><a href="#experiences">Experiences</a></div><div class="col-6 col-lg-2"><h6>RoamingIQ</h6><a href="#partners">Become a partner</a><a href="#app">Add to Home Screen</a><a href="#contact">Contact us</a></div><div class="col-lg-3"><h6>Stay in the loop</h6><p class="footer-about">Fresh escapes and travel inspiration.</p><a class="btn btn-brand rounded-pill" href="https://www.instagram.com/roamingiq.in/" target="_blank" rel="noopener noreferrer">Follow RoamingIQ on Instagram</a></div></div><div class="footer-bottom"><span>© <span id="year"></span> RoamingIQ. All journeys welcome.</span><span><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a class="footer-admin" href="https://roamingiq.in/admin/">Admin portal</a></span></div></div></footer>
