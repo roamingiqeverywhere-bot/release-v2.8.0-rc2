@@ -290,7 +290,9 @@ async def admin_list_destinations(
 
 def _needs_attraction_photo(attraction):
     url = str(attraction.get("image_url") or "").strip()
-    return not url.lower().startswith("https://") or "unsplash" in url.lower()
+    return (not url.lower().startswith("https://") or "unsplash" in url.lower()
+            or attraction.get("image_rights") == "AI_GENERATED"
+            or "/ai-illustrations/" in url.lower())
 
 
 def _photo_fields(attraction):
