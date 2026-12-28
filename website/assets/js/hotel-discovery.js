@@ -146,8 +146,8 @@
   form.addEventListener('submit',e=>{e.preventDefault();load(true);});
   more.addEventListener('click',()=>load(false));
   retry?.addEventListener('click',()=>load(false));
-  popular?.addEventListener('click',e=>{const city=e.target?.closest?.('button[data-city]')?.dataset?.city;if(city){query.value=city;load(true);}});
-  const initial=new URLSearchParams(location.search),initialQuery=initial.get('q');
+  popular?.addEventListener('click',e=>{const city=e.target?.closest?.('button[data-city]')?.dataset?.city;if(city){e.preventDefault?.();query.value=city;load(true);}});
+  const initial=new URLSearchParams(location.search),initialQuery=initial.get('city')||initial.get('q');
   if(category&&['','hotel','hostel','resort','guest_house','other'].includes(initial.get('category')))category.value=initial.get('category');
   if(source&&['all','overture','osm'].includes(initial.get('source')))source.value=initial.get('source');
   if(initialQuery&&initialQuery.length>=2&&initialQuery.length<=160){query.value=initialQuery;load(true);}
