@@ -341,3 +341,37 @@ test("only explicit Razorpay standby can offer an unpaid reservation",async()=>{
  const submit=source.slice(source.indexOf("async function submitBooking("),source.indexOf("async function adminLogin("));
  assert.match(submit,/paymentReady===null[\s\S]*?return;[\s\S]*?!window.confirm[\s\S]*?return;[\s\S]*?customerPost\("\/bookings"/);
 });
+
+test("booking refresh only loads the active pane and preserves the mobile feedback area",()=>{
+ const html=readFileSync(new URL("../../index.html",import.meta.url),"utf8");
+ assert.match(source,/adminTab\(b\.closest\("\.admin-pane"\)/);
+ assert.doesNotMatch(source,/loadAdminOverview\(\);loadHealth\(\);loadAdminBookings/);
+ assert.match(html,/id="bookingFeedback" role="status"[\s\S]*?<table[^>]*>[\s\S]*?id="adminBookings"/);
+ assert.match(source,/if\(version!==bookingVersion\)return/);
+ const activity=html.split('id="activityEditForm"')[1].split('</form>')[0];
+ const offer=html.split('id="packageEditForm"')[1].split('</form>')[0];
+ assert.doesNotMatch(activity,/booking_window_start/);
+ assert.match(offer,/booking_window_start/);
+ assert.match(activity,/ENQUIRY_ONLY/);
+});
+test("dated sessions and four-night prices use bookable inventory",()=>{
+ const sessions=Function(source.slice(source.indexOf("function activitySessions("),source.indexOf("function startActivityBooking("))+";return activitySessions")();
+ const item={available_slots:10,price_inr:100,schedules:["09:00-12:00","2099-02-30","2099-01-01 09:00-12:00","2099-01-01 13:00-12:00"]};
+ assert.deepEqual(sessions(item,"2099-01-01"),["2099-01-01 09:00-12:00"]);
+ assert.deepEqual(sessions({...item,availability_type:"ENQUIRY_ONLY"},"2099-01-01"),[]);
+ const price=Function(source.slice(source.indexOf("function flexiblePrice("),source.indexOf("async function startBooking("))+";return flexiblePrice")();
+ assert.equal(price(4499,"2026-12-31","2027-01-04",4),4499);
+ assert.equal(price(4499,"2026-12-31","2027-01-03",4),3374);
+ assert.equal(price(4499,"2026-12-30","2027-01-04",4),0);
+});
+
+test("Branding verifies preview first and reverts the discovery flag on a failing public check",async()=>{
+ const saveCode=source.slice(source.indexOf("async function saveCheckedBranding("),source.indexOf("async function saveBranding("));
+ const calls=[],key="website_hotel_discovery_enabled",form={dataset:{finder:"off"},elements:{[key]:{checked:true}}};
+ const save=Function("api","setBranding","verifyFinder",saveCode+";return saveCheckedBranding")(
+ async(path,options)=>{assert.equal(path,"/admin/branding");const branding=JSON.parse(options.body);calls.push(branding[key]);return {branding}},
+ ()=>{},async preview=>{calls.push(preview?"preview":"public");if(!preview)throw Error("missing")});
+ await assert.rejects(save({[key]:true},form),/disabled/);
+ assert.deepEqual(calls,["preview",true,"public",false]);
+ assert.equal(form.elements[key].checked,false);
+});

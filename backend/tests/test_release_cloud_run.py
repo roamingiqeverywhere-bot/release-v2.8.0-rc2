@@ -124,3 +124,18 @@ def test_reject_test_keys_before_staging():
         with pytest.raises(RuntimeError, match="Test credentials"):
             deploy.release("0123456789", "/src", bind=True)
         run.assert_not_called()
+
+
+def test_finder_route_must_exist_even_when_disabled():
+    import io
+    from urllib.error import HTTPError
+    for status,detail in [(404,"Not Found"),(503,"Database unavailable"),(503,"Hotel discovery is not enabled yet.")]:
+        response=HTTPError("https://tag",status,"",{},io.BytesIO(deploy.json.dumps({"detail":detail}).encode()))
+        with patch.object(deploy,"urlopen",side_effect=response):
+            if detail=="Hotel discovery is not enabled yet.":
+                deploy.check_directory("https://tag",{})
+            else:
+                with pytest.raises(HTTPError):
+                    deploy.check_directory("https://tag",{})
+    with pytest.raises(RuntimeError):
+        deploy.check_directory("https://tag",{"website_hotels_enabled":True})

@@ -32,6 +32,12 @@ from ...core.cache import cache
 
 router = APIRouter(prefix="/activities", tags=["Activities & Experiences"])
 
+def _audit_activity(c, actor, event, key):
+    c.execute("""INSERT INTO security_audit_logs(timestamp,event_type,user_id,actor_role,target_resource_id,status,details)
+        VALUES (?,?,?,?,?,'SUCCESS','Activity catalogue update')""",
+        (time.time(), event, actor.get("user_id") or actor.get("operator_id"), actor.get("role"), key))
+
+
 def _service_is_enabled(c, service_key: str, default: bool = True) -> bool:
     """Read shared catalogue visibility; missing settings preserve legacy availability."""
     row = c.execute("SELECT value_json FROM platform_settings WHERE key='service_availability'").fetchone()
@@ -46,17 +52,25 @@ def _service_is_enabled(c, service_key: str, default: bool = True) -> bool:
     return default
 
 
+def valid_session(value: str) -> bool:
+    from datetime import datetime, timedelta, timezone
+    import re
+    raw = str(value or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}-\d{2}:\d{2})?", raw):
+        return False
+    try:
+        local = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+        if len(raw) == 10:
+            return date_type.fromisoformat(raw) >= local.date()
+        start = datetime.fromisoformat(raw[:16]).replace(tzinfo=local.tzinfo)
+        end = datetime.fromisoformat(raw[:11] + raw[17:]).replace(tzinfo=local.tzinfo)
+        return local < start < end
+    except ValueError:
+        return False
+
+
 def _has_future_activity_schedule(values: Optional[List[str]]) -> bool:
-    """Only publish customer-bookable activities that have a real future ISO date."""
-    for value in values or []:
-        raw = str(value or "").strip()
-        try:
-            scheduled_date = date_type.fromisoformat(raw[:10])
-        except (TypeError, ValueError):
-            continue
-        if scheduled_date >= date_type.today():
-            return True
-    return False
+    return any(valid_session(v) for v in values or [])
 
 
 class ActivityCreateRequest(BaseModel):
@@ -269,9 +283,9 @@ async def create_activity(req: ActivityCreateRequest, current_user: dict = Depen
             raise HTTPException(status_code=422, detail="A published activity needs a description and a positive price.")
         if not str(req.image_url or "").strip().lower().startswith("https://"):
             raise HTTPException(status_code=422, detail="A published activity needs a secure HTTPS image URL.")
-        if int(req.available_slots or 0) < 1:
+        if req.availability_type != "ENQUIRY_ONLY" and int(req.available_slots or 0) < 1:
             raise HTTPException(status_code=422, detail="A published activity needs at least one available slot.")
-        if not _has_future_activity_schedule(req.schedules):
+        if req.availability_type != "ENQUIRY_ONLY" and not _has_future_activity_schedule(req.schedules):
             raise HTTPException(status_code=422, detail="A published activity needs at least one future schedule date in YYYY-MM-DD format.")
 
     act_id = f"act_{uuid.uuid4().hex[:8]}"
@@ -295,6 +309,7 @@ async def create_activity(req: ActivityCreateRequest, current_user: dict = Depen
             json.dumps(req.schedules), activity_status, now, now
         ))
         cache.clear()
+        _audit_activity(c,current_user,"ACTIVITY_CREATED",act_id)
         return {"status": "SUCCESS", "activity_id": act_id, "message": "Activity created"}
 
 @router.put("/{activity_id}", dependencies=[Depends(get_current_user)])
@@ -335,13 +350,15 @@ async def update_activity(activity_id: str, req: ActivityUpdateRequest, current_
         if req.is_group_booking is not None: updates.append("is_group_booking = ?"); params.append(int(req.is_group_booking))
         if req.is_standalone is not None: updates.append("is_standalone = ?"); params.append(int(req.is_standalone))
         if req.linked_package_id is not None: updates.append("linked_package_id = ?"); params.append(req.linked_package_id)
+        if not is_admin and req.availability_type is not None and req.availability_type != row["availability_type"]:
+            raise HTTPException(status_code=403, detail="Only an administrator can change booking mode.")
         if req.availability_type is not None: updates.append("availability_type = ?"); params.append(req.availability_type)
         if req.available_slots is not None: updates.append("available_slots = ?"); params.append(req.available_slots)
         if req.schedules is not None: updates.append("schedules_json = ?"); params.append(json.dumps(req.schedules))
         if req.status is not None:
             requested_status = str(req.status).strip().upper()
-            if requested_status not in ("DRAFT", "PUBLISHED"):
-                raise HTTPException(status_code=422, detail="Activity status must be DRAFT or PUBLISHED.")
+            if requested_status not in ("DRAFT", "PUBLISHED", "ARCHIVED"):
+                raise HTTPException(status_code=422, detail="Invalid activity status.")
             if not is_admin and requested_status == "PUBLISHED":
                 requested_status = "DRAFT"
             updates.append("status = ?"); params.append(requested_status)
@@ -364,17 +381,21 @@ async def update_activity(activity_id: str, req: ActivityUpdateRequest, current_
                     raise HTTPException(status_code=422, detail="A published activity needs a description and a positive price.")
                 if not str(final_image or "").strip().lower().startswith("https://"):
                     raise HTTPException(status_code=422, detail="A published activity needs a secure HTTPS image URL.")
-                if int(final_slots or 0) < 1:
+                enquiry = (req.availability_type or row["availability_type"]) == "ENQUIRY_ONLY"
+                if not enquiry and int(final_slots or 0) < 1:
                     raise HTTPException(status_code=422, detail="A published activity needs at least one available slot.")
                 final_schedules = req.schedules if req.schedules is not None else json.loads(row["schedules_json"] or "[]")
-                if not _has_future_activity_schedule(final_schedules):
+                if not enquiry and not _has_future_activity_schedule(final_schedules):
                     raise HTTPException(status_code=422, detail="A published activity needs at least one future schedule date in YYYY-MM-DD format.")
 
+        if not is_admin and req.status is None and updates:
+            updates.append("status = 'DRAFT'")
         if updates:
             updates.append("updated_at = ?")
             params.append(time.time())
             params.append(activity_id)
             c.execute(f"UPDATE activities SET {', '.join(updates)} WHERE id = ?", params)
+            _audit_activity(c,current_user,"ACTIVITY_UPDATED",activity_id)
             cache.clear()
 
         return {"status": "SUCCESS", "message": "Activity updated successfully"}
@@ -398,6 +419,7 @@ async def delete_activity(activity_id: str, current_user: dict = Depends(get_cur
             if role != "OPERATOR" or op_type != "STAYS_PROVIDER" or row["operator_id"] != op_id:
                 raise HTTPException(status_code=403, detail="Access denied: You do not own this activity.")
 
-        c.execute("DELETE FROM activities WHERE id = ?", (activity_id,))
+        c.execute("UPDATE activities SET status='ARCHIVED',updated_at=? WHERE id=?", (time.time(),activity_id))
+        _audit_activity(c,current_user,"ACTIVITY_ARCHIVED",activity_id)
         cache.clear()
-        return {"status": "SUCCESS", "message": "Activity deleted"}
+        return {"status": "SUCCESS", "message": "Activity archived"}

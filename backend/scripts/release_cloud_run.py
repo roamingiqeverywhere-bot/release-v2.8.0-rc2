@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 from urllib.request import urlopen
+from urllib.error import HTTPError
 
 PROJECT = "gen-lang-client-0216358619"
 SERVICE = "roamingiq-backend"
@@ -35,6 +36,22 @@ def serving(service):
     return live[0]["revisionName"]
 
 
+def check_directory(url, branding):
+    require(not branding.get("website_hotels_enabled") and not branding.get("website_stays_enabled"),
+            "Standalone hotel booking must stay disabled")
+    enabled = branding.get("website_hotel_discovery_enabled") is True
+    try:
+        with urlopen(url + "/api/v1/hotel-discovery?q=Pune&limit=2", timeout=15) as response:
+            results = json.load(response)["results"]
+    except HTTPError as exc:
+        if not enabled and exc.code == 503 and json.load(exc).get("detail") == "Hotel discovery is not enabled yet.":
+            return
+        raise
+    require(enabled and results and all(row["booking_supported"] is False and
+            row["availability_state"] == "NOT_VERIFIED" for row in results),
+            "Unexpected hotel discovery state")
+
+
 def check(url, revision, bind=False):
     def get(path):
         with urlopen(url + path, timeout=15) as response:
@@ -45,6 +62,7 @@ def check(url, revision, bind=False):
     require(health.get("revision") == revision and health["ready"] is True
             and health["environment"] == "production" and db["active_engine"] == "postgresql"
             and db["connected"] is True, "Wrong revision or database unavailable")
+    check_directory(url, get("/api/v1/admin/branding/public")["branding"])
     status = get("/api/v1/payments/credentials-status")
     require(status["gateway"] == "RAZORPAY" and status["checkout_enabled"] is False,
             "Expected paused Razorpay checkout")

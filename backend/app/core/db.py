@@ -1,4 +1,5 @@
 import contextlib
+import threading
 import hashlib
 import json
 import os
@@ -201,6 +202,7 @@ def seed_fresh_start_destinations(c) -> int:
         inserted += 1
     return inserted
 
+_engine_lock = threading.Lock()
 _sa_engines: Dict[str, Any] = {}
 _custom_postgres_factory: Optional[Callable[[str], Any]] = None
 
@@ -537,34 +539,25 @@ def _open_postgres_connection(db_url: str) -> PostgresDBAPIConnectionAdapter:
 
     if HAS_SQLALCHEMY and sa_create_engine is not None:
         try:
-            engine = _sa_engines.get(norm_url)
-            if engine is None:
-                engine = sa_create_engine(
-                    norm_url,
-                    pool_pre_ping=True,
-                    pool_recycle=300,
-                    pool_size=5,
-                    max_overflow=10,
-                    connect_args={"connect_timeout": 15}
-                )
-                _sa_engines[norm_url] = engine
-            # Retry connection attempt for serverless cold-start scale-to-zero wake up
-            raw_conn = None
-            last_err = None
-            for attempt in range(3):
-                try:
-                    raw_conn = engine.raw_connection()
-                    break
-                except Exception as conn_err:
-                    last_err = conn_err
-                    if attempt < 2 and any(k in str(conn_err).lower() for k in ("timeout", "connection", "cold", "closed", "reset")):
-                        time.sleep(1.0)
-            if raw_conn is not None:
+            # Concurrent cold requests must share one bounded pool per DSN.
+            with _engine_lock:
+                engine = _sa_engines.get(norm_url)
+                if engine is None:
+                    engine = sa_create_engine(
+                        norm_url, pool_pre_ping=True, pool_recycle=300,
+                        pool_size=5, max_overflow=5, pool_timeout=4,
+                        pool_use_lifo=True, connect_args={"connect_timeout": 8},
+                    )
+                    _sa_engines[norm_url] = engine
+            raw_conn = engine.raw_connection()
+            try:
                 return PostgresDBAPIConnectionAdapter(raw_conn)
-            if last_err:
-                raise last_err
+            except Exception:
+                raw_conn.close()
+                raise
         except Exception as exc:
-            errors.append(f"SQLAlchemy: {exc}")
+            # Do not multiply connection attempts or bypass a saturated pool.
+            raise DatabaseConfigurationError("PostgreSQL pool unavailable") from exc
 
     for driver_name in ("psycopg", "psycopg2"):
         try:
@@ -664,6 +657,14 @@ def validate_database_engine() -> Dict[str, Any]:
         "durable_across_restarts": False,
         "ready": True,
     }
+
+
+async def probe_database():
+    # Injected DB-API factories can own a thread-affine connection.
+    if _custom_postgres_factory is not None:
+        return get_database_status()
+    import asyncio
+    return await asyncio.to_thread(get_database_status)
 
 
 def get_database_status() -> dict:

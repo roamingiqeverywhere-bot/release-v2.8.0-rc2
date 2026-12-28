@@ -154,7 +154,7 @@ async def get_admin_status(
             "active_model": settings.GEMINI_MODEL,
             "fallback_mode": "DETERMINISTIC_HYBRID_ACTIVE" if not settings.GEMINI_API_KEY else "READY"
         },
-        "database": get_database_status(),
+        "database": {k: v for k, v in (await asyncio.to_thread(get_database_status)).items() if k not in ("error", "sqlite_path")},
         "firestore_mirror": firestore_sync.get_status(),
         "cache_stats": cache.stats(),
         "prompt_version": settings.PROMPT_VERSION,
@@ -175,6 +175,53 @@ def _read_list_admin_bookings(limit, offset):
             (safe_limit, safe_offset),
         ).fetchall()
     return [dict(r) for r in rows]
+
+@router.get("/bookings/page", dependencies=[Depends(require_admin_permission("bookings.read"))])
+def booking_page(q: str = "", status: str = "", travel: str = "", sort: str = "recent",
+                 limit: int = 25, offset: int = 0):
+    # Preserve /bookings and its array response for existing clients.
+    orders = {"recent": "created_at DESC", "oldest": "created_at ASC",
+              "travel": "date ASC", "amount": "amount_paid_inr DESC"}
+    groups = {
+        "PENDING": ("PENDING", "REQUESTED", "PENDING_OPERATOR_CONFIRMATION", "ACCEPTED",
+                    "PAYMENT_PENDING", "AWAITING_UPI_VERIFICATION"),
+        "CONFIRMED": ("CONFIRMED", "PAID"), "CANCELLED": ("CANCELLED", "REJECTED"),
+        "FAILED": ("PAYMENT_FAILED", "PAYMENT_REJECTED", "FAILED", "EXPIRED"),
+        "REFUNDED": ("REFUNDED",), "REFUND_PENDING": ("REFUND_PENDING",),
+    }
+    if (sort not in orders or status and status not in groups or len(q) > 120
+            or not 1 <= limit <= 100 or offset < 0):
+        raise HTTPException(status_code=422, detail="Invalid booking filters")
+    clauses, args = [], []
+    if q.strip():
+        fields = ("id", "reference_number", "guest_name", "user_id", "item_title", "date")
+        clauses.append("(" + " OR ".join(f"LOWER({f}) LIKE ? ESCAPE '!'" for f in fields) + ")")
+        term = q.strip().lower().replace("!", "!!").replace("%", "!%").replace("_", "!_")
+        args.extend(["%" + term + "%"] * len(fields))
+    if travel:
+        clauses.append("date=?")
+        args.append(travel)
+    if status:
+        clauses.append("status IN (" + ",".join("?" for _ in groups[status]) + ")")
+        args.extend(groups[status])
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    with connect() as c:
+        rows = c.execute("""SELECT id,reference_number,guest_name,item_title,category,status,date,
+            checkout_date,passenger_count,amount_paid_inr,payment_mode,created_at
+            FROM bookings""" + where + " ORDER BY " + orders[sort] + ", id ASC LIMIT ? OFFSET ?",
+            tuple(args + [limit + 1, offset])).fetchall()
+    return {"bookings": [dict(row) for row in rows[:limit]], "more": len(rows) > limit}
+
+
+@router.get("/bookings/{booking_id}/history", dependencies=[Depends(require_admin_permission("bookings.read"))])
+def booking_history(booking_id: str):
+    with connect() as c:
+        history = c.execute("""SELECT timestamp,event_type,status FROM security_audit_logs
+            WHERE target_resource_id=? ORDER BY timestamp DESC LIMIT 100""", (booking_id,)).fetchall()
+        orders = c.execute("""SELECT order_id, payment_id, status, created_at FROM payment_orders
+            WHERE booking_id=? ORDER BY created_at DESC LIMIT 50""", (booking_id,)).fetchall()
+    return {"events": [dict(row) for row in history], "payments": [dict(row) for row in orders]}
+
 
 @router.get("/users", dependencies=[Depends(require_admin_permission("users.read"))])
 async def list_users():
@@ -413,6 +460,7 @@ def _read_get_admin_dashboard_summary():
         counts = c.execute("""
             SELECT (SELECT COUNT(*) FROM users) AS users_count,
                    COUNT(*) AS bookings_count,
+                   COUNT(CASE WHEN status IN ('REQUESTED','PENDING_OPERATOR_CONFIRMATION','ACCEPTED','PAYMENT_PENDING','PENDING','AWAITING_UPI_VERIFICATION') THEN 1 END) AS pending_count,
                    COUNT(CASE WHEN status IN ('CONFIRMED', 'PAID') THEN 1 END) AS confirmed_count,
                    (SELECT COUNT(*) FROM operators WHERE status='APPROVED') AS operators_count
             FROM bookings
@@ -421,22 +469,31 @@ def _read_get_admin_dashboard_summary():
         total_bookings = int(counts["bookings_count"])
         confirmed_bookings = int(counts["confirmed_count"])
         approved_operators = int(counts["operators_count"])
-        verified_ledger_credits = 0
+        extra = {}
         try:
-            row = c.execute(
-                "SELECT COALESCE(SUM(amount_inr), 0) AS total FROM financial_ledger WHERE transaction_type='CREDIT'"
-            ).fetchone()
-            verified_ledger_credits = int((row["total"] if row and "total" in row.keys() else row[0]) or 0)
+            extra = dict(c.execute("""
+                SELECT (SELECT COUNT(*) FROM packages WHERE status='PUBLISHED') AS published_packages,
+                  (SELECT COUNT(*) FROM activities WHERE status='PUBLISHED') AS published_activities,
+                  (SELECT COUNT(*) FROM operators) AS registered_operators,
+                  (SELECT COUNT(*) FROM support_threads WHERE status='OPEN') AS open_threads,
+                  (SELECT COUNT(*) FROM user_subscriptions WHERE status='ACTIVE' AND expires_at>?) AS active_passes,
+                  (SELECT COUNT(*) FROM payment_orders WHERE status='FAILED') AS failed_orders,
+                  (SELECT COALESCE(SUM(amount_paise),0) FROM payment_orders WHERE status='CAPTURED'
+                   AND verified_at IS NOT NULL AND gateway='RAZORPAY' AND currency='INR' AND mode='PRODUCTION') AS live_paise,
+                  (SELECT COALESCE(SUM(amount_inr),0) FROM financial_ledger WHERE transaction_type='CREDIT') AS credits
+            """, (time.time(),)).fetchone())
         except Exception:
-            # Ledger data is optional for the dashboard; core business counts
-            # remain available without fabricating a financial total.
-            verified_ledger_credits = 0
+            # Older schemas may lack these modules. Never report missing metrics as zero.
+            extra = {"metrics_unavailable": True}
+        verified_ledger_credits = extra.pop("credits", None)
     return {
         "total_registered_users": total_users,
         "total_bookings_count": total_bookings,
         "confirmed_bookings_count": confirmed_bookings,
         "active_verified_operators": approved_operators,
         "ledger_credit_total_inr": verified_ledger_credits,
+        **extra,
+        "pending_bookings": int(counts["pending_count"]),
         "summary_source": "read_only_database_aggregates",
     }
 
@@ -1501,25 +1558,27 @@ async def approve_or_reject_operator_bus_schedule(
 
 @router.get("/monitoring/summary", dependencies=[Depends(require_admin_permission("reports.operational.read"))])
 async def admin_monitoring_summary():
-    start_t = time.time()
-    db_ready = is_database_ready()
-    latency_ms = round((time.time() - start_t) * 1000, 2)
-    db_status = get_database_status()
-    now = time.time()
+    return await asyncio.to_thread(_monitoring_snapshot)
+
+
+def _monitoring_snapshot():
+    start_t = time.monotonic()
     with connect() as c:
-        total_bookings = c.execute("SELECT COUNT(*) FROM bookings").fetchone()[0]
-        pending_payments = c.execute(
-            "SELECT COUNT(*) FROM direct_upi_transactions WHERE UPPER(verification_status) IN ('PENDING_VERIFICATION', 'MANUAL_REVIEW', 'INITIATED')"
-        ).fetchone()[0]
-        failed_payments = c.execute(
-            "SELECT COUNT(*) FROM direct_upi_transactions WHERE UPPER(verification_status) IN ('FAILED', 'CANCELLED', 'EXPIRED')"
-        ).fetchone()[0]
-        unverified_bookings = c.execute(
-            "SELECT COUNT(*) FROM bookings WHERE UPPER(status) IN ('AWAITING_UPI_VERIFICATION', 'PAYMENT_PENDING', 'PAYMENT_FAILED')"
-        ).fetchone()[0]
-        active_alerts = c.execute(
-            "SELECT COUNT(*) FROM system_alerts WHERE UPPER(status) != 'RESOLVED'"
-        ).fetchone()[0]
+        counts = c.execute("""
+            SELECT COUNT(*) AS bookings,
+                COUNT(CASE WHEN status IN ('AWAITING_UPI_VERIFICATION','PAYMENT_PENDING','PAYMENT_FAILED') THEN 1 END) AS unverified,
+                (SELECT COUNT(*) FROM payment_orders WHERE gateway='RAZORPAY' AND status IN ('CREATED','PENDING','AUTHORIZED')) AS pending_count,
+                (SELECT COUNT(*) FROM payment_orders WHERE gateway='RAZORPAY' AND status='FAILED') AS failed_count,
+                (SELECT COUNT(*) FROM system_alerts WHERE UPPER(status)!='RESOLVED') AS alerts
+            FROM bookings
+        """).fetchone()
+        db_status = {"active_engine":getattr(c,"dialect","sqlite"),"connected":True,"ready":True}
+    latency_ms = round((time.monotonic()-start_t)*1000,2)
+    db_ready = True
+    now = time.time()
+    total_bookings, pending_payments, failed_payments, unverified_bookings, active_alerts = (
+        counts[k] for k in ("bookings","pending_count","failed_count","unverified","alerts")
+    )
     return {
         "status": "SUCCESS",
         "service_status": "OPERATIONAL" if db_ready else "DEGRADED",

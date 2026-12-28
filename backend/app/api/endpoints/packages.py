@@ -26,7 +26,7 @@ except ImportError:
         def dict(self):
             return self.__dict__
 
-from ...core.db import connect
+from ...core.db import connect, lock_row_clause
 from ...core.auth import get_current_user, check_owner_or_admin, require_admin_key, HTTPException, log_security_event_strict
 from ...core.admin_permissions import assert_admin_actor_permission
 from ...core.cache import cache
@@ -69,11 +69,11 @@ def _package_booking_state(c, package_id: str, departures):
     }
 
 
-def _get_package_booking_window(c, package_id: str):
+def _get_package_booking_window(c, package_id: str, *, lock=False):
     """Read a package's optional flexible window; tolerate databases awaiting migration 017."""
     try:
         row = c.execute(
-            "SELECT window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?",
+            "SELECT window_start_date, window_end_date, available_slots, total_capacity, status FROM package_booking_windows WHERE package_id=?" + (lock_row_clause(c) if lock else ""),
             (package_id,),
         ).fetchone()
     except Exception as exc:
@@ -388,7 +388,7 @@ async def get_package_manage_detail(
         if is_admin:
             assert_admin_actor_permission(current_user, "catalog.read")
             assert_admin_actor_permission(current_user, "catalog.manage")
-        elif role != "OPERATOR" or str(package.get("operator_id") or "") != operator_id:
+        elif role != "OPERATOR" or not operator_id or str(package.get("operator_id") or "") != operator_id:
             raise HTTPException(status_code=403, detail="Only the package owner or an administrator can view this draft")
         departures = c.execute(
             "SELECT id, departure_date, available_slots, total_capacity, status FROM package_departures WHERE package_id=? ORDER BY departure_date",
@@ -434,8 +434,10 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
     op_type = current_user.get("operator_type") or ""
     op_business_name = current_user.get("business_name") or current_user.get("full_name") or "RoamingIQ Partner"
 
-    if not is_admin:
-        if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER":
+    if is_admin:
+        assert_admin_actor_permission(current_user, "catalog.manage")
+    else:
+        if role != "OPERATOR" or not op_id or op_type != "PACKAGE_PROVIDER":
             raise HTTPException(status_code=403, detail="Only Package Providers and Administrators can manage packages.")
 
     target_op_id = (req.operator_id if (is_admin and req.operator_id) else op_id)
@@ -464,7 +466,6 @@ async def create_package(req: PackageCreateRequest, current_user: dict = Depends
                 raise HTTPException(status_code=422, detail="Flexible booking window must be in the future and long enough for the package duration.")
         if not req.itinerary:
             raise HTTPException(status_code=422, detail="Add the day-wise itinerary before publishing this package.")
-        from datetime import date as date_type
         for value in req.departure_dates:
             try:
                 date_type.fromisoformat(str(value))
@@ -550,7 +551,7 @@ async def duplicate_package(package_id: str, current_user: dict = Depends(get_cu
 
 
         if not is_admin:
-            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
+            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or not op_id or orig.get("operator_id") != op_id:
                 raise HTTPException(status_code=403, detail="Permission denied to duplicate this package.")
 
         new_id = f"pkg_{uuid.uuid4().hex[:8]}"
@@ -593,13 +594,13 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
     op_type = current_user.get("operator_type") or ""
 
     with connect() as c:
-        row = c.execute("SELECT * FROM packages WHERE id = ?", (package_id,)).fetchone()
+        row = c.execute("SELECT * FROM packages WHERE id = ?"+lock_row_clause(c), (package_id,)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Package not found")
         orig = dict(row)
 
         if not is_admin:
-            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
+            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or not op_id or orig.get("operator_id") != op_id:
                 raise HTTPException(status_code=403, detail="Permission denied to edit this package.")
         if is_admin and str(req.status or "").strip().upper() == "PUBLISHED":
             today_text = date_type.today().isoformat()
@@ -610,7 +611,7 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                    LIMIT 1""",
                 (package_id, today_text),
             ).fetchone()
-            existing_window = _get_package_booking_window(c, package_id)
+            existing_window = _get_package_booking_window(c, package_id, lock=True)
             requested_window = bool(req.booking_window_start and req.booking_window_end and int(req.booking_window_capacity or 0) > 0)
             existing_window_ready = bool(existing_window and str(existing_window.get("status") or "").upper() == "AVAILABLE" and int(existing_window.get("available_slots") or 0) > 0)
             if not existing_future and not _has_future_departure_dates(req.departure_dates) and not requested_window and not existing_window_ready:
@@ -699,7 +700,6 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                 if not value or value in existing:
                     continue
                 try:
-                    from datetime import date as date_type
                     date_type.fromisoformat(value)
                 except ValueError:
                     raise HTTPException(status_code=422, detail=f"Invalid departure date: {value}")
@@ -710,7 +710,7 @@ async def update_package(package_id: str, req: PackageUpdateRequest, current_use
                     (f"dep_{package_id}_{uuid.uuid4().hex[:8]}", package_id, value, capacity, capacity),
                 )
         if is_admin and any(value is not None for value in (req.booking_window_start, req.booking_window_end, req.booking_window_capacity)):
-            existing_window = _get_package_booking_window(c, package_id)
+            existing_window = _get_package_booking_window(c, package_id, lock=True)
             start_value = str(req.booking_window_start if req.booking_window_start is not None else (existing_window or {}).get("window_start_date") or "").strip()
             end_value = str(req.booking_window_end if req.booking_window_end is not None else (existing_window or {}).get("window_end_date") or "").strip()
             try:
@@ -852,7 +852,7 @@ async def delete_package(package_id: str, current_user: dict = Depends(get_curre
         orig = dict(row)
 
         if not is_admin:
-            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or (orig.get("operator_id") and orig.get("operator_id") != op_id):
+            if role != "OPERATOR" or op_type != "PACKAGE_PROVIDER" or not op_id or orig.get("operator_id") != op_id:
                 raise HTTPException(status_code=403, detail="Permission denied to archive this package.")
 
         c.execute("UPDATE packages SET status = 'ARCHIVED', updated_at = ? WHERE id = ?", (time.time(), package_id))

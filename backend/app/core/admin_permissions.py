@@ -8,7 +8,8 @@ except ImportError:
             super().__init__(detail); self.status_code=status_code; self.detail=detail
     def Depends(dependency=None): return dependency
 from .admin_rbac import has_admin_permission
-from .auth import require_admin_key, log_security_event
+import asyncio
+from .auth import VerifiedStaff, require_admin_key, log_security_event
 
 def _actor_id(auth: Dict[str, Any]) -> str:
     actor = auth.get("sub") or auth.get("user_id")
@@ -55,6 +56,9 @@ def assert_admin_actor_permission(actor: Dict[str, Any], permission: str) -> boo
 
 def require_superadmin():
     async def guard(admin_auth: Dict[str, Any] = Depends(require_admin_key)):
+        return await asyncio.to_thread(check, admin_auth)
+
+    def check(admin_auth):
         actor_id = _actor_id(admin_auth)
         try:
             from .db import connect
@@ -74,7 +78,12 @@ def require_admin_permission(permission: str):
         raise ValueError("A non-empty permission key is required")
     permission = permission.strip()
     async def guard(admin_auth: Dict[str, Any] = Depends(require_admin_key)):
+        return await asyncio.to_thread(check, admin_auth)
+
+    def check(admin_auth):
         actor_id = _actor_id(admin_auth)
+        if isinstance(admin_auth, VerifiedStaff) and has_admin_permission(admin_auth["role"], permission):
+            return {**admin_auth, "user_id": actor_id, "permission": permission}
         try:
             from .db import connect
             with connect() as c:
