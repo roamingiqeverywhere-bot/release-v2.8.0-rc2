@@ -1667,6 +1667,16 @@ function init(){
  try{state.adsAccepted=localStorage.getItem("ri_ads_consent")==="accepted"}catch{state.adsAccepted=false}
  $("#tripGrid")?.addEventListener("click",event=>{if(event.target.closest("#retryPackages")){tripCacheUntil=0;loadPackages()}});
  const params=new URLSearchParams(location.search);
+ // Resolve the admin-controlled links independently of catalogue pagination.
+ loadBranding();
+ const menu=$("#mainNav");
+ menu?.addEventListener("click",event=>{
+  const link=event.target.closest('a[href^="#"]');
+  if(!link||!menu.classList.contains("show")||!window.bootstrap?.Collapse)return;
+  const section=document.getElementById(link.hash.slice(1));
+  if(section)menu.addEventListener("hidden.bs.collapse",()=>section.scrollIntoView(),{once:true});
+  bootstrap.Collapse.getOrCreateInstance(menu,{toggle:false}).hide();
+ });
  const catalogueReady=warmGuides();
  const initialPackages=loadPackages();
  if(!CFG.previewMode&&params.get("package"))initialPackages.then(()=>{
@@ -1680,9 +1690,8 @@ function init(){
  loadWhenNear("#travel-services",()=>loadServiceDirectory("activities"));
  // Avoid competing with the first catalogue and booking requests during a cold start.
  Promise.allSettled([catalogueReady,initialPackages]).then(async()=>{
-  try{state.services=await readModules();applyWebsiteFeatureFlags(state.branding||{})}
+  try{state.services=await readModules();applyWebsiteFeatureFlags(state.branding||{});if(state.branding)renderAds()}
   catch{console.warn("Service settings unavailable")}
-  await loadBranding();
  });
 }
 document.addEventListener("DOMContentLoaded",init);

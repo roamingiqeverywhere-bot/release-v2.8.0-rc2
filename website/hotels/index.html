@@ -7,14 +7,14 @@
   <title>Find hotels across India | RoamingIQ</title>
   <meta name="description" content="Discover mapped hotels, hostels and resorts across India, compare planning budgets and contact properties directly.">
   <link rel="icon" href="/icons/roamingiq.svg">
-  <link rel="stylesheet" href="/assets/css/hotel-discovery.css?v=2">
+  <link rel="stylesheet" href="/assets/css/hotel-discovery.css?v=3">
   <script src="/assets/js/config.js"></script>
-  <script src="/assets/js/hotel-discovery.js?v=2" defer></script>
+  <script src="/assets/js/hotel-discovery.js?v=3" defer></script>
 </head>
 <body>
   <header class="hotel-head">
     <a href="/" class="brand" aria-label="RoamingIQ home">Roaming<span>IQ</span></a>
-    <nav aria-label="Main navigation"><a href="/" class="home-link">Home</a><a href="/#trips" class="nav-package">Explore packages <span aria-hidden="true">↗</span></a></nav>
+    <nav aria-label="Main navigation"><a href="/" class="home-link">Home</a><a href="/#trips" class="nav-package">Packages</a><a href="/#travel-services" class="nav-package">Activities</a></nav>
   </header>
   <main>
     <section class="hero-wrap">
@@ -22,13 +22,13 @@
         <div class="hero-copy">
           <span class="eyebrow"><span class="live-dot" aria-hidden="true"></span> FREE HOTEL FINDER · INDIA</span>
           <h1>Find your <em>perfect stay.</em></h1>
-          <p>Search real hotel locations across India, discover hostels and resorts, and contact properties directly.</p>
-          <div class="hero-badges"><span>✓ Real mapped locations</span><span>✓ Free to explore</span><span>✓ No hotel checkout</span></div>
+          <p>Explore hotels, hostels and resorts across India. Compare indicative budgets before you call.</p>
+          <div class="hero-badges"><span>✓ Real mapped locations</span><span>✓ Free to explore</span><span>✓ Contact properties directly</span></div>
         </div>
         <form id="hotel-form">
-          <label for="hotel-query">Where are you heading?</label>
+          <label for="hotel-query">City, state, hotel name or PIN code</label>
           <div class="search-row">
-            <div class="search-input"><span aria-hidden="true">⌖</span><input id="hotel-query" name="q" minlength="2" maxlength="160" required placeholder="City, area, hotel name or PIN code" autocomplete="off" enterkeyhint="search"></div>
+            <div class="search-input"><span aria-hidden="true">⌖</span><input id="hotel-query" name="q" minlength="2" maxlength="160" required placeholder="e.g. Pune or 411001" autocomplete="off" enterkeyhint="search"></div>
             <button type="submit" id="hotel-submit">Find stays <span aria-hidden="true">→</span></button>
           </div>
           <div class="filters">
@@ -44,7 +44,7 @@
       <details class="notice" open><summary>Know before you go</summary><p>Open-data locations may include duplicates. Opening status, room availability, taxes and rates are not confirmed. All displayed ranges are India-wide planning budgets, not a quote for the listed property. Contact the property directly.</p></details>
       <div class="status-row"><p id="hotel-status" role="status" aria-live="polite">Enter a city or accommodation name to begin.</p><button id="hotel-retry" type="button" class="secondary" hidden>Try again</button></div>
       <div class="cards" id="hotel-cards"></div>
-      <div class="more-wrap"><button id="hotel-more" type="button" class="secondary" hidden>Load more stays</button></div>
+      <div class="more-wrap"><span id="hotel-page-status" role="status"></span><button id="hotel-more" type="button" class="secondary" hidden>Load more stays</button></div>
     </section>
   </main>
   <footer>
