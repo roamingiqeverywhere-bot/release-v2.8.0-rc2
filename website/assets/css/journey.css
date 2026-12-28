@@ -198,5 +198,113 @@ body #itineraryPlanCards .display-6{color:var(--ri-orange-deep)}
 #journeyPage .g-dock{bottom:max(10px,env(safe-area-inset-bottom))}
 @media(max-width:900px){#journeyPage .g-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:600px){body .ri-detail-topbar{padding:10px 8px}body .ri-detail-heading h4{font-size:1rem}body .ri-detail-bottom{flex-wrap:wrap}body .ri-detail-bottom .btn{flex:1;min-width:140px}body #accountContent{padding:12px}body #adminModal .admin-card{padding:14px}.g-pass-benefits{gap:6px}.g-pass-benefits span{font-size:.78rem;padding:8px}#journeyPage .g-dock{gap:6px;width:96%}#journeyPage .g-dock a{font-size:clamp(10px,2.7vw,13px);padding-inline:5px;min-width:0;overflow-wrap:anywhere}}
+/* Customer, partner and staff interfaces share the same spacing and type scale. */
+body{font-family:"DM Sans",system-ui,sans-serif;--ri-surface:#fff;--ri-linen:#fff5e9;--ri-radius:24px}
+body :is(h1,h2,h3,h4,h5,.g-brand){font-family:Manrope,"DM Sans",system-ui,sans-serif;line-height:1.16}
+body :is(.eyebrow,.g-kicker){letter-spacing:.12em;font-size:.73rem;font-weight:800}
+body :is(.form-control,.form-select,textarea):focus{border-color:#087262;box-shadow:0 0 0 4px #08726218}
+body :is(.btn,.nav-link,.form-label,.primary-action){font-weight:700}
+body .section-space{padding-block:clamp(40px,6vw,90px)}
+body .section-heading{gap:16px;flex-wrap:wrap;margin-bottom:24px}
+body .section-heading>div{min-width:0}
+body .section-heading em{font-style:normal;color:var(--sun)}
+body #home .light-eyebrow{display:inline-flex;gap:9px;align-items:center;border:1px solid #ffffff80;background:#092a2c70;color:#fff;border-radius:24px;padding:8px 15px;font-size:.7rem}
+#home #heroTitle{font-size:clamp(2.55rem,6.2vw,5.5rem)!important;line-height:1.03;letter-spacing:-.052em}
+#home #heroTitle em{font-style:normal;color:#ffc084!important}
+body #home #tripSearchForm{background:white;padding:7px 8px 7px 15px;border-radius:20px;box-shadow:0 12px 36px #02281f40}
+body #home #destinationSearch{color:#193336;font-size:1rem;min-width:0}
+body #home .hero-ctas{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-width:660px}
+body #home .hero-ctas a{padding:12px 5px;min-height:64px;flex-direction:column;gap:5px;font-size:.88rem;text-align:center}
+body #home .hero-ctas a i{font-size:1.32rem}
+body #home .hero-ctas a:first-child{background:#ba4100;color:white}
+body .destination-suggestions{max-height:min(42dvh,360px);overflow:auto;overscroll-behavior:contain}
+body .ri-mobile-nav{background:#fffefa;border-top:1px solid #f0e5d8;box-shadow:0 -6px 24px #243c380d}
+body .ri-mobile-nav a.active{color:#a23b00}
+body .ri-mobile-nav a.active i{border-radius:20px;background:#ffebd7;padding:2px 14px}
+body :is(.trip-filter,.package-filter-summary,.ri-detail-tabs,.admin-page-heading,.customer-hub-nav){gap:8px;align-items:center}
+body :is(.trip-filter,.ri-detail-tabs,.customer-hub-nav){background:#fff7ef;padding:8px;border:1px solid #f3e1cf;border-radius:18px}
+body .trip-filter>*{max-width:100%;min-width:0}
+body :is(.trip-card,.service-card,.package-card,.destination-result-card,.hotel-card){background:white;border:1px solid #eae3d7;box-shadow:0 6px 22px #14362e0c;transition:box-shadow .2s}
+body :is(.trip-card,.service-card,.package-card,.hotel-card):hover{box-shadow:0 14px 34px #14362e19}
+body :is(.service-card-image,.trip-image){aspect-ratio:1.65;object-fit:cover;background-color:#ebf3ef}
+body .ri-detail-content{background:var(--paper);color:var(--ink)}
+body .ri-detail-heading{padding:20px 0 14px}
+body .ri-detail-heading h2{font-size:clamp(1.7rem,4vw,2.7rem)}
+body .ri-detail-tabs{margin-block:10px 20px;scrollbar-width:thin;overflow:auto}
+body .ri-detail-tabs a{color:#884000;border-radius:12px;white-space:nowrap;padding:10px 14px}
+body .ri-detail-tabs a:is(:hover,:focus){background:#ffe1bf}
+body :is(.ri-departure-card,.ri-flex-window,.ri-price-summary,.booking-summary){border:1px solid #ecdfcf;background:#fff9f0;border-radius:18px;padding:16px;overflow-wrap:anywhere}
+body :is(.ri-detail-bottom,.modal-footer){background:white;box-shadow:0 -8px 24px #1c383407;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+body :is(.ri-price-total,.ri-selected-departure,.availability){color:var(--tide);font-weight:700}
+body :is(.ri-price-line,.ri-traveller-row,.ri-detail-bottom,.admin-topbar,.operator-top){flex-wrap:wrap;gap:10px}
+body :is(.ri-stepper button,.ri-icon-button,.btn-close){min-height:36px;min-width:36px}
+body #ai-planner{background:radial-gradient(ellipse at top left,#dff5ec,transparent 60%),#fff5e7}
+body :is(.ai-planner-card,.ai-result-card,#contactForm,.operator-panel,.operator-login-card,.operator-kpi,#operatorApplicationForm){background:#fff;border:1px solid #e8dfd4;border-radius:var(--ri-radius);box-shadow:var(--lift);padding:clamp(16px,2.6vw,32px)}
+body .ai-result-empty{display:grid;justify-items:center;align-content:center;text-align:center;gap:12px;min-height:230px;padding:24px}
+body .ai-chip{background:#e5f5ed;color:#095648;border:1px solid #cce7db;border-radius:24px}
+body #itineraryPlanCards .package-card{border-top:4px solid var(--sun);background:linear-gradient(#fffdfa,#fff)}
+body #itineraryPlanCards>div:first-child article{border-top-color:var(--tide)}
+body #itineraryPlanCards .display-6{letter-spacing:-.05em;color:var(--ink)}
+body #itineraryPlanCards p{color:var(--muted)}
+body #itineraryPlanCards button:disabled{opacity:1;color:#774009;background:#ffefd9;border-color:#f6d9b0}
+body .customer-hub-nav{display:flex;overflow:auto;scrollbar-width:thin;scroll-snap-type:x proximity}
+body .customer-hub-nav button{flex-shrink:0;scroll-snap-align:start;border-radius:12px;padding:10px 15px}
+body .customer-hub-content{max-width:1120px;margin-inline:auto;overflow-wrap:anywhere}
+body :is(#accountModal,#adminModal,.ri-operator-page) :is(.list-group-item,.card){border-color:#e8e4db;padding:16px}
+body :is(#accountModal,#adminModal) :is(textarea,input,select){max-width:100%;min-width:0}
+body #adminModal .admin-sidebar{padding:16px 12px}
+body #adminModal .admin-nav-label{font-weight:800;letter-spacing:.08em;color:#556866;text-transform:uppercase}
+body #adminModal .admin-nav{display:flex;gap:9px;align-items:center;text-align:left}
+body #adminModal .admin-nav i{color:#a44812}
+body #adminModal .admin-pane.active{animation:riAppear .17s ease}
+@keyframes riAppear{from{opacity:.65;transform:translateY(2px)}}
+body #adminModal .admin-main{min-width:0;background:#faf8f3}
+body #adminModal :is(.admin-card,.admin-pane,.admin-page-heading,.row>*){min-width:0;max-width:100%}
+body #adminModal .admin-card{padding:clamp(14px,1.7vw,24px);background:white}
+body #adminModal .admin-page-heading{display:flex;flex-wrap:wrap;justify-content:space-between;margin:0 0 20px}
+body :is(.table-responsive,.operator-panel){overscroll-behavior-x:contain;overflow-x:auto;max-width:100%}
+body .table-responsive{border:1px solid #eee4d8;border-radius:16px}
+body :is(.table,.operator-table){margin:0;font-size:.9rem}
+body :is(.table,.operator-table) :is(th,td){padding:13px 12px;line-height:1.42;white-space:normal;overflow-wrap:anywhere;min-width:104px}
+body :is(.table,.operator-table) :is(th,td):first-child{min-width:144px}
+body :is(.table,.operator-table) button{min-width:max-content;margin:3px}
+body :is(#adminModal,#accountModal,.ri-operator-page) .alert{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+body.ri-operator-page{background:linear-gradient(130deg,#ffead3,#fffaf5 50%,#e4f3ef);min-height:100dvh}
+body #operatorLoginView{border-top:5px solid var(--sun)}
+body #operatorPortal{padding-inline:clamp(12px,3vw,36px)}
+body .hotel-hero{border-radius:28px;box-shadow:var(--lift)}
+body #hotel-form{border:1px solid #eddfce;border-radius:24px}
+body .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr));gap:12px}
+body .filters select{max-width:100%;width:100%;min-height:44px;border-radius:14px}
+body #hotel-status a{display:inline-block;padding:8px 10px;color:var(--sun);text-decoration:underline}
+body .hotel-card .availability{color:var(--tide);font-size:.85rem}
+body #journeyPage .g-tabs{grid-template-columns:repeat(8,minmax(0,1fr))}
+@media(max-width:900px){body #journeyPage .g-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:767px){
+ body #home .hero-ctas{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ body #home .hero-ctas a{min-height:46px;padding:9px 3px;gap:6px;flex-direction:row;font-size:clamp(.74rem,3.3vw,.93rem)}
+ body #home .hero-ctas a i{font-size:1.1rem}
+ body #home #heroTitle{font-size:clamp(2.25rem,10.4vw,3.6rem)!important}
+ body .ri-mobile-nav a.active i{padding-inline:9px}
+ body #adminModal .admin-topbar{padding:10px 12px}
+ body .modal-dialog:not(.modal-fullscreen){margin:8px auto;max-width:calc(100% - 16px)}
+ body #adminModal .admin-card .d-flex:not(.input-group){flex-wrap:wrap}
+ body #adminModal .admin-card .btn{white-space:normal}
+ body .ri-detail-tabs{display:flex;flex-wrap:nowrap}
+ body #operatorPortal .operator-kpi{padding:14px}
+ body .customer-hub-nav{flex-wrap:nowrap}
+}
+@media(prefers-reduced-motion:reduce){body *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+body :is(.trip-image,.service-card-image){position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(135deg,#fce4cd,#f7eee4 54%,#d8efe7)}
+body :is(.trip-image,.service-card-image) .ri-cover{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-1}
+body :is(.trip-image,.service-card-image):not(:has(.ri-cover))::before{content:"Photo unavailable";color:#6b4e37;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);white-space:nowrap;font-size:.9rem}
+body #serviceDetailModal .package-detail-gallery{display:flex;overflow:auto;gap:10px;scroll-snap-type:x proximity;margin-bottom:18px}
+body #serviceDetailModal .package-detail-gallery img{width:min(92%,470px);aspect-ratio:1.8;object-fit:cover;flex-shrink:0;scroll-snap-align:start;border-radius:18px}
+body #serviceDetailModal .modal-body h5{font-size:1.55rem}
+body #serviceDetailModal .modal-body h6{margin-top:20px;color:var(--tide)}
+body #serviceDetailModal .modal-body strong{font-size:1.14rem;color:var(--sun)}
+body #accountModal .modal-header{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+body #accountModal .modal-header .btn-close{grid-column:2;grid-row:1;margin:0}
+body #accountModal .modal-dialog.modal-fullscreen{margin:0;max-width:100%}
 
 #journeyPage .g-upgrade{border-color:#e9c6a6;background:#fff9f1} #journeyPage .g-upgrade small{display:block;color:#634d3c}

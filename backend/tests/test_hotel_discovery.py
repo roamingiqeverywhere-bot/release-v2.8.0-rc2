@@ -118,3 +118,19 @@ def test_sort_across_pages_and_real_bookmarks(directory):
     with directory() as db:
         db.execute("INSERT INTO saved_items VALUES ('u1','HOTEL_DIRECTORY','osm:node/123')")
     assert service.search("Pune",sort="popularity",limit=1)["results"][0]["source_id"]=="node/123"
+
+def test_daily_pass_restricts_location_before_search_and_pagination(directory):
+    service.import_osm_snapshot([
+        osm(name="Central guest house"),
+        osm(source_id="node/789",name="Pune Plaza",locality="Mumbai"),
+        osm(source_id="node/790",name="Pune Villa",region="Goa"),
+    ])
+    overture.import_snapshot([ot(),ot(source_id="o2",locality="Delhi",name="Pune Road")])
+    scope={"name":"Pune","state":"Maharashtra"}
+    for order in ("relevance","price_asc","price_desc","popularity"):
+        rows=[service.search("Pune",scoped_to=scope,sort=order,limit=1,offset=i)["results"] for i in range(3)]
+        assert {row["source_id"] for page in rows for row in page}=={"node/123","o1"}
+        assert not rows[2]
+    assert not service.search("Mumbai",scoped_to=scope)["results"]
+    assert service.search("Central",scoped_to=scope)["results"][0]["locality"]=="Pune"
+    assert {x["source_id"] for x in service.search("Goa",scoped_to={"name":"Goa"})["results"]}=={"node/790"}

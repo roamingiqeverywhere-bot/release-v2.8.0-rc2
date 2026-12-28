@@ -496,3 +496,17 @@ test("guide pass links carry destination selection and retain free budget",()=>{
  assert.match(checkout,/state\.passDestination/);
  assert.doesNotMatch(checkout,/sessionStorage/);
 });
+test("daily purchase carries the selected guide across sign-in and never reuses a different destination order",()=>{
+  assert.match(source,/state\.pendingPassPlan/);
+  assert.match(source,/id="dailyDestination"/);
+  assert.match(source,/sub_item_id:target\?\.id/);
+  assert.match(source,/plan\.duration_days,target\?\.id/);
+  assert.match(source,/state\.passOrder=null/);
+  assert.match(source,/data-membership-plan/);
+});
+
+test("catalogue covers omit non-property fallbacks and reject unsafe URLs",()=>{
+  const photo=Function(source.slice(source.indexOf("function cataloguePhoto("),source.indexOf("function coverArt("))+";return cataloguePhoto")();
+  for(const bad of ["",null,"http://example.test/x.jpg","javascript:alert(1)","https://images.unsplash.com/photo","https://example.test/ai-illustrations/test.jpg"])assert.equal(photo(bad),"");
+  assert.equal(photo("https://example.test/cover.jpg"),"https://example.test/cover.jpg");
+});
