@@ -198,3 +198,5 @@ body #itineraryPlanCards .display-6{color:var(--ri-orange-deep)}
 #journeyPage .g-dock{bottom:max(10px,env(safe-area-inset-bottom))}
 @media(max-width:900px){#journeyPage .g-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:600px){body .ri-detail-topbar{padding:10px 8px}body .ri-detail-heading h4{font-size:1rem}body .ri-detail-bottom{flex-wrap:wrap}body .ri-detail-bottom .btn{flex:1;min-width:140px}body #accountContent{padding:12px}body #adminModal .admin-card{padding:14px}.g-pass-benefits{gap:6px}.g-pass-benefits span{font-size:.78rem;padding:8px}#journeyPage .g-dock{gap:6px;width:96%}#journeyPage .g-dock a{font-size:clamp(10px,2.7vw,13px);padding-inline:5px;min-width:0;overflow-wrap:anywhere}}
+
+#journeyPage .g-upgrade{border-color:#e9c6a6;background:#fff9f1} #journeyPage .g-upgrade small{display:block;color:#634d3c}

@@ -81,6 +81,9 @@ def tab(p,key,locked):
     panel=p.locator('[data-section="'+key+'"]')
     expect(panel).to_be_visible()
     expect(panel.locator(".g-lock")).to_have_count(1 if locked else 0)
+    if key=="overview":
+        expect(panel).to_contain_text("About")
+        expect(panel.locator(".g-card").first).to_be_visible()
     width(p)
 
 def main():
@@ -171,6 +174,7 @@ def main():
                     def pass_select():
                         open_guide(p,d);tab(p,"attractions",True)
                         p.locator('[data-section="attractions"] [data-buy-guide]').click()
+                        expect(p).to_have_url(__import__("re").compile(r"pass_destination="))
                         expect(p.locator("#itineraryPlanCards")).to_contain_text("Unlock Release QA Town",timeout=20000)
                         expect(p.locator('[data-membership-plan="plan_daily"]')).to_be_disabled()
                     check("Scoped pass navigation, canonical name and disabled checkout",pass_select)
