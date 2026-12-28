@@ -224,7 +224,7 @@ class TestVerifiedCheckout(unittest.IsolatedAsyncioTestCase):
         import time
         with ExitStack() as stack:
             temp = stack.enter_context(tempfile.TemporaryDirectory())
-            stack.enter_context(patch.dict(os.environ, RAZORPAY_LIFECYCLE_VERIFIED="true"))
+            stack.enter_context(patch.dict(os.environ, RAZORPAY_LIFECYCLE_VERIFIED="true", RAZORPAY_TEST_USER_IDS="customer"))
             stack.enter_context(patch.multiple(settings, DATABASE_PATH=temp+"/payment.db", ENVIRONMENT="preview",
                 RAZORPAY_KEY_ID="rzp_test_fixture", RAZORPAY_KEY_SECRET="fixture", RAZORPAY_WEBHOOK_SECRET="fixture-hook",
                 RAZORPAY_CHECKOUT_ENABLED=True))
@@ -238,7 +238,16 @@ class TestVerifiedCheckout(unittest.IsolatedAsyncioTestCase):
             configure_checkout(CheckoutSwitch(enabled=True),{"role":"ADMIN","user_id":"staff"})
             self.assertTrue(payments.checkout_active())
             owner={"role":"CUSTOMER","user_id":"customer"}
+            self.assertFalse((await credentials_status())["checkout_enabled"])
+            self.assertTrue((await payments.test_checkout(owner))["checkout_enabled"])
+            self.assertFalse((await payments.test_checkout({"user_id":"other"}))["checkout_enabled"])
+            with patch.dict(os.environ, DATABASE_URL="postgresql://unavailable.invalid"):
+                self.assertFalse(payments.lifecycle_ready())
             req=CreateOrderRequest(booking_id="bk_pass",amount_inr=1)
+            with patch.dict(os.environ, RAZORPAY_TEST_USER_IDS=""):
+                with self.assertRaises(HTTPException) as denied:
+                    await create_payment_order(req,owner)
+                self.assertEqual(denied.exception.status_code,403)
             with patch("urllib.request.urlopen") as gateway:
                 gateway.return_value.__enter__.return_value.read.return_value=json.dumps(
                     {"id":"order_fixture","currency":"INR","amount":9900,"status":"created"}).encode()

@@ -86,7 +86,7 @@
   })();
   </script>
   
-  <script defer src="assets/js/app.js?v=20261228-web17"></script>
+  <script defer src="assets/js/app.js?v=20261228-web18"></script>
   <script defer src="assets/js/android-parity.js?v=20261225-1"></script>
   <script defer src="assets/js/pwa.js?v=20261220-1"></script>
 <style>
@@ -214,7 +214,21 @@ main .trust-strip{padding:22px 0}
  #home #heroTitle{font-size:38px;margin-block:6px}
  #home #heroSubtitle{font-size:14px;margin:10px 0}
 }
-</style></head>
+</style><style>
+#adminModal .admin-pane>.row,#adminModal .admin-pane>form>.row{margin-inline:0!important;width:100%}
+#adminModal .admin-pane>.row>*{min-width:0}
+#home .hero-ctas{max-width:760px;flex-wrap:wrap}
+#home .hero-ctas a{border:1px solid #efaf774f;box-shadow:0 3px 9px #863b0010}
+#itineraryPlanCards article{background:linear-gradient(155deg,#fff3e6,#fff 52%);border:1px solid #ffd8b7;border-radius:22px}
+#itineraryPlanCards .display-6{color:#a73a00;font-variant-numeric:tabular-nums}
+#itineraryPlanCards .btn:disabled{background:#fff4eb;color:#873609;opacity:1;border:1px solid #ffd4ae}
+@media(max-width:760px){
+ #home .hero-ctas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #home .hero-ctas a,#home #hotelLinkPending{flex-direction:row;gap:5px;min-height:46px;font-size:clamp(12px,3.3vw,15px);white-space:normal}
+ #home .hero-ctas i{font-size:17px}
+}
+</style>
+</head>
 <body>
 <div class="announcement-bar"><div class="container d-flex justify-content-between align-items-center gap-2"><span><i class="bi bi-stars me-2"></i>Make room for your next story. Discover India with RoamingIQ.</span><a href="#app" class="announcement-link">Get the app <i class="bi bi-arrow-up-right"></i></a></div></div>
 <nav class="navbar navbar-expand-xl navbar-light sticky-top site-nav">
@@ -247,6 +261,7 @@ main .trust-strip{padding:22px 0}
  <a href="#travel-services"><i class="bi bi-bicycle" aria-hidden="true"></i>Activities</a>
  <a class="d-none" data-hotel-discovery-link href="/hotels/"><i class="bi bi-buildings" aria-hidden="true"></i>Hotels &amp; Stays</a>
  <span id="hotelLinkPending" role="status">Checking stays…</span>
+ <a href="#ai-planner"><i class="bi bi-stars" aria-hidden="true"></i>AI Planner</a>
 </nav>
   </div></div>
   <div class="hero-bottom-note"><span>01 / EXPLORE INDIA</span><span>TRAVEL SMARTER. EXPLORE MORE.</span></div>

@@ -419,3 +419,19 @@ test("package save toggle persists safely and share uses the real package deep l
   context.window.testBindings.togglePackageSave("package 123");
   assert.equal(context.window.testBindings.savedPackageIds().has("package 123"),false);
 });
+
+test("pass cards follow admin visibility and pricing, including a partial catalogue", async()=>{
+ const code=source.slice(source.indexOf("let planRequest="),source.indexOf("async function startMembershipCheckout"));
+ const state={paymentReadiness:{mode:"TEST"}},status={},box={replaceChildren(){}};
+ const run=new Function("state","$","api","loadPaymentReadiness","renderPublicMembershipPlans",code+";return loadPublicMembershipPlans()");
+ const plan={plan_id:"plan_daily",title:"Day",price_inr:120,duration_days:1};
+ await run(state,id=>id==="#itineraryPlanCards"?box:status,async()=>({catalog_version:2,plans:[plan,{...plan,is_active:false}]}),async()=>true,()=>{});
+ assert.deepEqual(state.publicMembershipPlans,[plan]);
+ assert.match(status.textContent,/Test Mode/);
+});
+
+test("test-mode checkout rejects a live key before opening a widget",async()=>{
+ const code=source.slice(source.indexOf("async function checkoutBooking"),source.indexOf("async function submitBooking"));
+ const run=new Function("state","window","loadRazorpay","customerPost",code+';return checkoutBooking("booking",99)');
+ await assert.rejects(run({paymentReadiness:{mode:"TEST"}},{confirm:()=>true},async()=>{},async()=>({booking_id:"booking",key_id:"rzp_live_invalid",mode:"TEST",amount_paise:9900,order_id:"order",currency:"INR"})),/order changed/);
+});

@@ -429,10 +429,10 @@ def has_active_itinerary_subscription(user_id: str, now: Optional[float] = None)
         if subscription:
             sub = dict(subscription)
             try:
-                if str(sub.get("status") or "").upper() == "ACTIVE" and float(sub.get("expires_at") or 0) > current_time:
-                    return True
+                # A saved expiry or cancellation outranks legacy grants and later price-plan edits.
+                return str(sub.get("status") or "").upper() == "ACTIVE" and float(sub.get("expires_at") or 0) > current_time
             except (TypeError, ValueError):
-                pass
+                return False
 
         entitlements = c.execute(
             """
@@ -597,10 +597,25 @@ def _record_paid_settlement_in_tx(
         "membership_entitlement": entitlement_dict,
     }
 
+def sandbox_allowed(user):
+    import os
+    uid = str(user.get("user_id") or "").strip()
+    testers = {v.strip() for v in os.getenv("RAZORPAY_TEST_USER_IDS", "").split(",") if v.strip()}
+    return bool(uid and uid in testers and not settings.is_production_environment()
+                and settings.RAZORPAY_KEY_ID.startswith("rzp_test_")
+                and not (os.getenv("DATABASE_URL") or settings.DATABASE_URL))
+
+
+def require_checkout_identity(user):
+    if not settings.is_production_environment() and not sandbox_allowed(user):
+        raise HTTPException(status_code=403, detail="Test checkout is restricted to approved testers.")
+
+
 def lifecycle_ready():
     # Independent release interlock. Leave unset until signed delivery and reconciliation are validated.
     import os
-    return (os.getenv("RAZORPAY_LIFECYCLE_VERIFIED") == "true"
+    return ((settings.is_production_environment() or not (os.getenv("DATABASE_URL") or settings.DATABASE_URL))
+            and os.getenv("RAZORPAY_LIFECYCLE_VERIFIED") == "true"
             and _razorpay_credentials_configured()
             and bool(settings.RAZORPAY_WEBHOOK_SECRET)
             and settings.RAZORPAY_KEY_ID.startswith("rzp_live_" if settings.is_production_environment() else "rzp_test_"))
@@ -614,6 +629,11 @@ def checkout_active():
     return bool(row and row["value_json"] == "true")
 
 
+@router.get("/test-checkout")
+async def test_checkout(current_user: Dict[str, Any] = Depends(get_current_user)):
+    return {"mode": "TEST", "checkout_enabled": sandbox_allowed(current_user) and checkout_active()}
+
+
 @router.get("/credentials-status")
 async def credentials_status():
     """
@@ -624,7 +644,7 @@ async def credentials_status():
     key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
     key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
     webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
-    checkout_enabled = checkout_active()
+    checkout_enabled = settings.is_production_environment() and checkout_active()
     return {
         "gateway": "RAZORPAY",
         "key_id_configured": key_id_set,
@@ -632,7 +652,7 @@ async def credentials_status():
         "webhook_secret_configured": webhook_secret_set,
         "merchant_configured": key_id_set and key_secret_set and webhook_secret_set,
         "checkout_enabled": checkout_enabled,
-        "mode": "ACTIVE" if checkout_enabled else "STANDBY_DISABLED",
+        "mode": "ACTIVE" if checkout_enabled else ("TEST" if not settings.is_production_environment() and lifecycle_ready() else "STANDBY_DISABLED"),
         "notice": "Razorpay enabled" if checkout_enabled else "Checkout paused pending verified release and admin activation.",
     }
 
@@ -709,6 +729,7 @@ async def create_payment_order(
     """Create a Razorpay order using only the authoritative booking amount."""
     if not checkout_active():
         raise HTTPException(status_code=410, detail="Razorpay checkout is disabled.")
+    require_checkout_identity(current_user)
     booking_id = str(req.booking_id or "").strip()
     currency = str(req.currency or "INR").strip().upper()
     if not booking_id:
@@ -868,6 +889,7 @@ async def verify_payment(
     """Verify a captured Razorpay payment against the persisted order and booking."""
     if not lifecycle_ready():
         raise HTTPException(status_code=410, detail="Payment verification disabled.")
+    require_checkout_identity(current_user)
     caller_id = str(current_user.get("user_id") or "").strip()
     caller_role = str(current_user.get("role") or "CUSTOMER").strip().upper()
 

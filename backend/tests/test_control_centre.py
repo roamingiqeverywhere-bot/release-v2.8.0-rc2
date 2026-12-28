@@ -102,3 +102,89 @@ def test_preflight_requires_admin_even_when_public_disabled(admin_client,monkeyp
     assert TestClient(app).get(path).status_code in (401,403)
     assert admin_client.get(path).json()=={"results":[],"limit":25}
     assert TestClient(app).get("/api/v1/hotel-discovery?q=Pune").status_code==503
+
+
+@pytest.mark.parametrize("item,price,days", [
+    ("plan_daily",99,1), ("plan_monthly",999,30), ("plan_six_month",4999,180),
+    ("plan_yearly",10999,365), ("PACKAGE",4499,0), ("ACTIVITY",700,0),
+])
+def test_checkout_http_contract(admin_client, monkeypatch, item, price, days):
+    """Local HTTP and database lifecycle. Razorpay network responses are fixtures."""
+    import hashlib, hmac, json, time
+    from unittest.mock import patch
+    from backend.app.api.endpoints import payments
+    from backend.app.core.config import settings
+    from fastapi.testclient import TestClient
+    c=admin_client
+    customer=TestClient(c.app)
+    v="/api/v1"
+    registration=customer.post(v+"/auth/register",json=dict(email="guest@example.test",
+        full_name="QA Guest",password=secrets.token_urlsafe(22))).json()
+    customer.headers["Authorization"]="Bearer "+registration["token"]
+    monkeypatch.setenv("RAZORPAY_TEST_USER_IDS",registration["user_id"])
+    monkeypatch.setenv("RAZORPAY_LIFECYCLE_VERIFIED","true")
+    for key,value in dict(RAZORPAY_KEY_ID="rzp_test_contract",RAZORPAY_KEY_SECRET=secrets.token_hex(),
+                          RAZORPAY_WEBHOOK_SECRET=secrets.token_hex(),RAZORPAY_CHECKOUT_ENABLED=True).items():
+        monkeypatch.setattr(settings,key,value)
+    assert c.put(v+"/admin/payments/razorpay/activation",json={"enabled":True}).status_code==200
+    assert customer.get(v+"/payments/test-checkout").json()["checkout_enabled"]
+    assert not c.get(v+"/payments/test-checkout").json()["checkout_enabled"]
+    body=dict(item_title=item,category="MEMBERSHIP" if days else item,item_id=item,
+              amount_paid_inr=1,operator_id="",date="2099-12-30",guest_name="QA Guest")
+    if item=="PACKAGE":
+        data=dict(title="QA",category="Group",destination="Goa",description="QA",
+                  cover_image_url="https://example.test/photo.jpg",price_inr=price,
+                  duration_days=5,duration_nights=4,itinerary=[dict(day=1,title="Arrival")],
+                  booking_window_start="2099-12-30",booking_window_end="2100-01-04",booking_window_capacity=2)
+        key=c.post(v+"/packages",json=data).json()["package_id"]
+        assert c.put(v+"/packages/"+key,json={"status":"PUBLISHED"}).status_code==200
+        body.update(item_id=key,checkout_date="2100-01-03")
+    if item=="ACTIVITY":
+        data=dict(title="Session",category="Sports",location="Goa",destination="Goa",
+                  duration="1 hour",price_inr=price,image_url="https://example.test/photo.jpg",
+                  description="Test",available_slots=2,status="PUBLISHED",schedules=[body["date"]])
+        body.update(item_id=c.post(v+"/activities",json=data).json()["activity_id"],sub_item_id=body["date"])
+    result=customer.post(v+"/bookings",json=body)
+    assert result.status_code==200,result.text
+    booking=result.json()["booking_id"]
+    invoice=v+"/bookings/"+booking+"/invoice"
+    assert customer.get(invoice).status_code==403
+    with patch("urllib.request.urlopen") as gateway:
+        gateway.return_value.__enter__.return_value.read.return_value=json.dumps(
+            dict(id="order_contract",currency="INR",amount=price*100,status="created")).encode()
+        for _ in range(2):
+            order=customer.post(v+"/payments/create-order",json={"booking_id":booking}).json()
+            assert order["amount_paise"]==price*100 and order["mode"]=="TEST"
+        assert gateway.call_count==1
+    entity=dict(id="pay_contract",order_id="order_contract",currency="INR",amount=price*100,status="captured")
+    monkeypatch.setattr(payments,"_fetch_razorpay_payment_details",lambda *a,**k:entity)
+    payload=dict(booking_id=booking,razorpay_payment_id=entity["id"],razorpay_order_id=entity["order_id"],
+        razorpay_signature=hmac.new(settings.RAZORPAY_KEY_SECRET.encode(),b"order_contract|pay_contract",hashlib.sha256).hexdigest())
+    verified=customer.post(v+"/payments/verify",json=payload)
+    assert verified.status_code==200,verified.text
+    doc=customer.get(invoice).json()
+    assert doc["invoice"]
+    if days:
+        sub=customer.get(v+"/payments/memberships/me").json()["current_subscription"]
+        assert abs(sub["expires_at"]-time.time()-days*86400)<60
+        assert "ticket" not in doc
+    else:
+        assert doc["ticket"]["number"]=="RIQ-"+booking
+
+
+def test_catalogue_visibility_and_explicit_expiry(admin_client):
+    from backend.app.core.db import connect
+    from backend.app.api.endpoints.payments import has_active_itinerary_subscription
+    c=admin_client
+    url="/api/v1/admin/membership-plans/plan_daily"
+    data=dict(title="Day",price_inr=120,duration_days=1,credits=0,description="One day")
+    for enabled in [False,True]:
+        assert c.put(url,json=dict(data,is_active=enabled)).status_code==200
+        plans=c.get("/api/v1/payments/memberships/plans").json()["plans"]
+        assert [p["price_inr"] for p in plans if p["plan_id"]=="plan_daily"]==([120] if enabled else [])
+    with connect() as db:
+        db.execute("INSERT INTO membership_entitlements(id,user_id,plan_id,booking_id,status,granted_by,granted_at) VALUES ('ent','member','plan_daily','b','ACTIVE','admin',100)")
+    assert has_active_itinerary_subscription("member",150)
+    with connect() as db:
+        db.execute("INSERT INTO user_subscriptions(user_id,plan_id,status,expires_at,created_at) VALUES ('member','plan_daily','ACTIVE',140,100)")
+    assert not has_active_itinerary_subscription("member",150)
