@@ -85,3 +85,42 @@ def test_unserved_revision_blocks_deploy():
         with pytest.raises(RuntimeError, match="different revision"):
             deploy.release("0123456789", "/src")
         run.assert_not_called()
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+def test_gateway_probe_is_read_only_in_live_mode(mode, capsys):
+    import base64
+    from io import BytesIO
+    refs = {key:(key, "1") for key in deploy.PAYMENT_KEYS}
+    credentials = [base64.urlsafe_b64encode(value) for value in
+                   (f"rzp_{mode}_fixture".encode(), b"private_fixture")]
+    with patch.object(deploy.subprocess, "check_output", side_effect=credentials), \
+            patch("http.client.HTTPSConnection") as http:
+        response = BytesIO(b'{"amount":9900,"currency":"INR","status":"created"}')
+        response.status = 200
+        http.return_value.getresponse.return_value = response
+        assert deploy.verify_gateway(refs) == (mode == "live")
+        args = http.return_value.request.call_args.args
+        assert args == (("GET", "/v1/orders?count=1") if mode == "live" else ("POST", "/v1/orders"))
+        assert "fixture" not in capsys.readouterr().out
+
+
+def test_binding_versions_and_missing_secrets():
+    import json
+    names = "\n".join(k.lower().replace("_","-") for k in deploy.PAYMENT_KEYS)
+    version = json.dumps({"name":"projects/1/secrets/secret/versions/2","state":"ENABLED"})
+    with patch.object(deploy, "output", side_effect=[names,version,version,version]):
+        refs = deploy.payment_bindings({})
+        assert refs["RAZORPAY_WEBHOOK_SECRET"] == ("razorpay-webhook-secret","2")
+    with patch.object(deploy, "output", return_value=""):
+        with pytest.raises(RuntimeError, match="no unique"):
+            deploy.payment_bindings({})
+
+
+def test_reject_test_keys_before_staging():
+    with patch.object(deploy, "describe", return_value=snapshot()), \
+            patch.object(deploy, "payment_bindings", return_value={}), \
+            patch.object(deploy, "verify_gateway", return_value=False), patch.object(deploy, "run") as run:
+        with pytest.raises(RuntimeError, match="Test credentials"):
+            deploy.release("0123456789", "/src", bind=True)
+        run.assert_not_called()
