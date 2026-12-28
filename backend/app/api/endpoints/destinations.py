@@ -205,9 +205,19 @@ async def get_public_destination_guide(dest_id: str):
     if not destination:
         raise HTTPException(status_code=404, detail="Published destination guide not found.")
     # Allow-list public editorial fields in BOTH representations of the guide.
-    allowed = ("description", "best_time_to_visit", "rich_attractions", "stay_recommendations",
-               "local_food_guide", "safety_tips", "travel_tips", "transport_guide", "duration")
-    public = {k: v for k, v in (destination.get("guide") or {}).items() if k in allowed}
+    allowed = ("description", "tagline", "highlights", "best_time_to_visit", "duration", "safety_tips")
+    full = destination.get("guide") or {}
+    public = {k: v for k, v in full.items() if k in allowed}
+    # Discovery stays free; do not send the detailed planning payload to browsers
+    # without an active pass. Keep essential safety information available to all.
+    attraction_fields = ("id", "name", "category", "description", "location_label",
+                         "image_url", "image_attribution", "image_caption", "image_license_url",
+                         "image_source_url", "image_rights", "map_query", "latitude", "longitude",
+                         "lat", "lng", "lon")
+    public["rich_attractions"] = [
+        {k: a[k] for k in attraction_fields if k in a}
+        for a in (full.get("rich_attractions") or []) if isinstance(a, dict)
+    ]
     return {"status": "SUCCESS", "destination": {**destination, "guide": public}, "guide": public}
 
 
