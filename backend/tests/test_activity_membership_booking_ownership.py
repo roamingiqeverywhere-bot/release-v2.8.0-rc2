@@ -481,7 +481,13 @@ def test_historical_plan_cannot_override_current_price(isolated_db, plan, price)
         conn.execute("""INSERT OR REPLACE INTO membership_plans
             (plan_id,title,price_inr,duration_days,credits,description,updated_at,catalog_version)
             VALUES (?, 'Historical', 5, 5, 0, '', ?, 1)""", (plan, time.time()))
-    response = create_as_customer(booking_payload(category="MEMBERSHIP", item_id=plan, amount=1))
+    payload = booking_payload(category="MEMBERSHIP", item_id=plan, amount=1)
+    if plan == "plan_daily":
+        with connect() as conn:
+            dest = conn.execute("SELECT id FROM destinations WHERE is_published=1 AND status='PUBLISHED' LIMIT 1").fetchone()
+        assert dest
+        payload.sub_item_id = dest["id"]
+    response = create_as_customer(payload)
     assert response["amount_paid_inr"] == price
 
 

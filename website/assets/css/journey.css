@@ -1,0 +1,151 @@
+/* Shared travel, account and operations surfaces */
+:root{--paper:#fffcf7;--ink:#172e32;--muted:#526469;--tide:#07675c;--sun:#bf4605;--line:#e6e7dd;--lift:0 8px 32px #243c3810}
+body{background:var(--paper);color:var(--ink);font-family:Inter,system-ui,sans-serif;line-height:1.58}
+body :is(h1,h2,h3,h4,h5,.g-brand){font-family:"Plus Jakarta Sans",Inter,system-ui,sans-serif;font-weight:800;letter-spacing:-.035em;text-wrap:balance}
+body :is(a,button,input,select,textarea):focus-visible{outline:3px solid #0d8175;outline-offset:3px}
+body :is(.btn,.form-control,.form-select){border-radius:13px;min-height:42px}
+body .btn-brand{background:var(--sun);color:white;border-color:var(--sun)}
+body .btn-brand:hover{background:#9d3900;color:white}
+body :is(.admin-card,.trip-card,.package-card,.destination-result-card,.ai-day,.hotel-card,.auth-modal,.service-card,.ri-check){border:1px solid var(--line);border-radius:22px;box-shadow:var(--lift);overflow-wrap:anywhere}
+body :is(.trip-image,.hotel-card img,.destination-card,.service-card img){transition:filter .2s ease}
+body :is(.trip-card:hover .trip-image,.destination-card:hover,.hotel-card:hover img){filter:saturate(1.12)}
+body :is(.auth-modal,.modal-content,.admin-card,.ai-day){color:var(--ink)}
+body :is(.modal-body,.admin-card,.g-card,.g-panel,.g-hero>*,.g-grid>*,.g-stop>*,.section-heading>* ){min-width:0;overflow-wrap:anywhere}
+body :is(.modal-body,.admin-main,.table-responsive){scrollbar-color:#d3d6cd transparent;scrollbar-width:thin}
+body :is(.admin-card,.modal-body) label{color:#374b50;font-weight:600}
+body :is(.admin-card,.modal-body) :is(input:not([type=checkbox],[type=radio]),select,textarea){max-width:100%;min-width:0}
+body .admin-table-status{border-radius:100px;background:#e4f6ef;color:#11564d;padding:6px 10px;font-size:.8rem}
+body .admin-main .table th{font-size:.75rem;letter-spacing:.035em;text-transform:uppercase;color:#455953;background:#f5f6f0}
+body .admin-main .table td{vertical-align:middle;padding-block:14px}
+body #adminModal .admin-topbar{background:#113937}
+body #adminModal .admin-sidebar{background:#fff;border-right:1px solid var(--line)}
+body #adminModal button.admin-nav{color:#314a4a;border-radius:12px;min-height:42px}
+body #adminModal button.admin-nav:is(.active,:hover){background:#ffecdc;color:#963701;font-weight:700}
+body #adminModal .admin-main,body #accountModal .modal-body{background:#faf8f3}
+#adminModal .admin-nav:is([data-admin-tab=packages],[data-admin-tab=bookings],[data-admin-tab=customers],[data-admin-tab=staff]){margin-top:16px;border-top:1px solid var(--line)}
+body .admin-page-heading h2{font-size:clamp(1.55rem,2.4vw,2.1rem)}
+body .admin-editor .modal-header{background:#fff7ed;border-bottom:1px solid #ffe1c6}
+body .admin-editor .modal-footer{gap:6px;flex-wrap:wrap}
+body #accountModal [data-customer-tab].active{background:var(--sun);color:white}
+body #accountContent .list-group-item{padding:18px;overflow-wrap:anywhere}
+body .section-heading p{max-width:64ch;color:var(--muted)}
+body .section-heading h2{font-size:clamp(1.85rem,3.5vw,3.1rem)}
+body .section-soft{background:#fbf6ec}
+body #home .hero-ctas a:hover{transform:translateY(-2px)}
+body #home #tripSearchForm{border:1px solid #fff8;box-shadow:0 12px 38px #132f3230}
+body #home #heroSubtitle{max-width:52ch}
+body #itinerary-plans{background:#fff7ed}
+body #itineraryPlanCards article{transition:box-shadow .18s}
+body #itineraryPlanCards article:hover{box-shadow:0 14px 32px #7d45191c}
+body #explore .destination-card{border-radius:22px;isolation:isolate;background-color:#153e39}
+body #explore .destination-card p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+body #explore .destination-card>div{position:relative;z-index:2}
+body #explore .destination-card:before{content:"";position:absolute;inset:0;background:linear-gradient(transparent,#062125d9);pointer-events:none}
+body #publicAiForm{border-radius:24px;box-shadow:var(--lift)}
+body #publicAiForm label{font-weight:600}
+body #itineraryPlanStatus{font-size:1rem;color:#55422e!important}
+body .hotel-card{background:white}
+body .hotel-card a{overflow-wrap:anywhere}
+body.reading-guide> :is(main,footer,.ri-mobile-nav,.site-nav,.announcement-bar,#cookieConsent){display:none!important}
+body.reading-guide{padding:0!important;background:linear-gradient(#fff5e8,transparent 460px),#faf9f5}
+#journeyPage{--width:1120px;max-width:100%;padding-bottom:112px;font-size:16px;color:var(--ink);overflow-wrap:anywhere}
+#journeyPage :is(a,button){text-decoration:none;font-weight:700}
+#journeyPage a{color:var(--tide)}
+#journeyPage :is(button,.g-cta){display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:10px 16px;border-radius:13px;border:1px solid #dfe4dd;background:white;color:var(--ink);font-size:14px;min-height:44px}
+#journeyPage :is(button:hover,button[aria-pressed=true],.g-cta){color:white;background:var(--sun);border-color:var(--sun)}
+#journeyPage [hidden]{display:none!important}
+.g-top,.g-wrap,.g-loading{width:min(var(--width),92%);margin:auto}
+.g-top{display:flex;align-items:center;gap:20px;padding:18px 0;font-size:.875rem}
+#journeyPage .g-brand{margin-right:auto;font-size:23px;color:#17373a;font-weight:800}
+.g-brand span,.g-brand i{color:#dc5000}
+.g-hero{display:grid;grid-template-columns:1fr 1.2fr;align-items:center;border:1px solid #eadfce;background:#fff;border-radius:30px;box-shadow:var(--lift);overflow:hidden}
+.g-hero>div{padding:clamp(24px,3.2vw,48px)}
+.g-hero>div:only-child{grid-column:1/-1;background:linear-gradient(115deg,#fff,#ffead8)}
+.g-kicker{font-size:.76rem;font-weight:800;letter-spacing:.1em;color:var(--tide);text-transform:uppercase}
+.g-hero h1{font-size:clamp(2.4rem,5vw,4.8rem);margin:8px 0 16px;line-height:1.08;letter-spacing:-.055em}
+#journeyPage p{color:var(--muted);max-width:78ch;line-height:1.72}
+#journeyPage figure{margin:0;position:relative;background:#edf3ec;min-width:0}
+#journeyPage figure img{width:100%;height:260px;object-fit:cover;display:block}
+#journeyPage .g-hero figure{height:100%;min-height:340px}
+#journeyPage .g-hero img{position:absolute;inset:0;height:100%}
+#journeyPage figcaption{position:absolute;inset:auto 10px 10px auto;color:#fff;background:#0b272ce3;padding:5px 10px;font-size:11px;border-radius:8px;max-width:calc(100% - 20px)}
+#journeyPage figcaption a{color:#ffdcab;text-decoration:underline}
+.g-tabs,.g-days,.g-tags{display:flex;gap:8px;flex-wrap:wrap}
+.g-tags span{padding:6px 11px;border-radius:18px;color:#15574d;background:#edf6f1;font-size:.8rem;font-weight:650}
+.g-tags span:last-child{background:#ffead9;color:#913500}
+.g-tabs{position:sticky;top:0;z-index:4;margin:15px 0;padding:10px 0;background:#faf9f5;display:grid;grid-template-columns:repeat(8,minmax(0,1fr))}
+#journeyPage .g-tabs a{display:flex;justify-content:center;align-items:center;gap:8px;color:#405556;padding:13px 4px;font-size:.9rem;border-radius:13px}
+#journeyPage .g-tabs a[aria-current=true]{background:var(--sun);color:white;box-shadow:0 5px 12px #aa49081a}
+.g-panel{display:grid;gap:18px;animation:appear .25s ease}
+@keyframes appear{from{opacity:.45;transform:translateY(4px)}}
+.g-panel>.g-cta{justify-self:start}
+.g-card{background:white;border-radius:22px;box-shadow:var(--lift);border:1px solid var(--line);padding:clamp(18px,3vw,36px)}
+#journeyPage h2{font-size:clamp(1.35rem,2vw,1.9rem);margin:0 0 15px}
+.g-line{display:grid;grid-template-columns:minmax(110px,27%) 1fr;gap:15px;padding:13px 0;border-bottom:1px solid #edf0ed}
+.g-line span{color:#445a5e}
+.g-grid,.g-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.g-place .g-link{margin-right:8px}
+.g-place button{margin-top:10px}
+.g-gallery{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:16px;margin-bottom:18px}
+.g-gallery figure{flex:0 0 100%;scroll-snap-align:start}
+#journeyPage .g-lock{background:linear-gradient(115deg,#fff0df,#fff);border-color:#f6d3b1}
+.g-lock h2,.g-place h2{padding-top:10px}
+.g-stop{display:grid;grid-template-columns:95px 1fr;gap:16px;padding:20px 0;border-top:1px solid var(--line)}
+.g-stop>div{border-left:2px solid #f9bb91;padding-left:18px}
+.g-stop b{color:#a83b00}
+.g-stop h3{font-size:1.23rem;margin:8px 0}
+.g-fields label,[data-journey] label{display:block;font-weight:650;margin-bottom:8px}
+.g-fields input{display:block;width:100%;min-width:0;padding:12px;border:1px solid #cdd8d6;border-radius:12px;margin-top:6px}
+#journeyPage [data-journey]{padding:0!important;border:none!important}
+#journeyPage [data-journey] [data-gps]{margin-left:0!important}
+#journeyPage [data-journey] h6{margin-top:20px;font-size:1.2rem}
+#journeyPage [data-fare-estimates]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px}
+#journeyPage [data-fare-estimates]>div{padding:16px!important;background:#f4f8f5;border-radius:16px;flex-direction:column}
+#journeyPage [data-fare-estimates]>p{grid-column:1/-1}
+.g-dock{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:6;display:flex;align-items:center;justify-content:space-between;gap:18px;padding:10px 14px;border-radius:20px;box-shadow:0 6px 36px #102f3530;border:1px solid var(--line);background:white;font-size:.87rem;width:min(560px,96%)}
+.g-dock [data-summary]{color:#a63d02!important}
+@media(max-width:900px){
+ .g-hero{grid-template-columns:1fr}
+ #journeyPage .g-hero figure{grid-row:1;min-height:clamp(165px,42vw,300px)}
+ .g-tabs{grid-template-columns:repeat(4,1fr);gap:4px;margin:8px 0}
+ #journeyPage .g-tabs a{flex-direction:column;font-size:clamp(.7rem,2vw,.86rem);gap:2px;padding:6px 1px}
+ .g-tabs i{font-size:16px}
+ .g-hero>div{padding:19px}
+ #journeyPage .g-hero p{font-size:.91rem;line-height:1.5}
+ .g-hero h1{margin:6px 0 10px}
+}
+@media(max-width:650px){
+ .g-grid,.g-fields,.g-stop{grid-template-columns:1fr}
+ .g-dock{font-size:clamp(10px,3vw,13px);gap:6px;padding:7px 9px;bottom:max(6px,env(safe-area-inset-bottom))}
+ #journeyPage .g-dock .g-cta{padding:8px;font-size:inherit}
+ .g-dock [data-summary]{max-width:26%}
+ .g-top>a:nth-child(2){display:none}
+ .g-top{padding:10px 0}
+ #journeyPage .g-brand{font-size:21px}
+ #journeyPage .g-line{grid-template-columns:1fr;gap:3px}
+ #journeyPage .g-card{padding:17px}
+ #journeyPage figure img{height:190px}
+ body #home .hero-ctas a{font-size:clamp(11px,3vw,14px);white-space:normal}
+ body :is(.modal-footer,.admin-page-heading) .btn{white-space:normal}
+ body #adminModal .admin-card{border-radius:16px}
+ body .modal-dialog{max-width:calc(100vw - 16px)}
+ body .modal-dialog.modal-fullscreen{max-width:100vw}
+}
+@media(prefers-reduced-motion:reduce){.g-panel{animation:none}body .trip-image{transition:none}}
+#home .hero-content .hero-lead{max-width:50ch;line-height:1.55;text-wrap:pretty}
+#home .hero-ctas a{border:1px solid #fff7e450;box-shadow:0 4px 16px #0817131a;transition:transform .18s}
+#home .hero-ctas a:hover{transform:translateY(-2px)}
+#home #tripSearchForm{box-shadow:0 10px 35px #0e302c38;border:2px solid #fff;border-radius:22px}
+body .modal-header,body .modal-footer{border-color:var(--line);background:var(--paper)}
+body .modal-content{border:0;border-radius:24px}
+body .admin-nav.active,body .admin-nav[aria-selected=true]{border-left:4px solid var(--sun)}
+body .table thead th{color:var(--tide);background:#eff7f4;letter-spacing:.025em}
+body .table td{vertical-align:middle}
+#journeyPage figure:has(img[hidden]){display:none}
+@media(max-width:540px){
+ #home .hero-content .hero-lead{font-size:.95rem}
+ body .modal-header,body .modal-footer{gap:.4rem;flex-wrap:wrap}
+ body .modal-title{max-width:calc(100% - 44px)}
+}
+
+#journeyPage .dg-ai-photo img{object-fit:contain;height:auto;max-height:360px;background:#f2eee8} #journeyPage .dg-ai-label{color:#fff;font-weight:800} #journeyPage .g-tabs a{min-width:0} 

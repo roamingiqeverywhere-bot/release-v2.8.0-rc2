@@ -138,6 +138,12 @@ async def list_destinations_catalog(
 
 
 
+def _preview_place(place):
+    fields = ("id", "name", "category", "location_label", "map_query", "image_url", "visit_duration",
+              "image_attribution", "image_license_url", "image_source_url", "image_caption")
+    return {k: place[k] for k in fields if k in place}
+
+
 @router.get("/places/search")
 async def search_destination_places(
     q: str = Query(default="", min_length=1, max_length=120),
@@ -168,7 +174,7 @@ async def search_destination_places(
             if not isinstance(attraction, dict):
                 continue
             searchable = " ".join(str(attraction.get(k) or "") for k in (
-                "name", "category", "description", "location_label", "map_query"
+                "name", "category", "location_label", "map_query"
             )).casefold()
             if needle not in searchable and needle not in str(full.get("name") or "").casefold():
                 continue
@@ -218,7 +224,7 @@ async def get_paid_destination_guide(dest_id: str, current_user: Dict[str, Any] 
     admin = role in ("ADMIN", "SUPERADMIN")
     if not admin and not user_id:
         raise HTTPException(status_code=401, detail="Sign in to access destination itineraries.")
-    destination = destination_service.get_by_id_or_slug(dest_id, include_drafts=admin, include_guide=True)
+    destination = await asyncio.to_thread(destination_service.get_by_id_or_slug, dest_id, include_drafts=admin, include_guide=True)
     if not destination:
         raise HTTPException(status_code=404, detail="Published destination guide not found.")
     if not admin and not await asyncio.to_thread(has_destination_itinerary_access, user_id, destination["id"]):
