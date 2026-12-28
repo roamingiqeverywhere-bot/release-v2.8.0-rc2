@@ -1155,8 +1155,9 @@ async function loadPublicMembershipPlans(){
  box.replaceChildren();
  status.textContent="Checking available passes…";
  try{
-  const [data,ready]=await Promise.all([api("/payments/memberships/plans",{auth:false,cache:"no-store"}),loadPaymentReadiness()]);
+  const [data,ready,scope]=await Promise.all([api("/payments/memberships/plans",{auth:false,cache:"no-store"}),loadPaymentReadiness(),state.passDestination?.id?api("/destinations/guides/public/"+encodeURIComponent(state.passDestination.id),{auth:false,cache:"no-store"}).catch(()=>null):Promise.resolve(null)]);
   if(version!==planRequest)return;
+  if(state.passDestination?.id){const d=scope?.destination;state.passDestination=d?.id&&d?.name?{id:d.id,name:d.name}:null;}
   if(!(data.catalog_version>=2)||!Array.isArray(data.plans))throw new Error();
   const plans=data.plans.filter(p=>p.plan_id&&p.title&&p.is_active!==false&&p.is_active!==0&&Number.isSafeInteger(p.price_inr)&&p.price_inr>0&&Number.isSafeInteger(p.duration_days)&&p.duration_days>0);
   state.publicMembershipPlans=plans;
@@ -1176,7 +1177,7 @@ async function startMembershipCheckout(planId){
  if(!plan)return;
  const status=$("#itineraryPlanStatus");
  const target=planId==="plan_daily"?state.passDestination:null;
- if(planId==="plan_daily"&&!target?.id){toast("Search a destination and open its guide to select your ₹99 pass.");document.querySelector("#destinationSearch")?.focus();return}
+ if(planId==="plan_daily"&&!target?.id){toast("Search a destination and open its guide to select a daily pass.");const search=document.querySelector("#destinationSearch");search?.scrollIntoView({block:"center",behavior:"smooth"});search?.focus();return}
  if(!state.user){state.pendingPassPlan=planId;authOpen();toast("Sign in or create an account before purchasing an itinerary pass.");return}
  if(state.buyingPass||!state.token)return;
  state.buyingPass=true;
