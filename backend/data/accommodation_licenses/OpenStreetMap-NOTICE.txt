@@ -1,0 +1,4 @@
+Data © OpenStreetMap contributors, available under the Open Database License (ODbL) 1.0.
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
+Source: Geofabrik India extract https://download.geofabrik.de/asia/india/index.html (pinned dated extract). The lodging subset, including nearby settlement labels, is independently available under ODbL. Data may be incomplete/outdated; no verified availability or booking.

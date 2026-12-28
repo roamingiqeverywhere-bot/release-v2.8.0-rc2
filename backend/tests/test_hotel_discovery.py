@@ -1,0 +1,70 @@
+import sqlite3
+from pathlib import Path
+import pytest
+from backend.app.services import accommodation_directory as overture, hotel_discovery as service
+
+@pytest.fixture
+def directory(tmp_path, monkeypatch):
+    path=tmp_path/'discovery.db'
+    def connect():
+        db=sqlite3.connect(path);db.row_factory=sqlite3.Row;return db
+    root=Path(__file__).parents[1]/'database/migrations'
+    with connect() as db:
+        for name in ('024_india_accommodation_directory.sql','025_osm_hotel_discovery.sql'):
+            db.executescript((root/name).read_text())
+        db.execute('CREATE TABLE platform_settings(key TEXT PRIMARY KEY,value_json TEXT)');db.execute('INSERT INTO platform_settings VALUES (?,?)',('app_branding','{\"website_hotel_discovery_enabled\":true}'));db.execute('CREATE TABLE stays(id TEXT PRIMARY KEY)');db.execute("INSERT INTO stays VALUES ('operator-stay')")
+    monkeypatch.setattr(service,'connect',connect);monkeypatch.setattr(overture,'connect',connect)
+    return connect
+
+
+def osm(**kwargs):
+    return dict(source_id='node/123',name='Pune hotel',category='hotel',locality='Pune',region='Maharashtra',latitude=18.5,longitude=73.8,source_release='2026-12-27',country='IN',phone='+91 1234',website='https://example.org')|kwargs
+
+def ot(**kwargs):
+    return dict(source_id='o1',name='Pune Hostel',category='hostel',locality='Pune',region='Maharashtra',latitude=18.5,longitude=73.8,source_release='2026-12-16.0',confidence=.95,country='IN')|kwargs
+
+def test_combined_sources_and_pagination(directory):
+    service.import_osm_snapshot([osm()]);overture.import_snapshot([ot()]);res=service.search('Pune',limit=1)
+    assert res['has_more'] and res['results'][0]['source']=='overture'
+    second=service.search('Pune',limit=1,offset=1)['results'][0]
+    assert second['source']=='osm' and second['price_inr'] is None and second['available_rooms'] is None
+    assert second['booking_supported'] is False and second['availability_state']=='NOT_VERIFIED'
+    assert second['planning_budget']['basis'] and second['planning_budget']['source_url']
+    assert len(res['attributions'])==2 and all(a['url'].startswith('https:') for a in res['attributions'])
+    assert len(service.search('Pune',source='osm')['results'])==1
+    assert len(service.search('Pune',category='hostel')['results'])==1
+    assert service.search('Pune',category='other')['results']==[]
+    assert service.search('Pune Maharashtra')['results']
+    assert service.search('%%')['results']==[]
+    assert service.search("' OR 1=1 --")['results']==[]
+    with directory() as db: assert db.execute('SELECT id FROM stays').fetchone()[0]=='operator-stay'
+
+@pytest.mark.parametrize('row',[osm(country='NP'),osm(source_id='x'),osm(latitude=float('nan')),osm(category='bank'),osm(name=''),osm(source_release='today')])
+def test_invalid_osm(row):
+    with pytest.raises(ValueError): service.clean_osm(row)
+
+def test_unsafe_contacts_removed(directory):
+    service.import_osm_snapshot([osm(website='javascript:alert(1)',phone='x<script>')]);row=service.search('Pune')['results'][0]
+    assert not row['website'] and not row['phone']
+
+def test_atomic_source_refresh(directory):
+    service.import_osm_snapshot([osm()]);overture.import_snapshot([ot()]);
+    with pytest.raises(ValueError): service.import_osm_snapshot([osm(source_id='node/42'),osm(country='XX')],replace=True)
+    assert len(service.search('Pune')['results'])==2
+    service.import_osm_snapshot([osm(source_id='node/42',name='Pune replacement')],replace=True)
+    assert {r['source_id'] for r in service.search('Pune')['results']}=={'o1','node/42'}
+
+def test_public_route_read_only(directory):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.app.api.endpoints.accommodation_directory import public_router
+    app=FastAPI();app.include_router(public_router);client=TestClient(app)
+    service.import_osm_snapshot([osm()]);url='/hotel-discovery'
+    assert client.get(url,params={'q':'Pune'}).json()['results'][0]['booking_supported'] is False
+    assert client.get(url,params={'q':'Pune','source':'arbitrary'}).status_code==422
+    assert client.get(url,params={'q':'Pune','limit':51}).status_code==422
+    assert client.get(url).status_code==422
+    assert client.post(url,json={}).status_code==405
+    assert client.get(url,params={'q':'   '}).status_code==422
+    with directory() as db: db.execute("UPDATE platform_settings SET value_json='{}'")
+    assert client.get(url,params={'q':'Pune'}).status_code==503
