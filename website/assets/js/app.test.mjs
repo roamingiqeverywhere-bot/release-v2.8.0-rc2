@@ -303,16 +303,24 @@ test("removed OSM map cannot leave a blank tile container or load external tiles
  assert.match(page,/id="guideResults"/);
 });
 
-test("full destination guide renders Google Maps links only from curated attraction map_query values", () => {
-  const start = source.indexOf("async function openPaidDestinationGuide(");
-  const end = source.indexOf("\nlet guideIndex=", start);
-  const body = source.slice(start, end);
-  assert.notEqual(start, -1, "full destination guide renderer must exist");
-  assert.match(body, /a\.map_query\?/);
-  assert.match(body, /google\.com\/maps\/search\/\?api=1&query=/);
-  assert.match(body, /encodeURIComponent\(String\(a\.map_query\)\)/);
-  assert.match(body, /target="_blank" rel="noopener noreferrer"/);
-  assert.match(body, /Find on Google Maps/);
+test("destination workspace separates free discovery from paid planning and uses curated map links", () => {
+ const start=source.indexOf("let guideOpenSequence=0;");
+ const end=source.indexOf("\nlet guideIndex=",start);
+ const body=source.slice(start,end);
+ assert.notEqual(start,-1);
+ assert.ok(body.includes('guideFreeTabs=new Set(["overview","attractions","safety"])'));
+ assert.ok(body.includes("!paid&&!guideFreeTabs.has(key)?locked(key)"));
+ for(const key of ["itinerary","stays","food","transit","budget"])assert.ok(body.includes('["'+key+'"'));
+ assert.ok(body.includes("renderBudget"));
+ assert.ok(body.includes("renderItinerary"));
+ assert.ok(body.includes("AI illustration · not actual site"));
+ assert.ok(body.includes('resolveDestinationCoords(a)?maps(resolveDestinationCoords(a)):search(query(a),"Find on Google Maps")'));
+ const helper=body.slice(body.indexOf("function guideMapLink("),body.indexOf("function guideList("));
+ const link=Function(helper+";return guideMapLink")();
+ assert.equal(new URL(link("Fort, Wai")).searchParams.get("query"),"Fort, Wai");
+ assert.equal(new URL(link("18.5,73.8","driving")).searchParams.get("destination"),"18.5,73.8");
+ assert.ok(body.includes('target="_blank" rel="noopener noreferrer"'));
+ assert.ok(body.includes('customerSession:true,timeoutMs:9000,cache:"no-store"'));
 });
 
 test("cold exact city search reuses both published pages without a third query",async()=>{

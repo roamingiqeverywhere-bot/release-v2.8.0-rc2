@@ -205,9 +205,19 @@ async def get_public_destination_guide(dest_id: str):
     if not destination:
         raise HTTPException(status_code=404, detail="Published destination guide not found.")
     # Allow-list public editorial fields in BOTH representations of the guide.
-    allowed = ("description", "best_time_to_visit", "rich_attractions", "stay_recommendations",
-               "local_food_guide", "safety_tips", "travel_tips", "transport_guide", "duration")
-    public = {k: v for k, v in (destination.get("guide") or {}).items() if k in allowed}
+    allowed = ("description", "tagline", "highlights", "best_time_to_visit", "duration", "safety_tips")
+    full = destination.get("guide") or {}
+    public = {k: v for k, v in full.items() if k in allowed}
+    # Discovery stays free; do not send the detailed planning payload to browsers
+    # without an active pass. Keep essential safety information available to all.
+    attraction_fields = ("id", "name", "category", "description", "location_label",
+                         "image_url", "image_attribution", "image_caption", "image_license_url",
+                         "image_source_url", "image_rights", "map_query", "latitude", "longitude",
+                         "lat", "lng", "lon")
+    public["rich_attractions"] = [
+        {k: a[k] for k in attraction_fields if k in a}
+        for a in (full.get("rich_attractions") or []) if isinstance(a, dict)
+    ]
     return {"status": "SUCCESS", "destination": {**destination, "guide": public}, "guide": public}
 
 
@@ -216,26 +226,14 @@ async def get_paid_destination_guide(dest_id: str, current_user: Dict[str, Any] 
     """Detailed curated itineraries are available only to active itinerary-pass holders or admins."""
     user_id = str(current_user.get("user_id") or "").strip()
     role = str(current_user.get("role") or "").upper()
+    # Use the same expiry/cancellation rules as the AI planner. A current
+    # subscription row must outrank legacy grants.
+    from .payments import has_active_itinerary_subscription
     allowed = role in ("ADMIN", "SUPERADMIN")
     if not allowed:
         if not user_id:
             raise HTTPException(status_code=401, detail="Sign in to access destination itineraries.")
-        now = time.time()
-        with connect() as c:
-            sub = c.execute("SELECT status, expires_at FROM user_subscriptions WHERE user_id=?", (user_id,)).fetchone()
-            if sub:
-                item = dict(sub)
-                allowed = str(item.get("status") or "").upper() == "ACTIVE" and float(item.get("expires_at") or 0) > now
-            if not allowed:
-                rows = c.execute("SELECT plan_id, granted_at FROM membership_entitlements WHERE user_id=? AND UPPER(status)='ACTIVE'", (user_id,)).fetchall()
-                fallback_days = {"plan_daily": 1, "plan_monthly": 30, "plan_six_month": 180, "plan_yearly": 365}
-                for row in rows:
-                    item = dict(row)
-                    plan = c.execute("SELECT duration_days FROM membership_plans WHERE plan_id=?", (item.get("plan_id"),)).fetchone()
-                    days = int(plan["duration_days"] if plan else fallback_days.get(str(item.get("plan_id") or ""), 0))
-                    if days > 0 and float(item.get("granted_at") or 0) + days * 86400 > now:
-                        allowed = True
-                        break
+        allowed = await asyncio.to_thread(has_active_itinerary_subscription, user_id)
     if not allowed:
         raise HTTPException(status_code=403, detail="An active RoamingIQ itinerary pass is required to unlock the full destination guide.")
     destination = destination_service.get_by_id_or_slug(dest_id, include_drafts=role in ("ADMIN", "SUPERADMIN"), include_guide=True)

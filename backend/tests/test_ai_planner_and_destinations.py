@@ -248,13 +248,40 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
 
     async def test_public_guide_excludes_paid_content(self):
         from backend.app.api.endpoints.destinations import get_public_destination_guide
-        guide = {"day_itinerary": [{"title": "premium"}], "rich_attractions": [{"name": "Fort"}]}
+        guide = {
+            "description": "Free overview", "day_itinerary": [{"title": "premium"}],
+            "rich_attractions": [{"name": "Fort", "opening_hours": "06:00", "image_rights": "AI_GENERATED",
+                                  "image_caption": "Not actual site", "image_gallery": ["premium photo"]}],
+            "stay_recommendations": ["premium stay"], "local_food_guide": ["premium food"],
+            "transport_guide": {"road": "premium transit"}, "travel_tips": ["premium tip"],
+            "safety_tips": ["Essential safety"], "estimated_price_inr": 1000,
+        }
         with patch("backend.app.api.endpoints.destinations.destination_service.get_by_id_or_slug",
                    return_value={"guide": guide}):
             result = await get_public_destination_guide("goa")
-        self.assertNotIn("day_itinerary", str(result))
-        self.assertEqual(result["guide"]["rich_attractions"], guide["rich_attractions"])
+        for key in ("day_itinerary", "stay_recommendations", "local_food_guide", "transport_guide",
+                    "travel_tips", "estimated_price_inr", "opening_hours", "image_gallery"):
+            self.assertNotIn(key, str(result))
+        self.assertEqual(result["guide"]["rich_attractions"],
+                         [{"name": "Fort", "image_rights": "AI_GENERATED", "image_caption": "Not actual site"}])
+        self.assertEqual(result["guide"]["safety_tips"], ["Essential safety"])
+        self.assertEqual(result["guide"], result["destination"]["guide"])
         self.assertIn("day_itinerary", guide)
+
+    async def test_paid_destination_guide_uses_shared_entitlement_check(self):
+        from backend.app.api.endpoints.destinations import get_paid_destination_guide
+        from backend.app.core.auth import HTTPException
+        customer = {"role": "CUSTOMER", "user_id": "test-user"}
+        with patch("backend.app.api.endpoints.payments.has_active_itinerary_subscription", return_value=False) as check:
+            with self.assertRaises(HTTPException) as err:
+                await get_paid_destination_guide("goa", customer)
+            self.assertEqual(err.exception.status_code, 403)
+            check.assert_called_once_with("test-user")
+        guide = {"day_itinerary": [{"title": "Full guide"}], "stay_recommendations": [{"name": "Stay"}]}
+        with patch("backend.app.api.endpoints.payments.has_active_itinerary_subscription", return_value=True), patch(
+            "backend.app.api.endpoints.destinations.destination_service.get_by_id_or_slug", return_value={"guide": guide}
+        ):
+            self.assertEqual((await get_paid_destination_guide("goa", customer))["guide"], guide)
 
     def test_goa_curated_guide_has_public_detail_sections(self):
         payload = json.loads(android_seed.DATA_PATH.read_text(encoding="utf-8"))
