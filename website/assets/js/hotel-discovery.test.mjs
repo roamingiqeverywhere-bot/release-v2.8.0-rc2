@@ -139,3 +139,14 @@ test("popular cities survive taps before deferred scripts and avoid duplicate na
 });
 
  test('sort selection restarts paging with the requested order',async()=>{const {ids,requests,responses}=fixture();responses.push(success([]));ids['hotel-sort'].value='price_asc';ids['hotel-sort'].listeners.change();await settle();assert.match(requests[0].url,/sort=price_asc/);assert.match(requests[0].url,/offset=0/);});
+
+test("switching city removes the stale single-destination scope",async()=>{
+ const {ids,requests}=fixture("?q=Pune&destination_id=dest_pune");
+ await settle();
+ assert.match(requests[0].url,/destination_id=dest_pune/);
+ ids["hotel-query"].value="Goa";
+ ids["hotel-form"].listeners.submit({preventDefault(){}});
+ await settle();
+ assert.match(requests[1].url,/q=Goa/);
+ assert.doesNotMatch(requests[1].url,/destination_id=/);
+});

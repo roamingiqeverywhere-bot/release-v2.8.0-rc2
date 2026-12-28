@@ -480,7 +480,19 @@ test("shareable guide requests paid data without caching and limits public previ
   assert.ok(guide.includes('customerSession:true,cache:"no-store"'));
   assert.ok(guide.includes('places.slice(0,paid?places.length:2)'));
   assert.ok(guide.includes('["Overview","Attractions","Itinerary","Stays","Food","Transport","Safety","Budget"]'));
-  assert.ok(guide.includes('paid?(attractionGrid+'));
+  assert.ok(guide.includes('paid?(attractionFilter+attractionGrid+'));
   assert.ok(guide.includes('paid?hotels+block('));
   assert.ok(guide.includes('   budget\n  ];'));
+});
+
+test("guide pass links carry destination selection and retain free budget",()=>{
+ const guide=source.slice(source.indexOf("async function openPaidDestinationGuide"),source.indexOf("let guideIndex="));
+ assert.match(guide,/pass_destination=/);
+ assert.match(guide,/data-pass-url/);
+ assert.match(guide,/data-budget-style/);
+ assert.match(guide,/data-place-category/);
+ assert.match(guide,/Overview and budget are free/);
+ const checkout=source.slice(source.indexOf("async function startMembershipCheckout"),source.indexOf("async function openCustomTripRequest"));
+ assert.match(checkout,/state\.passDestination/);
+ assert.doesNotMatch(checkout,/sessionStorage/);
 });
