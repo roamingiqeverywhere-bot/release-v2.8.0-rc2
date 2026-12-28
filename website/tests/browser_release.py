@@ -134,7 +134,7 @@ def main():
                    "description":"Fixture activity","availability_type":"ENQUIRY_ONLY","available_slots":0})["activity_id"]
                 request("PUT","/activities/"+activity,a,json={"status":"PUBLISHED"})
                 with sync_playwright() as pw:
-                    browser=pw.chromium.launch()
+                    browser=pw.chromium.launch(executable_path=os.environ.get('RI_BROWSER_EXECUTABLE') or None)
                     for w in (320,390,768,1024,1440):
                         c=context(browser,w);p=c.new_page()
                         def home():
