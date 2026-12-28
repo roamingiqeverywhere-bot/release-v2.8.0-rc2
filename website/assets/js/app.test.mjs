@@ -375,3 +375,47 @@ test("Branding verifies preview first and reverts the discovery flag on a failin
  assert.deepEqual(calls,["preview",true,"public",false]);
  assert.equal(form.elements[key].checked,false);
 });
+
+test("operator route binds operator controls independently of missing admin-only elements", async () => {
+  const vm = await import("node:vm");
+  const elements = new Map();
+  for (const id of ["operatorLoginForm", "operatorLogout", "operatorRefresh", "operatorPackageServiceRefresh", "operatorPackageServices", "operatorBookings", "operatorInventory", "operatorProfile"]) {
+    elements.set("#"+id, {handlers:{}, addEventListener(name,handler){(this.handlers[name] ||= []).push(handler);}});
+  }
+  const doc = {querySelector:s=>elements.get(s)||null, querySelectorAll:()=>[],addEventListener(){}};
+  const context = {window:{}, document:doc, console};
+  vm.runInNewContext(source.replace('document.addEventListener("DOMContentLoaded",init);','window.testBindings={initOperatorEvents,init};'),context);
+  context.window.testBindings.initOperatorEvents();
+  assert.equal(elements.get("#operatorLoginForm").handlers.submit.length,1);
+  assert.equal(elements.get("#operatorLogout").handlers.click.length,1);
+  assert.equal(elements.get("#operatorInventory").handlers.submit.length,2);
+  assert.match(context.window.testBindings.init.toString(),/if\(route==="\/operator"\)\{\s*initOperatorEvents\(\);showOperator\(\);return;/);
+});
+
+test("admin logout clears both session stores and returns to login without a runtime error", async () => {
+  const vm = await import("node:vm");
+  const removed=[], visible=[], notes=[];
+  const storage = kind=>({removeItem:key=>removed.push(kind+":"+key)});
+  const context={window:{localStorage:storage("local"),sessionStorage:storage("session")},document:{addEventListener(){}},console};
+  vm.runInNewContext(source.replace('document.addEventListener("DOMContentLoaded",init);','setPortalModal=(id,on)=>window.visible.push([id,on]);toast=(msg)=>window.notes.push(msg);window.testBindings={logoutAdmin,state};'),{...context,window:Object.assign(context.window,{visible,notes})});
+  context.window.testBindings.state.adminToken="test-only";
+  context.window.testBindings.logoutAdmin();
+  assert.equal(context.window.testBindings.state.adminToken,"");
+  assert.deepEqual(removed,["local:ri_admin_token","local:ri_admin_user","session:ri_admin_token","session:ri_admin_user"]);
+  assert.equal(JSON.stringify(visible),JSON.stringify([["adminModal",false],["adminLoginModal",true]]));
+  assert.deepEqual(notes,["Admin session closed."]);
+});
+
+test("package save toggle persists safely and share uses the real package deep link", async () => {
+  const vm=await import("node:vm");const store=new Map(),shared=[],notes=[];
+  const button={dataset:{},setAttribute(){},querySelector(){return null}};
+  const context={window:{notes},document:{querySelector:q=>q.includes("data-package-save")?button:null,querySelectorAll:()=>[],addEventListener(){}},localStorage:{getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v)},navigator:{share:async x=>shared.push(x)},URL,console};
+  vm.runInNewContext(source.replace('document.addEventListener("DOMContentLoaded",init);','toast=msg=>window.notes.push(msg);renderPackages=()=>{};window.testBindings={togglePackageSave,sharePackage,savedPackageIds};'),context);
+  context.window.testBindings.togglePackageSave("package 123");
+  assert.equal(context.window.testBindings.savedPackageIds().has("package 123"),true);
+  await context.window.testBindings.sharePackage("package 123");
+  assert.equal(new URL(shared[0].url).searchParams.get("package"),"package 123");
+  assert.equal(new URL(shared[0].url).origin,"https://roamingiq.in");
+  context.window.testBindings.togglePackageSave("package 123");
+  assert.equal(context.window.testBindings.savedPackageIds().has("package 123"),false);
+});
