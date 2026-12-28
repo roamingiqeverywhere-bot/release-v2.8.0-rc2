@@ -582,8 +582,8 @@ class TestPhase15ProductionIntegration(unittest.IsolatedAsyncioTestCase):
         from backend.app.services.destination_service import destination_service
         from backend.app.core.db import connect
         import time
-        dest = destination_service.get_by_id_or_slug("Goa", include_drafts=False)
-        self.assertIsNotNone(dest)
+        dest = destination_service.upsert_destination({"id":"dest_entitlement_fixture","name":"Entitlement Fixture","status":"PUBLISHED","is_published":True,"guide":{"description":"Test destination"}})
+        self.assertIsNotNone(destination_service.get_by_id_or_slug(dest["id"], include_drafts=False))
         payload = {"user_id": reg_owner["user_id"], "destination_id": dest["id"]}
         with self.assertRaises(HTTPException) as missing_pass:
             await unlock_destination(payload, current_user=ctx_owner)
