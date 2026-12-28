@@ -135,8 +135,13 @@ class TestProductionReadinessRepairs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plans_by_id["plan_six_month"]["price_inr"], MEMBERSHIP_PLANS["plan_six_month"]["price_inr"])
         self.assertEqual(plans_by_id["plan_yearly"]["price_inr"], 10999)
 
+        from backend.app.core.db import connect
+        with connect() as c:
+            dest = c.execute("SELECT id FROM destinations WHERE is_published=1 AND status='PUBLISHED' LIMIT 1").fetchone()
+        self.assertIsNotNone(dest)
         created = await create_booking(
             CreateBookingRequest(
+                sub_item_id=dest["id"],
                 item_id="plan_daily",
                 item_title="Daily Itinerary Pass",
                 category="MEMBERSHIP",

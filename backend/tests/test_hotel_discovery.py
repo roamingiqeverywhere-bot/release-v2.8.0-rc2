@@ -14,7 +14,7 @@ def directory(tmp_path, monkeypatch):
             db.executescript((root/name).read_text())
         db.execute("ALTER TABLE india_accommodation_directory ADD COLUMN website TEXT NOT NULL DEFAULT ''")
         db.execute("ALTER TABLE india_accommodation_directory ADD COLUMN phone TEXT NOT NULL DEFAULT ''")
-        db.execute('CREATE TABLE platform_settings(key TEXT PRIMARY KEY,value_json TEXT)');db.execute('INSERT INTO platform_settings VALUES (?,?)',('app_branding','{\"website_hotel_discovery_enabled\":true}'));db.execute('CREATE TABLE stays(id TEXT PRIMARY KEY)');db.execute("INSERT INTO stays VALUES ('operator-stay')")
+        db.execute('CREATE TABLE saved_items(user_id TEXT,item_type TEXT,item_id TEXT)');db.execute('CREATE TABLE platform_settings(key TEXT PRIMARY KEY,value_json TEXT)');db.execute('INSERT INTO platform_settings VALUES (?,?)',('app_branding','{\"website_hotel_discovery_enabled\":true}'));db.execute('CREATE TABLE stays(id TEXT PRIMARY KEY)');db.execute("INSERT INTO stays VALUES ('operator-stay')")
     monkeypatch.setattr(service,'connect',connect);monkeypatch.setattr(overture,'connect',connect)
     return connect
 
@@ -59,8 +59,8 @@ def test_atomic_source_refresh(directory):
 def test_public_route_read_only(directory):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from backend.app.api.endpoints.accommodation_directory import public_router
-    app=FastAPI();app.include_router(public_router);client=TestClient(app)
+    from backend.app.api.endpoints.accommodation_directory import public_router, get_current_user
+    app=FastAPI();app.include_router(public_router);app.dependency_overrides[get_current_user]=lambda:{"role":"ADMIN","user_id":"test-admin"};client=TestClient(app)
     service.import_osm_snapshot([osm()]);url='/hotel-discovery'
     assert client.get(url,params={'q':'Pune'}).json()['results'][0]['booking_supported'] is False
     assert client.get(url,params={'q':'Pune','source':'arbitrary'}).status_code==422
@@ -109,3 +109,12 @@ def test_directory_migrations_runner_parses_executable_ddl():
     statements=[s for version in range(24,28) for s in validate_migration_sql(next(root.glob(f'{version:03d}_*.sql')))]
     assert len(statements)==11
     assert all(s.startswith(('CREATE TABLE IF NOT EXISTS','CREATE INDEX IF NOT EXISTS','ALTER TABLE')) for s in statements)
+
+
+def test_sort_across_pages_and_real_bookmarks(directory):
+    service.import_osm_snapshot([osm(),osm(source_id="node/124",name="Pune Resort",category="resort")]);overture.import_snapshot([ot()])
+    assert service.search("Pune",sort="price_asc",limit=1)["results"][0]["category"]=="hostel"
+    assert service.search("Pune",sort="price_desc",limit=1)["results"][0]["category"]=="resort"
+    with directory() as db:
+        db.execute("INSERT INTO saved_items VALUES ('u1','HOTEL_DIRECTORY','osm:node/123')")
+    assert service.search("Pune",sort="popularity",limit=1)["results"][0]["source_id"]=="node/123"

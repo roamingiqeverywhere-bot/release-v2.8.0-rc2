@@ -2,9 +2,10 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const form=$('hotel-form'),query=$('hotel-query'),cards=$('hotel-cards'),status=$('hotel-status'),more=$('hotel-more');
-  const category=$('hotel-category'),source=$('hotel-source'),popular=$('hotel-popular'),heading=$('results-heading'),retry=$('hotel-retry'),submit=$('hotel-submit');
+  const sort=$('hotel-sort'),category=$('hotel-category'),source=$('hotel-source'),popular=$('hotel-popular'),heading=$('results-heading'),retry=$('hotel-retry'),submit=$('hotel-submit');
   const pageStatus=$('hotel-page-status');
   const apiBase=window.ROAMINGIQ_CONFIG?.apiBase;
+  const initialScope=new URLSearchParams(location.search).get('destination_id')||'';
   let offset=0,current=null,run=0,pending=null,loading=false;
   const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(n);
   const node=(tag,value,cls)=>{const el=document.createElement(tag);if(value!=null)el.textContent=String(value);if(cls)el.className=cls;return el;};
@@ -81,6 +82,16 @@
     if(website)contact.append(link('Website',website));
     if(Number.isFinite(row.latitude)&&Number.isFinite(row.longitude)&&Math.abs(row.latitude)<=90&&Math.abs(row.longitude)<=180)
       contact.append(link('Directions',`https://www.openstreetmap.org/directions?to=${row.latitude}%2C${row.longitude}#map=17/${row.latitude}/${row.longitude}`));
+    const save=node('button','Save hotel','primary-action');save.type='button';
+    save.addEventListener('click',async()=>{
+      save.disabled=true;
+      try{
+        const token=localStorage.getItem('ri_token')||'';
+        if(!token)throw Error('Sign in first');
+        const r=await fetch(apiBase.replace(/\/$/,'')+'/destinations/saved/toggle',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({item_type:'HOTEL_DIRECTORY',item_id:row.source+':'+row.source_id,title:row.name,subtitle:addr})});
+        if(!r.ok)throw Error('Unable to save');const result=await r.json();save.textContent=result.saved?'Saved ✓':'Save hotel';
+      }catch(e){save.textContent='Retry save';}finally{save.disabled=false;}
+    });contact.append(save);
     a.append(contact);return a;
   }
   // Photo-index links launch fresh API searches. They are not inventory or extra result rows.
@@ -112,7 +123,7 @@
       if(q.length<2||q.length>160){status.textContent='Enter at least two characters to find stays.';return;}
       pending?.abort();current=next;
       if($('photo-searches'))$('photo-searches').hidden=true;
-      current.set('q',q);current.set('limit','25');offset=0;cards.replaceChildren();more.textContent='Load more stays';
+      current.set('q',q);current.set('limit','25');if(initialScope)current.set('destination_id',initialScope);offset=0;cards.replaceChildren();more.textContent='Load more stays';
       if(heading)heading.textContent=`Stays matching “${q}”`;
       const publicParams=new URLSearchParams(current);publicParams.delete('limit');if(!publicParams.get('category'))publicParams.delete('category');if(publicParams.get('source')==='all')publicParams.delete('source');
       window.history?.replaceState(null,'',`?${publicParams}`);
@@ -126,14 +137,17 @@
     const params=new URLSearchParams(current);params.set('offset',String(offset));
     try{
       if(!apiBase)throw Error('missing API');
-      const res=await fetch(`${apiBase.replace(/\/$/,'')}/hotel-discovery?${params}`,{signal:controller.signal,headers:{Accept:'application/json'}});
+      let token='';try{token=localStorage.getItem('ri_token')||'';}catch{}
+      if(!token){status.textContent='Sign in and unlock a destination or catalogue pass to search hotels.';const a=node('a',' Open RoamingIQ to sign in or choose a pass','primary-action');a.href='/#itinerary-plans';status.append(a);return;}
+      const res=await fetch(`${apiBase.replace(/\/$/,'')}/hotel-discovery?${params}`,{signal:controller.signal,headers:{Accept:'application/json',Authorization:'Bearer '+token},cache:'no-store'});
+      if(res.status===401||res.status===402||res.status===403){status.textContent='An active pass covering this destination is required. ';const a=node('a','Choose or renew a pass','primary-action');a.href='/#itinerary-plans';status.append(a);return;}
       if(!res.ok)throw Error('unavailable');
       const data=await res.json();if(request!==run)return;if(!Array.isArray(data.results))throw Error('invalid response');
-      if(reset&&data.results.length)showPhotoSearches(current);
+      if(reset&&data.results.length&&!initialScope)showPhotoSearches(current);
       // Promote only actual matches on this API page. Keep server pagination intact.
       const hasPhoto=r=>Number(Boolean(r.photo||reviewed(r)?.photos.length));
-      const batch=data.results.slice().sort((a,b)=>hasPhoto(b)-hasPhoto(a)).map(card);cards.append(...batch);offset+=data.results.length;
-      status.textContent=offset?`${offset} mapped listings shown${data.has_more?' · more available to explore':''}.`:'No matching locations found. Try another city, nearby town or property name.';
+      const batch=data.results.map(card);cards.append(...batch);offset+=data.results.length;
+      status.textContent=offset?`${offset} mapped listings shown${data.has_more?' · more available to explore':''}.${current.get('sort')==='popularity'?' Ranked by RoamingIQ user saves; ties use relevance.':''}`:'No matching locations found. Try another city, nearby town or property name.';
       if(pageStatus)pageStatus.textContent='';
       more.hidden=!data.has_more;more.textContent='Load more stays';
     }catch(e){
@@ -144,11 +158,13 @@
     }finally{clearTimeout(timer);if(request===run){setBusy(false);if(submit)submit.textContent='Find stays →';}}
   }
   form.addEventListener('submit',e=>{e.preventDefault();load(true);});
+  sort?.addEventListener('change',()=>{if(query.value.trim().length>=2)load(true);});
   more.addEventListener('click',()=>load(false));
   retry?.addEventListener('click',()=>load(false));
   popular?.addEventListener('click',e=>{const city=e.target?.closest?.('button[data-city]')?.dataset?.city;if(city){e.preventDefault?.();query.value=city;load(true);}});
   const initial=new URLSearchParams(location.search),initialQuery=initial.get('city')||initial.get('q');
   if(category&&['','hotel','hostel','resort','guest_house','other'].includes(initial.get('category')))category.value=initial.get('category');
   if(source&&['all','overture','osm'].includes(initial.get('source')))source.value=initial.get('source');
+  if(sort&&['relevance','price_asc','price_desc','popularity'].includes(initial.get('sort')))sort.value=initial.get('sort');
   if(initialQuery&&initialQuery.length>=2&&initialQuery.length<=160){query.value=initialQuery;load(true);}
 })();

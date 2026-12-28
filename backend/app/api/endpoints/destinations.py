@@ -39,6 +39,16 @@ from ...core.auth import (
 
 router = APIRouter(prefix="/destinations", tags=["Destinations & Subscriptions"])
 
+def _public_destination_preview(destination):
+    allowed = ("id", "slug", "name", "state", "country", "latitude", "longitude",
+               "lat", "lng", "overview", "short_description", "description", "highlights",
+               "category", "categories", "tags", "cover_image_url", "image_url",
+               "best_seasons", "best_season", "avg_cost_per_day_inr", "budget_per_day_inr",
+               "source_url", "license_attribution", "verified_date", "status",
+               "review_status", "is_published")
+    return {k: v for k, v in destination.items() if k in allowed}
+
+
 
 class SavedItemToggleRequest(BaseModel):
     item_id: str
@@ -96,7 +106,7 @@ async def list_destinations_endpoint(
         limit=limit,
         offset=effective_offset,
     )
-    return items
+    return items if allow_drafts else [_public_destination_preview(item) for item in items]
 
 
 @router.get("/catalog")
@@ -119,7 +129,7 @@ async def list_destinations_catalog(
     )
     return {
         "status": "SUCCESS",
-        "destinations": items,
+        "destinations": [_public_destination_preview(item) for item in items],
         "total": total,
         "page": safe_page,
         "limit": safe_limit,
@@ -168,24 +178,12 @@ async def search_destination_places(
             )).casefold()
             if needle not in searchable and needle not in str(full.get("name") or "").casefold():
                 continue
-            attraction = _preview_place(attraction)
             results.append({
                 "type": "attraction", "id": attraction.get("id") or attraction.get("name"),
                 "name": attraction.get("name") or "Attraction",
-                "category": attraction.get("category") or "",
                 "destination_id": full.get("id"), "destination_name": full.get("name"),
                 "state": full.get("state"), "country": full.get("country"),
-                "latitude": attraction.get("latitude", attraction.get("lat")),
-                "longitude": attraction.get("longitude", attraction.get("lng")),
-                "location_label": attraction.get("location_label") or "",
-                "map_query": attraction.get("map_query") or "",
-                "description": attraction.get("description") or "",
-                "image_url": attraction.get("image_url") or "",
-                "visit_duration": attraction.get("visit_duration") or "",
-                "entry_fee": attraction.get("entry_fee") or "",
-                "opening_hours": attraction.get("opening_hours") or "",
-                "best_time": attraction.get("best_time") or "",
-                "details": attraction,
+                "locked": True,
             })
             if len(results) >= safe_limit:
                 break
@@ -211,21 +209,10 @@ async def get_public_destination_guide(dest_id: str):
     destination = await asyncio.to_thread(destination_service.get_by_id_or_slug, dest_id, include_drafts=False, include_guide=True)
     if not destination:
         raise HTTPException(status_code=404, detail="Published destination guide not found.")
-    # Allow-list public editorial fields in BOTH representations of the guide.
-    allowed = ("description", "tagline", "highlights", "best_time_to_visit", "duration", "safety_tips")
+    allowed = ("description", "tagline", "highlights", "best_time_to_visit", "duration")
     full = destination.get("guide") or {}
     public = {k: v for k, v in full.items() if k in allowed}
-    # Discovery stays free; do not send the detailed planning payload to browsers
-    # without an active pass. Keep essential safety information available to all.
-    attraction_fields = ("id", "name", "category", "location_label",
-                         "image_url", "image_attribution", "image_caption", "image_license_url",
-                         "image_source_url", "image_rights", "map_query", "latitude", "longitude",
-                         "lat", "lng", "lon")
-    public["rich_attractions"] = [
-        {k: a[k] for k in attraction_fields if k in a}
-        for a in (full.get("rich_attractions") or [])[:2] if isinstance(a, dict)
-    ]
-    return {"status": "SUCCESS", "destination": {**destination, "guide": public}, "guide": public}
+    return {"status": "SUCCESS", "destination": {**_public_destination_preview(destination), "guide": public}, "guide": public}
 
 
 @router.get("/guides/{dest_id}")
@@ -233,19 +220,15 @@ async def get_paid_destination_guide(dest_id: str, current_user: Dict[str, Any] 
     """Detailed curated itineraries are available only to active itinerary-pass holders or admins."""
     user_id = str(current_user.get("user_id") or "").strip()
     role = str(current_user.get("role") or "").upper()
-    # Use the same expiry/cancellation rules as the AI planner. A current
-    # subscription row must outrank legacy grants.
-    from .payments import has_active_itinerary_subscription
-    allowed = role in ("ADMIN", "SUPERADMIN")
-    if not allowed:
-        if not user_id:
-            raise HTTPException(status_code=401, detail="Sign in to access destination itineraries.")
-        allowed = await asyncio.to_thread(has_active_itinerary_subscription, user_id)
-    if not allowed:
-        raise HTTPException(status_code=403, detail="An active RoamingIQ itinerary pass is required to unlock the full destination guide.")
-    destination = await asyncio.to_thread(destination_service.get_by_id_or_slug, dest_id, include_drafts=role in ("ADMIN", "SUPERADMIN"), include_guide=True)
+    from .payments import has_destination_itinerary_access
+    admin = role in ("ADMIN", "SUPERADMIN")
+    if not admin and not user_id:
+        raise HTTPException(status_code=401, detail="Sign in to access destination itineraries.")
+    destination = await asyncio.to_thread(destination_service.get_by_id_or_slug, dest_id, include_drafts=admin, include_guide=True)
     if not destination:
         raise HTTPException(status_code=404, detail="Published destination guide not found.")
+    if not admin and not await asyncio.to_thread(has_destination_itinerary_access, user_id, destination["id"]):
+        raise HTTPException(status_code=403, detail="An active pass for this destination is required.")
     return {"status": "SUCCESS", "destination": destination, "guide": destination.get("guide") or {}}
 
 
@@ -531,8 +514,10 @@ async def get_user_allowance(
         sub = c.execute("SELECT * FROM user_subscriptions WHERE user_id=? AND status='ACTIVE' AND expires_at > ?", (user_id, time.time())).fetchone()
         has_active_sub = bool(sub)
 
-    free_limit = 50
-    remaining_free = max(0, free_limit - unlocked_count)
+    free_limit = 0
+    remaining_free = 0
+    unlocked_destinations = []
+    unlocked_count = 0
 
     return {
         "user_id": user_id,
@@ -558,26 +543,13 @@ async def unlock_destination(
     if isinstance(current_user, dict):
         check_owner_or_admin(user_id, current_user)
 
-    with connect() as c:
-        already = c.execute("SELECT 1 FROM user_unlocks WHERE user_id=? AND destination_id=?", (user_id, destination_id)).fetchone()
-        if already:
-            return {"status": "SUCCESS", "message": "Destination already unlocked.", "unlocked": True}
-
-        unlocked_count = c.execute("SELECT COUNT(*) FROM user_unlocks WHERE user_id=?", (user_id,)).fetchone()[0]
-        sub = c.execute("SELECT * FROM user_subscriptions WHERE user_id=? AND status='ACTIVE' AND expires_at > ?", (user_id, time.time())).fetchone()
-        has_active_sub = bool(sub)
-
-        if unlocked_count >= 50 and not has_active_sub:
-            raise HTTPException(status_code=403, detail="Free 50 itinerary unlock limit reached. Active subscription required for further unlocks.")
-
-        c.execute("INSERT OR IGNORE INTO user_unlocks (user_id, destination_id, unlocked_at) VALUES (?, ?, ?)", (user_id, destination_id, time.time()))
-
-    return {
-        "status": "SUCCESS",
-        "message": f"Successfully unlocked destination {destination_id}",
-        "unlocked": True,
-        "remaining_free": max(0, 50 - (unlocked_count + 1))
-    }
+    from .payments import has_destination_itinerary_access
+    destination = destination_service.get_by_id_or_slug(destination_id, include_drafts=False)
+    if not destination:
+        raise HTTPException(status_code=404, detail="Published destination guide not found.")
+    if str(current_user.get("role") or "").upper() not in ("ADMIN", "SUPERADMIN") and not await asyncio.to_thread(has_destination_itinerary_access, user_id, destination["id"]):
+        raise HTTPException(status_code=403, detail="Purchase a pass to unlock this destination.")
+    return {"status": "SUCCESS", "message": "Destination access verified.", "unlocked": True, "remaining_free": 0}
 
 
 @router.get("/subscriptions/status/{user_id}")
@@ -681,7 +653,7 @@ async def delete_destination_endpoint(
 
 @router.get("/{name}")
 async def get_destination_endpoint(name: str):
-    return destination_service.get_destination(name)
+    return _public_destination_preview(destination_service.get_destination(name))
 
 
 @router.put("/{dest_id}", dependencies=[Depends(require_admin_key)])

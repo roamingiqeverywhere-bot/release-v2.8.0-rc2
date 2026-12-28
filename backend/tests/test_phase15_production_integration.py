@@ -578,14 +578,25 @@ class TestPhase15ProductionIntegration(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(cm_unlock.exception.status_code, 403)
 
-        # Owner can unlock and query own allowance
-        unlock_res = await unlock_destination(
-            {"user_id": reg_owner["user_id"], "destination_id": "dk_goa"},
-            current_user=ctx_owner,
-        )
-        self.assertEqual(unlock_res["status"], "SUCCESS")
+        # A real published destination is required, and owners cannot unlock it for free.
+        from backend.app.services.destination_service import destination_service
+        from backend.app.core.db import connect
+        import time
+        dest = destination_service.upsert_destination({"id":"dest_entitlement_fixture","name":"Entitlement Fixture","status":"PUBLISHED","is_published":True,"guide":{"description":"Test destination"}})
+        self.assertIsNotNone(destination_service.get_by_id_or_slug(dest["id"], include_drafts=False))
+        payload = {"user_id": reg_owner["user_id"], "destination_id": dest["id"]}
+        with self.assertRaises(HTTPException) as missing_pass:
+            await unlock_destination(payload, current_user=ctx_owner)
+        self.assertEqual(missing_pass.exception.status_code, 403)
         allow_res = await get_user_allowance(reg_owner["user_id"], current_user=ctx_owner)
-        self.assertIn("dk_goa", allow_res["unlocked_destinations"])
+        self.assertEqual(allow_res["remaining_free"], 0)
+        self.assertNotIn(dest["id"], allow_res["unlocked_destinations"])
+        # An active catalogue pass does allow the authenticated owner to unlock a guide.
+        with connect() as c:
+            c.execute("INSERT INTO user_subscriptions(user_id,plan_id,status,expires_at,created_at) VALUES (?,'plan_monthly','ACTIVE',?,?)", (reg_owner["user_id"], time.time()+3600,time.time()))
+        unlock_res = await unlock_destination(payload, current_user=ctx_owner)
+        self.assertEqual(unlock_res["status"], "SUCCESS")
+        self.assertTrue(unlock_res["unlocked"])
 
         # 3. Regression for Defect #3: Bus route toggle requires ADMIN; schedule toggle enforces operator ownership
         op_a_ctx = {"user_id": "op_vrl", "sub": "op_vrl", "operator_id": "op_vrl", "role": "OPERATOR"}

@@ -39,17 +39,11 @@ def serving(service):
 def check_directory(url, branding):
     require(not branding.get("website_hotels_enabled") and not branding.get("website_stays_enabled"),
             "Standalone hotel booking must stay disabled")
-    enabled = branding.get("website_hotel_discovery_enabled") is True
     try:
-        with urlopen(url + "/api/v1/hotel-discovery?q=Pune&limit=2", timeout=15) as response:
-            results = json.load(response)["results"]
+        with urlopen(url + "/api/v1/hotel-discovery?q=Pune&limit=2", timeout=15):
+            raise RuntimeError("Hotel inventory must require authenticated pass access")
     except HTTPError as exc:
-        if not enabled and exc.code == 503 and json.load(exc).get("detail") == "Hotel discovery is not enabled yet.":
-            return
-        raise
-    require(enabled and results and all(row["booking_supported"] is False and
-            row["availability_state"] == "NOT_VERIFIED" for row in results),
-            "Unexpected hotel discovery state")
+        require(exc.code in (401, 403), "Unexpected unauthenticated hotel discovery state")
 
 
 def check(url, revision, bind=False):

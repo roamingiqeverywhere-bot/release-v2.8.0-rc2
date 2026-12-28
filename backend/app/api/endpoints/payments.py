@@ -54,8 +54,8 @@ MEMBERSHIP_PLANS: Dict[str, Dict[str, Any]] = {
         "price_inr": 99,
         "duration_days": 1,
         "credits": 0,
-        "description": "Access RoamingIQ itinerary search for one day.",
-        "features": ["Itinerary search"],
+        "description": "Unlock one selected destination for 24 hours.",
+        "features": ["One destination", "Full guide", "Personalized itinerary"],
     },
     "plan_monthly": {
         "plan_id": "plan_monthly",
@@ -436,10 +436,11 @@ def has_active_itinerary_subscription(user_id: str, now: Optional[float] = None)
 
         entitlements = c.execute(
             """
-            SELECT plan_id, granted_at
-            FROM membership_entitlements
-            WHERE user_id=? AND UPPER(status)='ACTIVE'
-            ORDER BY granted_at DESC
+            SELECT e.plan_id, e.granted_at
+            FROM membership_entitlements e LEFT JOIN bookings b ON b.id=e.booking_id
+            WHERE e.user_id=? AND UPPER(e.status)='ACTIVE'
+              AND NOT (e.plan_id='plan_daily' AND COALESCE(b.sub_item_id,'')<>'' )
+            ORDER BY e.granted_at DESC
             """,
             (uid,),
         ).fetchall()
@@ -462,6 +463,25 @@ def has_active_itinerary_subscription(user_id: str, now: Optional[float] = None)
             if duration_days > 0 and granted_at + duration_days * 86400 > current_time:
                 return True
     return False
+
+
+def has_destination_itinerary_access(user_id: str, destination_id: str, now: Optional[float] = None) -> bool:
+    """A catalogue subscription or an unrefunded one-destination 24-hour grant."""
+    if not user_id or not destination_id:
+        return False
+    current_time = float(now if now is not None else time.time())
+    if has_active_itinerary_subscription(user_id, current_time):
+        return True
+    with connect() as c:
+        row = c.execute("""
+            SELECT 1 FROM membership_entitlements e JOIN bookings b ON b.id=e.booking_id
+            WHERE e.user_id=? AND b.user_id=? AND e.plan_id='plan_daily'
+              AND b.category='MEMBERSHIP' AND b.item_id='plan_daily'
+              AND b.sub_item_id=? AND UPPER(e.status)='ACTIVE'
+              AND e.granted_at<=? AND e.granted_at>?
+            LIMIT 1
+        """, (user_id, user_id, destination_id, current_time, current_time - 86400)).fetchone()
+    return bool(row)
 
 
 def _record_paid_settlement_in_tx(
@@ -550,7 +570,7 @@ def _record_paid_settlement_in_tx(
             ))
             existing_ent = c.execute("SELECT * FROM membership_entitlements WHERE id=?", (ent_id,)).fetchone()
         entitlement_dict = dict(existing_ent) if existing_ent else None
-        if cat == "MEMBERSHIP":
+        if cat == "MEMBERSHIP" and not (booking.get("item_id") == "plan_daily" and booking.get("sub_item_id")):
             plan_id = str(booking.get("item_id") or "").strip()
             plan_row = c.execute(
                 "SELECT duration_days FROM membership_plans WHERE plan_id=? AND catalog_version>=2",
@@ -693,7 +713,9 @@ async def get_my_memberships(current_user: Dict[str, Any] = Depends(get_current_
         raise HTTPException(status_code=401, detail="Authentication required")
     with connect() as c:
         ent_rows = c.execute(
-            "SELECT * FROM membership_entitlements WHERE user_id=? ORDER BY granted_at DESC",
+            """SELECT e.*, CASE WHEN e.plan_id='plan_daily' AND b.category='MEMBERSHIP' THEN b.sub_item_id ELSE '' END AS destination_id
+               FROM membership_entitlements e LEFT JOIN bookings b ON b.id=e.booking_id
+               WHERE e.user_id=? ORDER BY e.granted_at DESC""",
             (user_id,),
         ).fetchall()
         subscription_row = c.execute(
@@ -747,6 +769,8 @@ async def create_payment_order(
         raise HTTPException(status_code=403, detail="Booking owner required.")
     if booking["category"] not in ("PACKAGE", "ACTIVITY", "MEMBERSHIP"):
         raise HTTPException(status_code=409, detail="Unsupported checkout category.")
+    if booking["category"] == "MEMBERSHIP" and booking["item_id"] == "plan_daily" and not booking.get("sub_item_id"):
+        raise HTTPException(status_code=409, detail="Select one destination and create a new daily pass order.")
     if float(booking.get("reservation_expires_at") or 0) <= time.time():
         raise HTTPException(status_code=409, detail="Reservation expired.")
     bk_status = str(booking.get("status") or "").strip().upper()
@@ -1720,6 +1744,10 @@ def _revoke_refunded_pass(c, booking_id, now):
     if not grant:
         return
     c.execute("UPDATE membership_entitlements SET status='REVOKED' WHERE booking_id=?", (booking_id,))
+    # A scoped daily grant does not extend the catalogue subscription.
+    booking = c.execute("SELECT item_id, sub_item_id FROM bookings WHERE id=?", (booking_id,)).fetchone()
+    if booking and booking["item_id"] == "plan_daily" and booking["sub_item_id"]:
+        return
     uid = grant["user_id"]
     sub = c.execute(
         f"SELECT * FROM user_subscriptions WHERE user_id=? AND status='ACTIVE'{lock_row_clause(c)}",
@@ -1734,6 +1762,7 @@ def _revoke_refunded_pass(c, booking_id, now):
         FROM membership_entitlements e JOIN bookings b ON b.id=e.booking_id
         LEFT JOIN membership_plans p ON p.plan_id=e.plan_id AND p.catalog_version>=2
         WHERE e.user_id=? AND b.category='MEMBERSHIP' AND (e.status='ACTIVE' OR e.booking_id=?)
+          AND NOT (e.plan_id='plan_daily' AND COALESCE(b.sub_item_id,'')<>'')
         ORDER BY e.granted_at, e.booking_id
     """, (uid, booking_id)).fetchall()
     original = remaining = 0.0
@@ -1999,6 +2028,8 @@ async def initiate_direct_upi_payment(
                 plan = MEMBERSHIP_PLANS.get(resolved_item_id)
                 if not plan:
                     raise HTTPException(status_code=422, detail="Invalid membership plan_id")
+                if resolved_item_id == "plan_daily":
+                    raise HTTPException(status_code=422, detail="Create a destination-specific pass booking first.")
                 amount_inr = int(plan["price_inr"])
                 resolved_title = plan["title"]
                 cat_upper = "MEMBERSHIP"

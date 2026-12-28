@@ -239,11 +239,9 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         attractions = [item for item in result["results"] if item["type"] == "attraction"]
         self.assertEqual(len(attractions), 1)
         self.assertEqual(attractions[0]["name"], "Fort Aguada")
-        self.assertEqual(attractions[0]["location_label"], "Sinquerim, Goa")
-        self.assertEqual(attractions[0]["map_query"], "Fort Aguada Goa")
-        self.assertEqual(attractions[0]["visit_duration"], "2 hours")
-        self.assertIsNone(attractions[0]["latitude"])
-        self.assertIsNone(attractions[0]["longitude"])
+        self.assertTrue(attractions[0]["locked"])
+        for key in ("location_label", "map_query", "visit_duration", "latitude", "longitude", "details"):
+            self.assertNotIn(key, attractions[0])
         self.assertNotIn("guide", result["results"][0])
 
     async def test_public_guide_excludes_paid_content(self):
@@ -262,9 +260,9 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         for key in ("day_itinerary", "stay_recommendations", "local_food_guide", "transport_guide",
                     "travel_tips", "estimated_price_inr", "opening_hours", "image_gallery"):
             self.assertNotIn(key, str(result))
-        self.assertEqual(result["guide"]["rich_attractions"],
-                         [{"name": "Fort", "image_rights": "AI_GENERATED", "image_caption": "Not actual site"}])
-        self.assertEqual(result["guide"]["safety_tips"], ["Essential safety"])
+        self.assertNotIn("rich_attractions", result["guide"])
+        self.assertNotIn("safety_tips", result["guide"])
+        self.assertEqual(result["guide"]["description"], "Free overview")
         self.assertEqual(result["guide"], result["destination"]["guide"])
         self.assertIn("day_itinerary", guide)
 
@@ -272,14 +270,14 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         from backend.app.api.endpoints.destinations import get_paid_destination_guide
         from backend.app.core.auth import HTTPException
         customer = {"role": "CUSTOMER", "user_id": "test-user"}
-        with patch("backend.app.api.endpoints.payments.has_active_itinerary_subscription", return_value=False) as check:
+        with patch("backend.app.api.endpoints.payments.has_destination_itinerary_access", return_value=False) as check, patch("backend.app.api.endpoints.destinations.destination_service.get_by_id_or_slug", return_value={"id":"dest_goa","guide":{}}):
             with self.assertRaises(HTTPException) as err:
                 await get_paid_destination_guide("goa", customer)
             self.assertEqual(err.exception.status_code, 403)
-            check.assert_called_once_with("test-user")
+            check.assert_called_once_with("test-user","dest_goa")
         guide = {"day_itinerary": [{"title": "Full guide"}], "stay_recommendations": [{"name": "Stay"}]}
-        with patch("backend.app.api.endpoints.payments.has_active_itinerary_subscription", return_value=True), patch(
-            "backend.app.api.endpoints.destinations.destination_service.get_by_id_or_slug", return_value={"guide": guide}
+        with patch("backend.app.api.endpoints.payments.has_destination_itinerary_access", return_value=True), patch(
+            "backend.app.api.endpoints.destinations.destination_service.get_by_id_or_slug", return_value={"id":"dest_goa","guide": guide}
         ):
             self.assertEqual((await get_paid_destination_guide("goa", customer))["guide"], guide)
 

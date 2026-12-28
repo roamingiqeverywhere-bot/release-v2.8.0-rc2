@@ -15,17 +15,31 @@ def directory_search(q: str = Query("", max_length=160), category: str = Query("
 
 
 from ...services.hotel_discovery import search as public_search, public_enabled
+from ...core.auth import get_current_user
+from .payments import has_active_itinerary_subscription, has_destination_itinerary_access
+from ...services.destination_service import destination_service
 public_router = APIRouter(prefix="/hotel-discovery", tags=["Hotel Discovery"])
 
 @public_router.get("")
 def discover_hotels(q: str = Query(..., min_length=2, max_length=160),
                     source: str = Query("all", pattern="^(all|osm|overture)$"),
                     category: str = Query("", pattern="^(|hotel|hostel|resort|guest_house|other)$"),
-                    limit: int = Query(25, ge=1, le=50), offset: int = Query(0, ge=0, le=100000)):
+                    limit: int = Query(25, ge=1, le=50), offset: int = Query(0, ge=0, le=100000),
+                    sort: str = Query("relevance", pattern="^(relevance|price_asc|price_desc|popularity)$"),
+                    destination_id: str = Query("", max_length=160),
+                    current_user: dict = Depends(get_current_user)):
     try:
         if not public_enabled():
             raise HTTPException(503, "Hotel discovery is not enabled yet.")
-        return public_search(q, source=source, category=category, limit=limit, offset=offset)
+        uid = str(current_user.get("user_id") or "")
+        role = str(current_user.get("role") or "").upper()
+        if role not in ("ADMIN", "SUPERADMIN") and not has_active_itinerary_subscription(uid):
+            destination = destination_service.get_by_id_or_slug(destination_id or q, include_drafts=False)
+            if (not destination or q.strip().casefold() != str(destination["name"]).casefold()
+                    or not has_destination_itinerary_access(uid, destination["id"])):
+                raise HTTPException(403, "An active pass for this destination is required. Single-destination passes cover that destination only.")
+            q = destination["name"]
+        return public_search(q, source=source, category=category, limit=limit, offset=offset, sort=sort)
     except HTTPException:
         raise
     except ValueError as exc:
@@ -38,10 +52,11 @@ def discover_hotels(q: str = Query(..., min_length=2, max_length=160),
 def preview_finder(q: str = Query(..., min_length=2, max_length=160),
                    source: str = Query("all", pattern="^(all|osm|overture)$"),
                    category: str = Query("", pattern="^(|hotel|hostel|resort|guest_house|other)$"),
-                   limit: int = Query(25, ge=1, le=50), offset: int = Query(0, ge=0, le=100000)):
+                   limit: int = Query(25, ge=1, le=50), offset: int = Query(0, ge=0, le=100000),
+                    sort: str = Query("relevance", pattern="^(relevance|price_asc|price_desc|popularity)$")):
     """Exercise the same search while discovery is still hidden from customers."""
     try:
-        return public_search(q, source=source, category=category, limit=limit, offset=offset)
+        return public_search(q, source=source, category=category, limit=limit, offset=offset, sort=sort)
     except ValueError as exc:
         raise HTTPException(422, str(exc))
     except Exception:

@@ -183,12 +183,12 @@ jobs:
           python3 backend/database/migrations/migrate.py --validate
 
       - name: Run Website JavaScript Regression Tests
-        run: node --test website/assets/js/app.test.mjs
+        run: node --test website/assets/js/*.test.mjs
 
       - name: Run Backend Unit Tests
         env:
           PYTHONPATH: .:backend
-        run: python3 -m unittest discover -s backend/tests -v
+        run: python3 -m pytest backend/tests -q
 
       - name: Run Cloudflare Worker Tests
         run: node --experimental-strip-types --test cloudflare/worker.test.mjs

@@ -101,7 +101,7 @@ def test_preflight_requires_admin_even_when_public_disabled(admin_client,monkeyp
     monkeypatch.setattr(directory,"public_search",lambda q,**kw:{"results":[],"limit":kw["limit"]})
     assert TestClient(app).get(path).status_code in (401,403)
     assert admin_client.get(path).json()=={"results":[],"limit":25}
-    assert TestClient(app).get("/api/v1/hotel-discovery?q=Pune").status_code==503
+    assert TestClient(app).get("/api/v1/hotel-discovery?q=Pune").status_code in (401,403)
 
 
 @pytest.mark.parametrize("item,price,days", [
@@ -131,6 +131,12 @@ def test_checkout_http_contract(admin_client, monkeypatch, item, price, days):
     assert not c.get(v+"/payments/test-checkout").json()["checkout_enabled"]
     body=dict(item_title=item,category="MEMBERSHIP" if days else item,item_id=item,
               amount_paid_inr=1,operator_id="",date="2099-12-30",guest_name="QA Guest")
+    if item=="plan_daily":
+        from backend.app.core.db import connect
+        with connect() as db:
+            dest=db.execute("SELECT id FROM destinations WHERE is_published=1 AND status='PUBLISHED' LIMIT 1").fetchone()
+        assert dest
+        body["sub_item_id"]=dest["id"]
     if item=="PACKAGE":
         data=dict(title="QA",category="Group",destination="Goa",description="QA",
                   cover_image_url="https://example.test/photo.jpg",price_inr=price,
@@ -164,7 +170,13 @@ def test_checkout_http_contract(admin_client, monkeypatch, item, price, days):
     assert verified.status_code==200,verified.text
     doc=customer.get(invoice).json()
     assert doc["invoice"]
-    if days:
+    if item=="plan_daily":
+        from backend.app.api.endpoints.payments import has_destination_itinerary_access, has_active_itinerary_subscription
+        assert has_destination_itinerary_access(registration["user_id"],body["sub_item_id"])
+        assert not has_destination_itinerary_access(registration["user_id"],"another-destination")
+        assert not has_active_itinerary_subscription(registration["user_id"])
+        assert "ticket" not in doc
+    elif days:
         sub=customer.get(v+"/payments/memberships/me").json()["current_subscription"]
         assert abs(sub["expires_at"]-time.time()-days*86400)<60
         assert "ticket" not in doc
@@ -216,7 +228,7 @@ def test_preview_does_not_expose_paid_routes_or_allow_expired_grants(admin_clien
     from backend.app.core.db import connect
     import time
     client=admin_client
-    data={"guide":{"rich_attractions":[{"name":str(i),"description":"private"} for i in range(4)],
+    data={"id":"test","guide":{"rich_attractions":[{"name":str(i),"description":"private"} for i in range(4)],
                    "day_itinerary":[{"title":"private"}],"transport_guide":{"by_road":"private"},
                    "local_food_guide":["private"],"stay_recommendations":["private"]}}
     monkeypatch.setattr(destinations.destination_service,"get_by_id_or_slug",lambda *args,**kwargs:data)
@@ -225,7 +237,7 @@ def test_preview_does_not_expose_paid_routes_or_allow_expired_grants(admin_clien
     url="/api/v1/destinations/guides/"
     preview=public.get(url+"public/test")
     assert preview.status_code==200 and "private" not in preview.text
-    assert len(preview.json()["guide"]["rich_attractions"])==2
+    assert "rich_attractions" not in preview.json()["guide"]
     assert public.get(url+"test").status_code==401
     user=public.post("/api/v1/auth/register",json=dict(email="guide@example.test",full_name="Guide Tester",password=secrets.token_urlsafe(20))).json()
     public.headers["Authorization"]="Bearer "+user["token"]
