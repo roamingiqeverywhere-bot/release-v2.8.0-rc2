@@ -308,19 +308,19 @@ test("destination workspace separates free discovery from paid planning and uses
  const end=source.indexOf("\nlet guideIndex=",start);
  const body=source.slice(start,end);
  assert.notEqual(start,-1);
- assert.match(body,/guideFreeTabs=new Set\(\["overview","attractions","safety"\]\)/);
- assert.match(body,/!paid&&!guideFreeTabs\.has\(key\)\?locked\(key\)/);
- for(const key of ["itinerary","stays","food","transit","budget"])assert.match(body,new RegExp('\\["'+key+'"'));
- assert.match(body,/renderBudget/);
- assert.match(body,/renderItinerary/);
- assert.match(body,/AI illustration · not actual site/);
- assert.match(body,/resolveDestinationCoords\(a\)\?maps\(resolveDestinationCoords\(a\)\):search\(query\(a\),"Find on Google Maps"\)/);
+ assert.ok(body.includes('guideFreeTabs=new Set(["overview","attractions","safety"])'));
+ assert.ok(body.includes("!paid&&!guideFreeTabs.has(key)?locked(key)"));
+ for(const key of ["itinerary","stays","food","transit","budget"])assert.ok(body.includes('["'+key+'"'));
+ assert.ok(body.includes("renderBudget"));
+ assert.ok(body.includes("renderItinerary"));
+ assert.ok(body.includes("AI illustration · not actual site"));
+ assert.ok(body.includes('resolveDestinationCoords(a)?maps(resolveDestinationCoords(a)):search(query(a),"Find on Google Maps")'));
  const helper=body.slice(body.indexOf("function guideMapLink("),body.indexOf("function guideList("));
  const link=Function(helper+";return guideMapLink")();
  assert.equal(new URL(link("Fort, Wai")).searchParams.get("query"),"Fort, Wai");
  assert.equal(new URL(link("18.5,73.8","driving")).searchParams.get("destination"),"18.5,73.8");
- assert.match(body,/target="_blank" rel="noopener noreferrer"/);
- assert.match(body,/customerSession:true,timeoutMs:9000,cache:"no-store"/);
+ assert.ok(body.includes('target="_blank" rel="noopener noreferrer"'));
+ assert.ok(body.includes('customerSession:true,timeoutMs:9000,cache:"no-store"'));
 });
 
 test("cold exact city search reuses both published pages without a third query",async()=>{
