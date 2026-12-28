@@ -73,7 +73,7 @@ def extract(output: Path, release: str, bbox: tuple[float, float, float, float] 
                    taxonomy.primary AS category,
                    list_filter(addresses, lambda a: a.country = 'IN')[1] AS addr,
                    bbox.xmin AS longitude, bbox.ymin AS latitude,
-                   confidence, coalesce(operating_status, 'unknown') AS operating_status
+                   confidence, coalesce(operating_status, 'unknown') AS operating_status, coalesce(websites[1], '') AS website, coalesce(phones[1], '') AS phone
             FROM read_parquet({source_sql}, hive_partitioning=1)
             WHERE bbox.xmin BETWEEN {west} AND {east}
               AND bbox.ymin BETWEEN {south} AND {north}
@@ -88,7 +88,7 @@ def extract(output: Path, release: str, bbox: tuple[float, float, float, float] 
                coalesce(addr.region, '') AS region,
                coalesce(addr.freeform, '') AS address,
                CASE WHEN length(trim(coalesce(addr.postcode, ''))) <= 30 THEN coalesce(addr.postcode, '') ELSE '' END AS postcode,
-               latitude, longitude, confidence, operating_status,
+               latitude, longitude, confidence, operating_status, website, phone,
                '{release}' AS source_release, 'IN' AS country
         FROM candidates
         QUALIFY row_number() OVER (PARTITION BY source_id ORDER BY confidence DESC) = 1

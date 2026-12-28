@@ -3,13 +3,14 @@ from contextlib import closing
 import re
 import time
 from typing import Iterable
+from urllib.parse import urlsplit
 from ..core.db import connect
 
 ATTRIBUTION = "Overture Maps Foundation, overturemaps.org"
 LICENSE_URL = "https://docs.overturemaps.org/attribution/"
 NOTICE = "Directory listing only. Opening status, rates and room availability have not been verified by RoamingIQ."
 COLUMNS = ("source_id", "name", "category", "locality", "region", "address", "postcode",
-           "latitude", "longitude", "confidence", "operating_status", "source_release")
+           "latitude", "longitude", "confidence", "operating_status", "website", "phone", "source_release")
 
 def clean(record):
     if record.get("country") != "IN":
@@ -29,8 +30,15 @@ def clean(record):
         raise ValueError("Invalid coordinates/confidence")
     if status == "permanently_closed":
         raise ValueError("Closed listing")
+    website=str(record.get("website") or "").strip()[:500]
+    try:
+        parsed=urlsplit(website)
+        if parsed.scheme not in ("http","https") or not parsed.hostname or parsed.username or parsed.password: website=""
+    except ValueError: website=""
+    phone=str(record.get("phone") or "").strip()[:80]
+    if phone and not re.fullmatch(r"[+0-9 ()\-;.]+",phone): phone=""
     return (sid, name, cat, field("locality", 150), field("region", 100), field("address", 500),
-            field("postcode", 30), lat, lon, confidence, status, release)
+            field("postcode", 30), lat, lon, confidence, status, website, phone, release)
 
 def import_snapshot(rows: Iterable[dict], *, replace: bool = False):
     """Validate whole release before atomic import; preview subsets must never replace."""

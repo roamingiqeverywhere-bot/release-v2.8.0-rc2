@@ -12,6 +12,8 @@ def directory(tmp_path, monkeypatch):
     with connect() as db:
         for name in ('024_india_accommodation_directory.sql','025_osm_hotel_discovery.sql','026_hotel_discovery_dedup_index.sql'):
             db.executescript((root/name).read_text())
+        db.execute("ALTER TABLE india_accommodation_directory ADD COLUMN website TEXT NOT NULL DEFAULT ''")
+        db.execute("ALTER TABLE india_accommodation_directory ADD COLUMN phone TEXT NOT NULL DEFAULT ''")
         db.execute('CREATE TABLE platform_settings(key TEXT PRIMARY KEY,value_json TEXT)');db.execute('INSERT INTO platform_settings VALUES (?,?)',('app_branding','{\"website_hotel_discovery_enabled\":true}'));db.execute('CREATE TABLE stays(id TEXT PRIMARY KEY)');db.execute("INSERT INTO stays VALUES ('operator-stay')")
     monkeypatch.setattr(service,'connect',connect);monkeypatch.setattr(overture,'connect',connect)
     return connect
@@ -84,3 +86,12 @@ def test_conservative_cross_source_dedup_preserves_originals(directory):
     results=service.search("Pune")["results"]
     assert {r["source_id"] for r in results}=={"node/123","o2"}
     assert len(service.search("Pune",source="overture")["results"])==2
+
+
+def test_overture_source_contact_fields(directory):
+    overture.import_snapshot([ot(website="https://example.org",phone="+91 12345")])
+    row=service.search("Pune",source="overture")["results"][0]
+    assert row["website"]=="https://example.org" and row["phone"]=="+91 12345"
+    overture.import_snapshot([ot(website="javascript:bad",phone="bad")])
+    row=service.search("Pune",source="overture")["results"][0]
+    assert not row["website"] and not row["phone"]

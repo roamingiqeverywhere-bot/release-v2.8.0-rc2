@@ -54,14 +54,22 @@ def extract(pbf, output, release):
                 x=sum(p[0] for p in coords)/len(coords); y=sum(p[1] for p in coords)/len(coords)
                 lat,lon=min(coords,key=lambda p:(p[0]-x)**2+(p[1]-y)**2)
                 capture(a.tags,f"relation/{a.orig_id()}",lat,lon)
-    Handler().apply_file(str(pbf), locations=True, idx="flex_mem")
+    handler=Handler()
+    processor=(osmium.FileProcessor(str(pbf)).with_locations("flex_mem")
+               .with_areas(osmium.filter.KeyFilter("tourism"))
+               .with_filter(osmium.filter.KeyFilter("tourism","place")))
+    for entry in processor:
+        kind=entry.type_str()
+        if kind=="n": handler.node(entry)
+        elif kind=="w": handler.way(entry)
+        elif kind=="a": handler.area(entry)
     # If the locality tag is missing, attach a clearly marked nearest named
     # settlement from the same dataset, only within 10km; never infer address.
     for row in properties.values():
         if row["locality"]: continue
         lat,lon=row["latitude"],row["longitude"]; i,j=cell(lat,lon)
         scale=math.cos(math.radians(lat))
-        nearby=[p for x in range(i-2,i+3) for y in range(j-2,j+3) for p in places[(x,y)]]
+        nearby=[p for x in range(i-2,i+3) for y in range(j-2,j+3) for p in places.get((x,y),[])]
         if nearby:
             p=min(nearby,key=lambda p:(p[0]-lat)**2+((p[1]-lon)*scale)**2)
             if math.hypot(p[0]-lat,(p[1]-lon)*scale)*111<=10:

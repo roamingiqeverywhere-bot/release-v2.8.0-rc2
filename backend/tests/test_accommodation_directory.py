@@ -12,6 +12,8 @@ def directory(tmp_path, monkeypatch):
         return db
     with connect() as db:
         db.executescript((Path(__file__).parents[1] / "database/migrations/024_india_accommodation_directory.sql").read_text())
+        db.execute("ALTER TABLE india_accommodation_directory ADD COLUMN website TEXT NOT NULL DEFAULT ''")
+        db.execute("ALTER TABLE india_accommodation_directory ADD COLUMN phone TEXT NOT NULL DEFAULT ''")
         db.execute("CREATE TABLE stays (id TEXT PRIMARY KEY)")
         db.execute("INSERT INTO stays VALUES ('operator-stay')")
     monkeypatch.setattr(service, "connect", connect)

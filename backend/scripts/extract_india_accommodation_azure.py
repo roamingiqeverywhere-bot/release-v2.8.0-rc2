@@ -16,8 +16,8 @@ OUTPUT = None
 BASE="https://overturemapswestus2.blob.core.windows.net/release/2026-12-16.0/theme=places/type=place/"
 PARTS={12:(799520870,"part-00012-f053aff0-1e3d-5802-b17e-c77ff8b7145b-c000.zstd.parquet"),14:(809963904,"part-00014-eaca0026-27cc-5d1d-8b78-6c053ff70ca1-c000.zstd.parquet")}
 COUNTRY="addresses.list.element.country"
-FIELDS=['id','confidence','addresses.list.element.freeform','addresses.list.element.locality','addresses.list.element.postcode','addresses.list.element.region',COUNTRY,'names.primary','operating_status','taxonomy.primary','taxonomy.hierarchy.list.element','bbox.xmin','bbox.ymin']
-KEYS="source_id name category locality region address postcode latitude longitude confidence operating_status source_release country".split()
+FIELDS=['id','confidence','addresses.list.element.freeform','addresses.list.element.locality','addresses.list.element.postcode','addresses.list.element.region',COUNTRY,'names.primary','operating_status','taxonomy.primary','taxonomy.hierarchy.list.element','bbox.xmin','bbox.ymin','websites.list.element','phones.list.element']
+KEYS="source_id name category locality region address postcode latitude longitude confidence operating_status website phone source_release country".split()
 def chunk(col):
  starts=[v for v in (col.data_page_offset,col.dictionary_page_offset) if v and v>0]
  start=min(starts);return start,start+col.total_compressed_size-1
@@ -121,7 +121,7 @@ async def main():
     if co is None or not 0<co<=1 or status=='permanently_closed' or lat is None or lon is None or not (6<=lat<=38 and 67<=lon<=98):continue
     postcode=addr.get('postcode') or ''
     if len(postcode.strip())>30:postcode=''
-    values=dict(zip(KEYS,[row['id'],name,tax['primary'],addr.get('locality') or '',addr.get('region') or '',addr.get('freeform') or '',postcode,lat,lon,co,status,'2026-12-16.0','IN']))
+    values=dict(zip(KEYS,[row['id'],name,tax['primary'],addr.get('locality') or '',addr.get('region') or '',addr.get('freeform') or '',postcode,lat,lon,co,status,(row.get('websites') or [''])[0],(row.get('phones') or [''])[0],'2026-12-16.0','IN']))
     if not values['source_id']:continue
     if values['source_id'] not in result or co>result[values['source_id']]['confidence']:result[values['source_id']]=values
   print(p.n,'completed; cumulative records',len(result),flush=True)

@@ -144,7 +144,7 @@ def search(q, *, source="all", category="", limit=25, offset=0):
         dedup = ""
         if source == "all":
             dedup = " AND NOT EXISTS (SELECT 1 FROM india_osm_accommodation AS o WHERE o.active=1 AND lower(o.name)=lower(india_accommodation_directory.name) AND abs(o.latitude-india_accommodation_directory.latitude)<0.001 AND abs(o.longitude-india_accommodation_directory.longitude)<0.001 AND o.category=india_accommodation_directory.category)"
-        parts.append(f"SELECT {cols}, '' AS website, '' AS phone, 'overture' AS source, confidence AS quality FROM india_accommodation_directory WHERE {where}{dedup}")
+        parts.append(f"SELECT {cols}, website, phone, 'overture' AS source, confidence AS quality FROM india_accommodation_directory WHERE {where}{dedup}")
         params.extend(args)
     if source in ("all","osm"):
         parts.append(f"SELECT {cols}, website, phone, 'osm' AS source, 0.9 AS quality FROM india_osm_accommodation WHERE {where}")
