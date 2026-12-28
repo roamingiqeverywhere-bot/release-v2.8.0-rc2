@@ -1,14 +1,79 @@
 (() => {
   'use strict';
-  const form=document.getElementById('hotel-form'), query=document.getElementById('hotel-query'), cards=document.getElementById('hotel-cards'), status=document.getElementById('hotel-status'), more=document.getElementById('hotel-more');
+  const $=id=>document.getElementById(id);
+  const form=$('hotel-form'),query=$('hotel-query'),cards=$('hotel-cards'),status=$('hotel-status'),more=$('hotel-more');
+  const category=$('hotel-category'),source=$('hotel-source'),popular=$('hotel-popular'),heading=$('results-heading'),retry=$('hotel-retry'),submit=$('hotel-submit');
   const apiBase=window.ROAMINGIQ_CONFIG?.apiBase;
-  let offset=0, current=null, run=0, pending=null;
+  let offset=0,current=null,run=0,pending=null,loading=false;
   const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(n);
   const node=(tag,value,cls)=>{const el=document.createElement(tag);if(value!=null)el.textContent=String(value);if(cls)el.className=cls;return el;};
-  const link=(label,url)=>{const a=node('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;};
+  const link=(label,url,cls)=>{const a=node('a',label,cls);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;};
   function safeWebsite(value){try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}}
-  function photoCard(row){const box=node('div',null,'hotel-photo');const placeholder=()=>box.replaceChildren(node('span','No verified property photo','photo-placeholder'));const p=row.photo;const uri=safeWebsite(p?.image_url),file=safeWebsite(p?.file_url),license=safeWebsite(p?.license_url);if(!uri||!file||!license||new URL(uri).hostname!=='thumb.wikimedia.org'||new URL(file).hostname!=='commons.wikimedia.org'||new URL(license).hostname!=='creativecommons.org'||!p?.author||!p?.license){placeholder();return box;}const img=node('img');img.src=uri;img.alt=`${row.name}: ${p.caption||'Verified property photograph'}`;img.loading='lazy';img.referrerPolicy='no-referrer';img.addEventListener('error',placeholder);const credit=node('small');credit.append(node('span',`${p.caption||'Property photograph'} · `),link(p.author,file),node('span',' · '),link(p.license,license));box.append(img,credit);return box;}
-  function card(row){const a=node('article',null,'hotel-card');a.append(photoCard(row));a.append(node('span',`${String(row.category||'stay').replaceAll('_',' ')} · ${row.source==='osm'?'OpenStreetMap':'Overture Maps'}`,'tag'),node('h3',row.name));const addr=[row.address,row.locality,row.region,row.postcode].filter(Boolean).join(', ');a.append(node('p',addr||'Mapped location; address not provided'));const budget=row.planning_budget;if(budget&&Number.isFinite(budget.min_inr)&&Number.isFinite(budget.max_inr)){a.append(node('p',`${money(budget.min_inr)}–${money(budget.max_inr)} · ${budget.unit}`,'budget'),node('small','General planning budget only — not this property’s price.'));const u=safeWebsite(budget.source_url);if(u)a.append(link('Budget guide source',u));}else a.append(node('small','Approximate price unavailable; contact property.'));a.append(node('small','Room availability and opening status not verified.'));const contact=node('div',null,'contact');if(Number.isFinite(row.latitude)&&Number.isFinite(row.longitude)&&Math.abs(row.latitude)<=90&&Math.abs(row.longitude)<=180)contact.append(link('View location',`https://www.openstreetmap.org/?mlat=${row.latitude}&mlon=${row.longitude}#map=17/${row.latitude}/${row.longitude}`));const website=safeWebsite(row.website);if(website)contact.append(link('Property website',website));if(typeof row.phone==='string'&&/^[+0-9 ()\-;.]+$/.test(row.phone)){const phone=node('a','Call property');phone.href='tel:'+row.phone;contact.append(phone);}a.append(contact);return a;}
-  async function load(reset){if(reset){pending?.abort();current=new URLSearchParams(new FormData(form));current.set('limit','25');offset=0;cards.replaceChildren();}if(!current)return;const request=++run;pending=new AbortController();const controller=pending;const timer=setTimeout(()=>controller.abort(),15000);more.hidden=true;status.textContent='Searching the open hotel directory…';const params=new URLSearchParams(current);params.set('offset',String(offset));try{if(!apiBase)throw Error('missing API');const res=await fetch(`${apiBase.replace(/\/$/,'')}/hotel-discovery?${params}`,{signal:controller.signal,headers:{Accept:'application/json'}});if(!res.ok)throw Error('unavailable');const data=await res.json();if(request!==run)return;if(!Array.isArray(data.results))throw Error('invalid response');for(const row of data.results)cards.append(card(row));offset+=data.results.length;status.textContent=offset?`${offset} mapped listings shown.`:'No matching locations found. Try another city, nearby town or property name.';more.hidden=!data.has_more;}catch(e){if(request!==run)return;status.textContent='Directory unavailable right now. Please try again.';more.hidden=offset===0;if(offset)more.textContent='Retry more';}finally{clearTimeout(timer);}}
-  form.addEventListener('submit',e=>{e.preventDefault();more.textContent='Load more';load(true);});more.addEventListener('click',()=>load(false));const initial=new URLSearchParams(location.search).get('q');if(initial&&initial.length>=2&&initial.length<=160){query.value=initial;load(true);}
+  function validPhone(value){return typeof value==='string'&&value.length<=80&&/^[+0-9 ()\-;.]+$/.test(value)&&/\d{5}/.test(value.replace(/\D/g,''));}
+  function photoCard(row){
+    const box=node('div',null,'hotel-photo');
+    const placeholder=()=>box.replaceChildren(node('span','No verified property photo','photo-placeholder'));
+    const p=row.photo,uri=safeWebsite(p?.image_url),file=safeWebsite(p?.file_url),license=safeWebsite(p?.license_url);
+    if(!uri||!file||!license||new URL(uri).hostname!=='thumb.wikimedia.org'||new URL(file).hostname!=='commons.wikimedia.org'||new URL(license).hostname!=='creativecommons.org'||!p?.author||!p?.license){placeholder();return box;}
+    const img=node('img');img.src=uri;img.alt=`${row.name}: ${p.caption||'Verified property photograph'}`;img.loading='lazy';img.referrerPolicy='no-referrer';img.addEventListener('error',placeholder);
+    const credit=node('small');credit.append(node('span',`${p.caption||'Property photograph'} · `),link(p.author,file),node('span',' · '),link(p.license,license));box.append(img,credit);return box;
+  }
+  function card(row){
+    const a=node('article',null,'hotel-card');
+    a.append(photoCard(row),node('span',`${String(row.category||'stay').replaceAll('_',' ')} · ${row.source==='osm'?'OpenStreetMap':'Overture Maps'}`,'tag'),node('h3',row.name));
+    const addr=[row.address,row.locality,row.region,row.postcode].filter(Boolean).filter((x,i,r)=>r.indexOf(x)===i).join(', ');
+    a.append(node('p',addr||'Mapped location; address not provided','address'));
+    const budget=row.planning_budget,box=node('div',null,'budget-box');
+    box.append(node('span','Planning budget','budget-label'));
+    if(budget&&Number.isFinite(budget.min_inr)&&Number.isFinite(budget.max_inr)){
+      box.append(node('p',`${money(budget.min_inr)}–${money(budget.max_inr)}`,'budget'),node('small',budget.unit||'per night'),node('small','General range only, not this property’s rate.'));
+      const u=safeWebsite(budget.source_url);if(u)box.append(link('Budget guide source',u,'budget-source'));
+    }else box.append(node('small','Approximate price unavailable; contact property.'));
+    a.append(box,node('small','Room availability and opening status not verified.','availability'));
+    const phone=validPhone(row.phone)?row.phone:null,website=safeWebsite(row.website);
+    if(phone)a.append(node('span',phone,'phone-number'));
+    else if(!website)a.append(node('small','No public phone or website provided.'));
+    const contact=node('div',null,'contact');
+    if(phone){const call=node('a','Call property','primary-action');call.href='tel:'+phone;contact.append(call);}
+    if(website)contact.append(link('Website',website));
+    if(Number.isFinite(row.latitude)&&Number.isFinite(row.longitude)&&Math.abs(row.latitude)<=90&&Math.abs(row.longitude)<=180)
+      contact.append(link('View on map',`https://www.openstreetmap.org/?mlat=${row.latitude}&mlon=${row.longitude}#map=17/${row.latitude}/${row.longitude}`));
+    a.append(contact);return a;
+  }
+  function setBusy(busy){loading=busy;if(submit)submit.disabled=busy;if(more)more.disabled=busy;cards.setAttribute?.('aria-busy',String(busy));}
+  async function load(reset){
+    if(!reset&&loading)return;
+    if(reset){
+      const next=new URLSearchParams(new FormData(form));const q=(next.get('q')||'').trim();
+      if(q.length<2||q.length>160){status.textContent='Enter at least two characters to find stays.';return;}
+      pending?.abort();current=next;
+      current.set('q',q);current.set('limit','25');offset=0;cards.replaceChildren();more.textContent='Load more stays';
+      if(heading)heading.textContent=`Stays matching “${q}”`;
+      const publicParams=new URLSearchParams(current);publicParams.delete('limit');if(!publicParams.get('category'))publicParams.delete('category');if(publicParams.get('source')==='all')publicParams.delete('source');
+      window.history?.replaceState(null,'',`?${publicParams}`);
+    }
+    if(!current)return;
+    const request=++run;pending=new AbortController();const controller=pending;const timer=setTimeout(()=>controller.abort(),15000);
+    setBusy(true);more.hidden=true;if(retry)retry.hidden=true;status.textContent=offset?'Loading more mapped stays…':'Searching mapped stays across India…';
+    const params=new URLSearchParams(current);params.set('offset',String(offset));
+    try{
+      if(!apiBase)throw Error('missing API');
+      const res=await fetch(`${apiBase.replace(/\/$/,'')}/hotel-discovery?${params}`,{signal:controller.signal,headers:{Accept:'application/json'}});
+      if(!res.ok)throw Error('unavailable');
+      const data=await res.json();if(request!==run)return;if(!Array.isArray(data.results))throw Error('invalid response');
+      for(const row of data.results)cards.append(card(row));offset+=data.results.length;
+      status.textContent=offset?`${offset} mapped listings shown${data.has_more?' · more available to explore':''}.`:'No matching locations found. Try another city, nearby town or property name.';
+      more.hidden=!data.has_more;more.textContent='Load more stays';
+    }catch(e){
+      if(request!==run)return;status.textContent='Directory unavailable right now. Please try again.';if(retry)retry.hidden=false;
+    }finally{clearTimeout(timer);if(request===run)setBusy(false);}
+  }
+  form.addEventListener('submit',e=>{e.preventDefault();load(true);});
+  more.addEventListener('click',()=>load(false));
+  retry?.addEventListener('click',()=>load(false));
+  popular?.addEventListener('click',e=>{const city=e.target?.closest?.('button[data-city]')?.dataset?.city;if(city){query.value=city;load(true);}});
+  const initial=new URLSearchParams(location.search),initialQuery=initial.get('q');
+  if(category&&['','hotel','hostel','resort','guest_house','other'].includes(initial.get('category')))category.value=initial.get('category');
+  if(source&&['all','overture','osm'].includes(initial.get('source')))source.value=initial.get('source');
+  if(initialQuery&&initialQuery.length>=2&&initialQuery.length<=160){query.value=initialQuery;load(true);}
 })();

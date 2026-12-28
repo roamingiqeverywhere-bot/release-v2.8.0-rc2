@@ -1,5 +1,55 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f28c28"><title>Find hotels across India | RoamingIQ</title><meta name="description" content="Search open-data hotel, hostel and resort locations in India. Free discovery and indicative travel budgets, no hotel booking."><link rel="icon" href="/icons/roamingiq.svg"><link rel="stylesheet" href="/assets/css/hotel-discovery.css"><script src="/assets/js/config.js"></script><script src="/assets/js/hotel-discovery.js" defer></script></head><body>
-<header class="hotel-head"><a href="/" class="brand">Roaming<span>IQ</span></a><a href="/#trips">Explore packages →</a></header>
-<main><section class="hotel-hero"><p class="eyebrow">FREE HOTEL FINDER · INDIA</p><h1>Find your next stay.</h1><p>Discover hotels, hostels and resorts near your destination. Search real mapped places and plan your budget without booking or paying here.</p><form id="hotel-form"><label for="hotel-query">City, state, hotel name or PIN code</label><div class="search-row"><input id="hotel-query" name="q" minlength="2" maxlength="160" required placeholder="Pune, Goa, Jaipur…"><button type="submit">Find hotels</button></div><div class="filters"><label>Type<select name="category"><option value="">All accommodation</option><option value="hotel">Hotels</option><option value="hostel">Hostels</option><option value="resort">Resorts</option><option value="guest_house">Guesthouses & homestays</option><option value="other">Other stays</option></select></label><label>Data source<select name="source"><option value="all">Both open datasets</option><option value="overture">Overture Maps</option><option value="osm">OpenStreetMap</option></select></label></div></form></section>
-<section aria-labelledby="results-heading" class="hotel-results"><h2 id="results-heading">Discover accommodation</h2><p class="notice">Locations are from open data and may include duplicates; operating status, room availability, taxes and rates are not confirmed. Prices shown are India-wide planning budgets, not a quote for the listed property. Contact the property directly.</p><p id="hotel-status" role="status" aria-live="polite">Enter a city or accommodation name to begin.</p><div class="cards" id="hotel-cards"></div><button id="hotel-more" type="button" hidden>Load more</button></section></main>
-<footer><p>Source data: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a> · <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation attribution</a>. Not a complete census of Indian hotels. <a href="/hotels/source/india-osm-accommodation-2026-12-27.csv.gz" download>Download OSM lodging data (ODbL)</a> · <a href="/hotels/source/README.txt">Source and licence details</a>.</p><p>RoamingIQ · Discovery only. No booking or payment is collected.</p></footer></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f28c28">
+  <title>Find hotels across India | RoamingIQ</title>
+  <meta name="description" content="Discover mapped hotels, hostels and resorts across India, compare planning budgets and contact properties directly.">
+  <link rel="icon" href="/icons/roamingiq.svg">
+  <link rel="stylesheet" href="/assets/css/hotel-discovery.css?v=2">
+  <script src="/assets/js/config.js"></script>
+  <script src="/assets/js/hotel-discovery.js?v=2" defer></script>
+</head>
+<body>
+  <header class="hotel-head">
+    <a href="/" class="brand" aria-label="RoamingIQ home">Roaming<span>IQ</span></a>
+    <nav aria-label="Main navigation"><a href="/" class="home-link">Home</a><a href="/#trips" class="nav-package">Explore packages <span aria-hidden="true">↗</span></a></nav>
+  </header>
+  <main>
+    <section class="hero-wrap">
+      <div class="hotel-hero">
+        <div class="hero-copy">
+          <span class="eyebrow"><span class="live-dot" aria-hidden="true"></span> FREE HOTEL FINDER · INDIA</span>
+          <h1>Find your <em>perfect stay.</em></h1>
+          <p>Search real hotel locations across India, discover hostels and resorts, and contact properties directly.</p>
+          <div class="hero-badges"><span>✓ Real mapped locations</span><span>✓ Free to explore</span><span>✓ No hotel checkout</span></div>
+        </div>
+        <form id="hotel-form">
+          <label for="hotel-query">Where are you heading?</label>
+          <div class="search-row">
+            <div class="search-input"><span aria-hidden="true">⌖</span><input id="hotel-query" name="q" minlength="2" maxlength="160" required placeholder="City, area, hotel name or PIN code" autocomplete="off" enterkeyhint="search"></div>
+            <button type="submit" id="hotel-submit">Find stays <span aria-hidden="true">→</span></button>
+          </div>
+          <div class="filters">
+            <label for="hotel-category">Accommodation type<select id="hotel-category" name="category"><option value="">All accommodation</option><option value="hotel">Hotels</option><option value="hostel">Hostels</option><option value="resort">Resorts</option><option value="guest_house">Guesthouses &amp; homestays</option><option value="other">Other stays</option></select></label>
+            <label for="hotel-source">Source<select id="hotel-source" name="source"><option value="all">All sources</option><option value="overture">Overture Maps</option><option value="osm">OpenStreetMap</option></select></label>
+          </div>
+          <div class="popular" id="hotel-popular"><span>Popular:</span><button type="button" data-city="Pune">Pune</button><button type="button" data-city="Goa">Goa</button><button type="button" data-city="Mumbai">Mumbai</button><button type="button" data-city="Beed">Beed</button><button type="button" data-city="Delhi">Delhi</button><button type="button" data-city="Bengaluru">Bengaluru</button></div>
+        </form>
+      </div>
+    </section>
+    <section aria-labelledby="results-heading" class="hotel-results">
+      <div class="results-top"><div><p class="eyebrow">EXPLORE AT YOUR OWN PACE</p><h2 id="results-heading">Discover accommodation</h2></div><span class="discovery-pill">Discovery only</span></div>
+      <details class="notice" open><summary>Know before you go</summary><p>Open-data locations may include duplicates. Opening status, room availability, taxes and rates are not confirmed. All displayed ranges are India-wide planning budgets, not a quote for the listed property. Contact the property directly.</p></details>
+      <div class="status-row"><p id="hotel-status" role="status" aria-live="polite">Enter a city or accommodation name to begin.</p><button id="hotel-retry" type="button" class="secondary" hidden>Try again</button></div>
+      <div class="cards" id="hotel-cards"></div>
+      <div class="more-wrap"><button id="hotel-more" type="button" class="secondary" hidden>Load more stays</button></div>
+    </section>
+  </main>
+  <footer>
+    <div class="footer-inner"><a href="/" class="brand">Roaming<span>IQ</span></a><p>Discovery only. No hotel bookings or payments are collected.</p></div>
+    <p>Source data: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors (ODbL)</a> · <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation attribution</a>. Not a complete census of Indian hotels. <a href="/hotels/source/india-osm-accommodation-2026-12-27.csv.gz" download>Download OSM lodging data (ODbL)</a> · <a href="/hotels/source/README.txt">Source and licence details</a>.</p>
+  </footer>
+</body>
+</html>
