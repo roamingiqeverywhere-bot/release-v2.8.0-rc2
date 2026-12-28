@@ -7,9 +7,10 @@
   <title>Find hotels across India | RoamingIQ</title>
   <meta name="description" content="Discover mapped hotels, hostels and resorts across India, compare planning budgets and contact properties directly.">
   <link rel="icon" href="/icons/roamingiq.svg">
-  <link rel="stylesheet" href="/assets/css/hotel-discovery.css?v=3">
+  <link rel="stylesheet" href="/assets/css/hotel-discovery.css?v=4">
   <script src="/assets/js/config.js"></script>
-  <script src="/assets/js/hotel-discovery.js?v=3" defer></script>
+  <script src="/assets/js/property-photos.js?v=1" defer></script>
+  <script src="/assets/js/hotel-discovery.js?v=4" defer></script>
 </head>
 <body>
   <header class="hotel-head">
@@ -42,6 +43,7 @@
     <section aria-labelledby="results-heading" class="hotel-results">
       <div class="results-top"><div><p class="eyebrow">EXPLORE AT YOUR OWN PACE</p><h2 id="results-heading">Discover accommodation</h2></div><span class="discovery-pill">Discovery only</span></div>
       <details class="notice" open><summary>Know before you go</summary><p>Open-data locations may include duplicates. Opening status, room availability, taxes and rates are not confirmed. All displayed ranges are India-wide planning budgets, not a quote for the listed property. Contact the property directly.</p></details>
+      <nav hidden id="photo-searches" aria-label="Property photo searches"></nav>
       <div class="status-row"><p id="hotel-status" role="status" aria-live="polite">Enter a city or accommodation name to begin.</p><button id="hotel-retry" type="button" class="secondary" hidden>Try again</button></div>
       <div class="cards" id="hotel-cards"></div>
       <div class="more-wrap"><span id="hotel-page-status" role="status"></span><button id="hotel-more" type="button" class="secondary" hidden>Load more stays</button></div>

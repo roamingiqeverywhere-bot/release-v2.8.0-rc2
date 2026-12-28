@@ -11,13 +11,55 @@
   const link=(label,url,cls)=>{const a=node('a',label,cls);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;};
   function safeWebsite(value){try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}}
   function validPhone(value){return typeof value==='string'&&value.length<=80&&/^[+0-9 ()\-;.]+$/.test(value)&&/\d{5}/.test(value.replace(/\D/g,''));}
+  function reviewed(row){
+    const item=window.RI_PROPERTY_MEDIA?.listings?.[row.source+':'+row.source_id];
+    if(!item || item.name!==row.name || !Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)
+        || Math.abs(row.latitude-item.latitude)>0.00005 || Math.abs(row.longitude-item.longitude)>0.00005)return null;
+    return item;
+  }
   function photoCard(row){
-    const box=node('div',null,'hotel-photo');
-    const placeholder=()=>box.replaceChildren(node('span','No verified property photo','photo-placeholder'));
-    const p=row.photo,uri=safeWebsite(p?.image_url),file=safeWebsite(p?.file_url),license=safeWebsite(p?.license_url);
-    if(!uri||!file||!license||new URL(uri).hostname!=='thumb.wikimedia.org'||new URL(file).hostname!=='commons.wikimedia.org'||new URL(license).hostname!=='creativecommons.org'||!p?.author||!p?.license){placeholder();return box;}
-    const img=node('img');img.src=uri;img.alt=`${row.name}: ${p.caption||'Verified property photograph'}`;img.loading='lazy';img.referrerPolicy='no-referrer';img.addEventListener('error',placeholder);
-    const credit=node('small');credit.append(node('span',`${p.caption||'Property photograph'} · `),link(p.author,file),node('span',' · '),link(p.license,license));box.append(img,credit);return box;
+    const box=node('div',null,'hotel-photo'),item=reviewed(row);
+    const placeholder=()=>{
+      box.replaceChildren(node('span','No verified property photo','photo-placeholder'));
+      const url=safeWebsite(item?.gallery);
+      if(url&&new URL(url).protocol==='https:')box.append(link('View official photo gallery ↗',url,'official-gallery'));
+    };
+    const photos=(item?.photos||[]).map(k=>window.RI_PROPERTY_MEDIA.photos[k]).filter(p=>p?.status==='verified');
+    if(row.photo&&!photos.some(p=>p.file_url===row.photo.file_url))photos.push(row.photo);
+    const valid=photos.filter(p=>{
+      const uri=safeWebsite(p.image_url),file=safeWebsite(p.file_url),license=safeWebsite(p.license_url);
+      return uri&&file&&license&&/^https:\/\/(thumb|upload)\.wikimedia\.org\/wikipedia\/commons\//.test(uri)
+        &&file.startsWith('https://commons.wikimedia.org/wiki/File:')
+        &&/^https:\/\/creativecommons\.org\/(licenses\/by(-sa)?\/[234]\.0|publicdomain\/zero\/1\.0)\/?$/.test(license)
+        &&p.author&&p.license;
+    });
+    function show(i){
+      if(!valid.length){placeholder();return;}
+      const p=valid[i],img=node('img');
+      img.alt=row.name+': '+(p.caption||'Property photograph');
+      img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';
+      img.addEventListener('error',()=>{
+        if(img.parentNode!==box)return;
+        valid.splice(i,1);show(0);
+      });
+      const credit=node('small');
+      credit.append(link(p.title||p.caption||'Photograph',p.file_url),node('span',' · '+p.author+' · '),link(p.license,p.license_url));
+      box.replaceChildren(img);
+      if(valid.length>1){
+        const bar=node('div',null,'gallery-bar');
+        const step=(label,delta)=>{
+          const button=node('button',label);
+          button.type='button';button.setAttribute('aria-label',label+' photo of '+row.name);
+          button.addEventListener('click',()=>{show((i+delta+valid.length)%valid.length);box.querySelectorAll('button')[delta===1?1:0]?.focus({preventScroll:true});});
+          return button;
+        };
+        bar.append(step('Previous',-1),node('span',(i+1)+' / '+valid.length),step('Next',1));
+        box.append(bar);
+      }
+      box.append(credit);
+      img.src=p.image_url;
+    }
+    show(0);return box;
   }
   function card(row){
     const a=node('article',null,'hotel-card');
@@ -41,6 +83,27 @@
       contact.append(link('Directions',`https://www.openstreetmap.org/directions?to=${row.latitude}%2C${row.longitude}#map=17/${row.latitude}/${row.longitude}`));
     a.append(contact);return a;
   }
+  // Photo-index links launch fresh API searches. They are not inventory or extra result rows.
+  function showPhotoSearches(params){
+    const host=$('photo-searches');
+    if(!host)return;
+    host.replaceChildren();host.hidden=true;
+    if(params.get('category')||params.get('source')!=='all')return;
+    const city=params.get('q').toLowerCase(),seen=new Set();
+    for(const [key,item] of Object.entries(window.RI_PROPERTY_MEDIA?.listings||{})){
+      if(item.city.toLowerCase()!==city||!key.startsWith('overture:'))continue;
+      const id=item.photos[0],photo=window.RI_PROPERTY_MEDIA.photos[id];
+      if(!id||seen.has(id)||photo?.status!=='verified')continue;
+      seen.add(id);
+      const a=node('a',item.name);
+      a.href='/hotels/?'+new URLSearchParams({q:item.name,source:'overture'});
+      host.append(a);
+    }
+    if(seen.size){
+      host.prepend(node('strong','Search properties with reviewed photos'));
+      host.hidden=false;
+    }
+  }
   function setBusy(busy){loading=busy;if(submit)submit.disabled=busy;if(more)more.disabled=busy;cards.setAttribute?.('aria-busy',String(busy));}
   async function load(reset){
     if(!reset&&loading)return;
@@ -48,6 +111,7 @@
       const next=new URLSearchParams(new FormData(form));const q=(next.get('q')||'').trim();
       if(q.length<2||q.length>160){status.textContent='Enter at least two characters to find stays.';return;}
       pending?.abort();current=next;
+      if($('photo-searches'))$('photo-searches').hidden=true;
       current.set('q',q);current.set('limit','25');offset=0;cards.replaceChildren();more.textContent='Load more stays';
       if(heading)heading.textContent=`Stays matching “${q}”`;
       const publicParams=new URLSearchParams(current);publicParams.delete('limit');if(!publicParams.get('category'))publicParams.delete('category');if(publicParams.get('source')==='all')publicParams.delete('source');
@@ -65,7 +129,10 @@
       const res=await fetch(`${apiBase.replace(/\/$/,'')}/hotel-discovery?${params}`,{signal:controller.signal,headers:{Accept:'application/json'}});
       if(!res.ok)throw Error('unavailable');
       const data=await res.json();if(request!==run)return;if(!Array.isArray(data.results))throw Error('invalid response');
-      const batch=data.results.map(card);cards.append(...batch);offset+=data.results.length;
+      if(reset&&data.results.length)showPhotoSearches(current);
+      // Promote only actual matches on this API page. Keep server pagination intact.
+      const hasPhoto=r=>Number(Boolean(r.photo||reviewed(r)?.photos.length));
+      const batch=data.results.slice().sort((a,b)=>hasPhoto(b)-hasPhoto(a)).map(card);cards.append(...batch);offset+=data.results.length;
       status.textContent=offset?`${offset} mapped listings shown${data.has_more?' · more available to explore':''}.`:'No matching locations found. Try another city, nearby town or property name.';
       if(pageStatus)pageStatus.textContent='';
       more.hidden=!data.has_more;more.textContent='Load more stays';
