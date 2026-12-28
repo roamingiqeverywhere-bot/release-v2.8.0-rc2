@@ -95,3 +95,8 @@ def test_overture_source_contact_fields(directory):
     overture.import_snapshot([ot(website="javascript:bad",phone="bad")])
     row=service.search("Pune",source="overture")["results"][0]
     assert not row["website"] and not row["phone"]
+
+
+def test_dedup_does_not_hide_richer_overture_contact(directory):
+    service.import_osm_snapshot([osm(website="",phone="")]);overture.import_snapshot([ot(name="Pune hotel",category="hotel",phone="+91 1234567890",website="https://example.org")]);
+    assert {r["source_id"] for r in service.search("Pune")["results"]}=={"node/123","o1"}

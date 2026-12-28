@@ -143,7 +143,7 @@ def search(q, *, source="all", category="", limit=25, offset=0):
         # original Overture records remain independently searchable and licensed.
         dedup = ""
         if source == "all":
-            dedup = " AND NOT EXISTS (SELECT 1 FROM india_osm_accommodation AS o WHERE o.active=1 AND lower(o.name)=lower(india_accommodation_directory.name) AND abs(o.latitude-india_accommodation_directory.latitude)<0.001 AND abs(o.longitude-india_accommodation_directory.longitude)<0.001 AND o.category=india_accommodation_directory.category)"
+            dedup = " AND NOT EXISTS (SELECT 1 FROM india_osm_accommodation AS o WHERE o.active=1 AND lower(o.name)=lower(india_accommodation_directory.name) AND abs(o.latitude-india_accommodation_directory.latitude)<0.001 AND abs(o.longitude-india_accommodation_directory.longitude)<0.001 AND o.category=india_accommodation_directory.category AND (o.website<>'' OR india_accommodation_directory.website='') AND (o.phone<>'' OR india_accommodation_directory.phone=''))"
         parts.append(f"SELECT {cols}, website, phone, 'overture' AS source, confidence AS quality FROM india_accommodation_directory WHERE {where}{dedup}")
         params.extend(args)
     if source in ("all","osm"):
