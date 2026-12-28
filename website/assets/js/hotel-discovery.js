@@ -3,6 +3,7 @@
   const $=id=>document.getElementById(id);
   const form=$('hotel-form'),query=$('hotel-query'),cards=$('hotel-cards'),status=$('hotel-status'),more=$('hotel-more');
   const category=$('hotel-category'),source=$('hotel-source'),popular=$('hotel-popular'),heading=$('results-heading'),retry=$('hotel-retry'),submit=$('hotel-submit');
+  const pageStatus=$('hotel-page-status');
   const apiBase=window.ROAMINGIQ_CONFIG?.apiBase;
   let offset=0,current=null,run=0,pending=null,loading=false;
   const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(n);
@@ -37,7 +38,7 @@
     if(phone){const call=node('a','Call property','primary-action');call.href='tel:'+phone;contact.append(call);}
     if(website)contact.append(link('Website',website));
     if(Number.isFinite(row.latitude)&&Number.isFinite(row.longitude)&&Math.abs(row.latitude)<=90&&Math.abs(row.longitude)<=180)
-      contact.append(link('View on map',`https://www.openstreetmap.org/?mlat=${row.latitude}&mlon=${row.longitude}#map=17/${row.latitude}/${row.longitude}`));
+      contact.append(link('Directions',`https://www.openstreetmap.org/directions?to=${row.latitude}%2C${row.longitude}#map=17/${row.latitude}/${row.longitude}`));
     a.append(contact);return a;
   }
   function setBusy(busy){loading=busy;if(submit)submit.disabled=busy;if(more)more.disabled=busy;cards.setAttribute?.('aria-busy',String(busy));}
@@ -55,18 +56,25 @@
     if(!current)return;
     const request=++run;pending=new AbortController();const controller=pending;const timer=setTimeout(()=>controller.abort(),15000);
     setBusy(true);more.hidden=true;if(retry)retry.hidden=true;status.textContent=offset?'Loading more mapped stays…':'Searching mapped stays across India…';
+    if(pageStatus)pageStatus.textContent=offset?'Loading more stays…':'';
+    if(offset)more.hidden=false;
+    else if(submit)submit.textContent='Searching…';
     const params=new URLSearchParams(current);params.set('offset',String(offset));
     try{
       if(!apiBase)throw Error('missing API');
       const res=await fetch(`${apiBase.replace(/\/$/,'')}/hotel-discovery?${params}`,{signal:controller.signal,headers:{Accept:'application/json'}});
       if(!res.ok)throw Error('unavailable');
       const data=await res.json();if(request!==run)return;if(!Array.isArray(data.results))throw Error('invalid response');
-      for(const row of data.results)cards.append(card(row));offset+=data.results.length;
+      const batch=data.results.map(card);cards.append(...batch);offset+=data.results.length;
       status.textContent=offset?`${offset} mapped listings shown${data.has_more?' · more available to explore':''}.`:'No matching locations found. Try another city, nearby town or property name.';
+      if(pageStatus)pageStatus.textContent='';
       more.hidden=!data.has_more;more.textContent='Load more stays';
     }catch(e){
-      if(request!==run)return;status.textContent='Directory unavailable right now. Please try again.';if(retry)retry.hidden=false;
-    }finally{clearTimeout(timer);if(request===run)setBusy(false);}
+      if(request!==run)return;status.textContent='Directory unavailable right now. Please try again.';if(offset&&pageStatus){
+        pageStatus.textContent='Could not load more stays. ';
+        more.textContent='Retry this page';more.hidden=false;
+      }else if(retry)retry.hidden=false;
+    }finally{clearTimeout(timer);if(request===run){setBusy(false);if(submit)submit.textContent='Find stays →';}}
   }
   form.addEventListener('submit',e=>{e.preventDefault();load(true);});
   more.addEventListener('click',()=>load(false));

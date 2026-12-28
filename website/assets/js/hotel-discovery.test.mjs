@@ -15,7 +15,7 @@ const tick=()=>new Promise(r=>setImmediate(r));
 const settle=async()=>{await tick();await tick();};
 const descendants=e=>[e,...e.children.flatMap(descendants)];
 function fixture(search=''){
-  const ids=Object.fromEntries(['hotel-form','hotel-query','hotel-category','hotel-source','hotel-popular','hotel-cards','hotel-status','hotel-more','hotel-retry','hotel-submit','results-heading'].map(id=>[id,new Element()]));
+  const ids=Object.fromEntries(['hotel-page-status','hotel-form','hotel-query','hotel-category','hotel-source','hotel-popular','hotel-cards','hotel-status','hotel-more','hotel-retry','hotel-submit','results-heading'].map(id=>[id,new Element()]));
   ids['hotel-query'].value='Beed';ids['hotel-category'].value='hotel';ids['hotel-source'].value='all';
   const requests=[],responses=[],history=[];
   const fetch=async(url,opts)=>{requests.push({url,opts});return responses.shift()??{ok:false};};
@@ -47,4 +47,27 @@ test('popular city buttons preserve filter choice and shareable URL; validated c
 });
 test('page contains no booking/pay UI, credits both sources and is mobile responsive',()=>{
   assert.match(html,/OpenStreetMap contributors/);assert.match(html,/Overture Maps Foundation/);assert.match(html,/not a quote/);assert.doesNotMatch(html,/<(?:button|a)[^>]*>\s*(?:Book now|Pay now|Checkout)/i);assert.match(html,/name="viewport"/);assert.match(readFileSync(new URL('../css/hotel-discovery.css',import.meta.url),'utf8'),/@media\(max-width:520px\)/);
+});
+test('failed next page retries at the same offset with previous listings retained',async()=>{
+ const {ids,requests,responses}=fixture();
+ responses.push(success([row],true),{ok:false},success([{...row,name:'Next'}]));
+ ids['hotel-form'].listeners.submit({preventDefault(){}});
+ assert.equal(ids['hotel-submit'].disabled,true);
+ await settle();
+ ids['hotel-more'].listeners.click();await settle();
+ assert.equal(ids['hotel-more'].textContent,'Retry this page');
+ assert.equal(ids['hotel-more'].hidden,false);
+ assert.equal(ids['hotel-cards'].children.length,1);
+ ids['hotel-more'].listeners.click();await settle();
+ assert.equal(requests[1].url,requests[2].url);
+ assert.match(requests[2].url,/offset=1/);
+ assert.equal(ids['hotel-cards'].children.length,2);
+ assert.equal(ids['hotel-page-status'].textContent,'');
+});
+test('homepage has one destination search and flag-controlled quick links',()=>{
+ const home=readFileSync(new URL('../../index.html',import.meta.url),'utf8');
+ const hero=home.split('id="home"')[1].split('</section>')[0];
+ assert.equal((hero.match(/type="search"/g)||[]).length,1);
+ assert.match(hero,/href="#trips"/);assert.match(hero,/href="#travel-services"/);
+ assert.match(hero,/class="d-none" data-hotel-discovery-link href="\/hotels\/"/);
 });
