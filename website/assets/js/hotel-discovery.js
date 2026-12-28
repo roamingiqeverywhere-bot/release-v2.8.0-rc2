@@ -2,7 +2,7 @@
   'use strict';
   const $=id=>document.getElementById(id);
   const form=$('hotel-form'),query=$('hotel-query'),cards=$('hotel-cards'),status=$('hotel-status'),more=$('hotel-more');
-  const category=$('hotel-category'),source=$('hotel-source'),popular=$('hotel-popular'),heading=$('results-heading'),retry=$('hotel-retry'),submit=$('hotel-submit');
+  const sort=$('hotel-sort'),category=$('hotel-category'),source=$('hotel-source'),popular=$('hotel-popular'),heading=$('results-heading'),retry=$('hotel-retry'),submit=$('hotel-submit');
   const pageStatus=$('hotel-page-status');
   const apiBase=window.ROAMINGIQ_CONFIG?.apiBase;
   let offset=0,current=null,run=0,pending=null,loading=false;
@@ -132,7 +132,7 @@
       if(reset&&data.results.length)showPhotoSearches(current);
       // Promote only actual matches on this API page. Keep server pagination intact.
       const hasPhoto=r=>Number(Boolean(r.photo||reviewed(r)?.photos.length));
-      const batch=data.results.slice().sort((a,b)=>hasPhoto(b)-hasPhoto(a)).map(card);cards.append(...batch);offset+=data.results.length;
+      const batch=data.results.map(card);cards.append(...batch);offset+=data.results.length;
       status.textContent=offset?`${offset} mapped listings shown${data.has_more?' · more available to explore':''}.`:'No matching locations found. Try another city, nearby town or property name.';
       if(pageStatus)pageStatus.textContent='';
       more.hidden=!data.has_more;more.textContent='Load more stays';
@@ -144,11 +144,13 @@
     }finally{clearTimeout(timer);if(request===run){setBusy(false);if(submit)submit.textContent='Find stays →';}}
   }
   form.addEventListener('submit',e=>{e.preventDefault();load(true);});
+  sort?.addEventListener('change',()=>{if(query.value.trim().length>=2)load(true);});
   more.addEventListener('click',()=>load(false));
   retry?.addEventListener('click',()=>load(false));
   popular?.addEventListener('click',e=>{const city=e.target?.closest?.('button[data-city]')?.dataset?.city;if(city){e.preventDefault?.();query.value=city;load(true);}});
   const initial=new URLSearchParams(location.search),initialQuery=initial.get('city')||initial.get('q');
   if(category&&['','hotel','hostel','resort','guest_house','other'].includes(initial.get('category')))category.value=initial.get('category');
   if(source&&['all','overture','osm'].includes(initial.get('source')))source.value=initial.get('source');
+  if(sort&&['relevance','price_asc','price_desc'].includes(initial.get('sort')))sort.value=initial.get('sort');
   if(initialQuery&&initialQuery.length>=2&&initialQuery.length<=160){query.value=initialQuery;load(true);}
 })();
