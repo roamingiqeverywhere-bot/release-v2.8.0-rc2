@@ -128,6 +128,12 @@ async def list_destinations_catalog(
 
 
 
+def _preview_place(place):
+    fields = ("id", "name", "category", "location_label", "map_query", "image_url", "visit_duration",
+              "image_attribution", "image_license_url", "image_source_url", "image_caption")
+    return {k: place[k] for k in fields if k in place}
+
+
 @router.get("/places/search")
 async def search_destination_places(
     q: str = Query(default="", min_length=1, max_length=120),
@@ -158,10 +164,11 @@ async def search_destination_places(
             if not isinstance(attraction, dict):
                 continue
             searchable = " ".join(str(attraction.get(k) or "") for k in (
-                "name", "category", "description", "location_label", "map_query"
+                "name", "category", "location_label", "map_query"
             )).casefold()
             if needle not in searchable and needle not in str(full.get("name") or "").casefold():
                 continue
+            attraction = _preview_place(attraction)
             results.append({
                 "type": "attraction", "id": attraction.get("id") or attraction.get("name"),
                 "name": attraction.get("name") or "Attraction",
@@ -210,13 +217,13 @@ async def get_public_destination_guide(dest_id: str):
     public = {k: v for k, v in full.items() if k in allowed}
     # Discovery stays free; do not send the detailed planning payload to browsers
     # without an active pass. Keep essential safety information available to all.
-    attraction_fields = ("id", "name", "category", "description", "location_label",
+    attraction_fields = ("id", "name", "category", "location_label",
                          "image_url", "image_attribution", "image_caption", "image_license_url",
                          "image_source_url", "image_rights", "map_query", "latitude", "longitude",
                          "lat", "lng", "lon")
     public["rich_attractions"] = [
         {k: a[k] for k in attraction_fields if k in a}
-        for a in (full.get("rich_attractions") or []) if isinstance(a, dict)
+        for a in (full.get("rich_attractions") or [])[:2] if isinstance(a, dict)
     ]
     return {"status": "SUCCESS", "destination": {**destination, "guide": public}, "guide": public}
 
@@ -236,7 +243,7 @@ async def get_paid_destination_guide(dest_id: str, current_user: Dict[str, Any] 
         allowed = await asyncio.to_thread(has_active_itinerary_subscription, user_id)
     if not allowed:
         raise HTTPException(status_code=403, detail="An active RoamingIQ itinerary pass is required to unlock the full destination guide.")
-    destination = destination_service.get_by_id_or_slug(dest_id, include_drafts=role in ("ADMIN", "SUPERADMIN"), include_guide=True)
+    destination = await asyncio.to_thread(destination_service.get_by_id_or_slug, dest_id, include_drafts=role in ("ADMIN", "SUPERADMIN"), include_guide=True)
     if not destination:
         raise HTTPException(status_code=404, detail="Published destination guide not found.")
     return {"status": "SUCCESS", "destination": destination, "guide": destination.get("guide") or {}}
