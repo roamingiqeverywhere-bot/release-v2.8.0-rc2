@@ -248,6 +248,11 @@ class TestVerifiedCheckout(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(HTTPException) as denied:
                     await create_payment_order(req,owner)
                 self.assertEqual(denied.exception.status_code,403)
+            with self.assertRaises(HTTPException) as missing_scope:
+                await create_payment_order(req,owner)
+            self.assertEqual(missing_scope.exception.status_code,409)
+            with connect() as c:
+                c.execute("UPDATE bookings SET sub_item_id='dest_goa' WHERE id='bk_pass'")
             with patch("urllib.request.urlopen") as gateway:
                 gateway.return_value.__enter__.return_value.read.return_value=json.dumps(
                     {"id":"order_fixture","currency":"INR","amount":9900,"status":"created"}).encode()
@@ -271,8 +276,10 @@ class TestVerifiedCheckout(unittest.IsolatedAsyncioTestCase):
                 await razorpay_webhook(DummyRequest(raw),"wrong")
             for _ in range(2):
                 await razorpay_webhook(DummyRequest(raw),signature)
-            self.assertTrue(payments.has_active_itinerary_subscription("customer"))
-            self.assertFalse(payments.has_active_itinerary_subscription("customer",time.time()+86460))
+            self.assertFalse(payments.has_active_itinerary_subscription("customer"))
+            self.assertTrue(payments.has_destination_itinerary_access("customer","dest_goa"))
+            self.assertFalse(payments.has_destination_itinerary_access("customer","dest_satara"))
+            self.assertFalse(payments.has_destination_itinerary_access("customer","dest_goa",time.time()+86460))
             with connect() as c:
                 for table in ("invoices","financial_ledger","membership_entitlements"):
                     self.assertEqual(c.execute(f"SELECT COUNT(*) FROM {table} WHERE booking_id='bk_pass'").fetchone()[0],1)
@@ -283,6 +290,7 @@ class TestVerifiedCheckout(unittest.IsolatedAsyncioTestCase):
             for _ in range(2):
                 await razorpay_webhook(DummyRequest(raw),signature)
             self.assertFalse(payments.has_active_itinerary_subscription("customer"))
+            self.assertFalse(payments.has_destination_itinerary_access("customer","dest_goa"))
             with connect() as c:
                 self.assertEqual(c.execute("SELECT status FROM bookings WHERE id='bk_pass'").fetchone()[0], "REFUNDED")
                 self.assertEqual(c.execute("SELECT COUNT(*) FROM financial_ledger WHERE booking_id='bk_pass' AND transaction_type='DEBIT'").fetchone()[0], 1)
