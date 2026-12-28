@@ -108,8 +108,12 @@ def public_enabled():
     except (ValueError,TypeError,AttributeError): return False
 
 
-def search(q, *, source="all", category="", limit=25, offset=0):
+def search(q, *, source="all", category="", limit=25, offset=0, sort="relevance"):
     q=q.strip()
+    if sort not in {"relevance", "price_asc", "price_desc", "popularity"}:
+        raise ValueError("Invalid sort")
+    if sort == "popularity":
+        raise ValueError("Verified popularity data is not available yet.")
     if not 2 <= len(q) <= 160 or source not in {"all", "osm", "overture"} or not 1 <= limit <= 50 or not 0 <= offset <= 100000:
         raise ValueError("Invalid search")
     tokens=q.lower().split()[:8]
@@ -150,7 +154,16 @@ def search(q, *, source="all", category="", limit=25, offset=0):
         parts.append(f"SELECT {cols}, website, phone, 'osm' AS source, 0.9 AS quality FROM india_osm_accommodation WHERE {where}")
         params.extend(args)
     # Stable pagination; no external service invocation or persisted cross-source merge.
-    sql="SELECT * FROM ("+" UNION ALL ".join(parts)+") AS results ORDER BY CASE WHEN lower(locality)=? THEN 0 WHEN lower(region) IN (?,?,?) THEN 1 WHEN lower(name)=? THEN 2 WHEN lower(locality)=? THEN 3 ELSE 4 END, quality DESC, name, source, source_id LIMIT ? OFFSET ?"
+    relevance = "CASE WHEN lower(locality)=? THEN 0 WHEN lower(region) IN (?,?,?) THEN 1 WHEN lower(name)=? THEN 2 WHEN lower(locality)=? THEN 3 ELSE 4 END, quality DESC, name, source, source_id"
+    budget = """CASE WHEN category IN ('hostel','guest_house','guesthouse','bed_and_breakfast','budget_hotel') THEN 750
+        WHEN category IN ('resort','luxury_hotel','boutique_hotel','heritage_hotel') THEN 8500
+        WHEN category IN ('hotel','business_hotel','motel','inn') THEN 2000 ELSE NULL END"""
+    # Sort the complete matching inventory before LIMIT/OFFSET, not the current page.
+    order = relevance
+    if sort in ("price_asc", "price_desc"):
+        order = f"CASE WHEN ({budget}) IS NULL THEN 1 ELSE 0 END, ({budget}) " + ("ASC" if sort == "price_asc" else "DESC") + ", " + relevance
+    sql="SELECT * FROM ("+" UNION ALL ".join(parts)+") AS results ORDER BY "+order+" LIMIT ? OFFSET ?"
+
     with closing(connect()) as db:
         rows=db.execute(sql,(*params,q.lower(),q.lower(),state_code or "__no_state__", "in-"+state_code if state_code else "__no_state__",q.lower(),"near "+q.lower(),limit+1,offset)).fetchall()
     results=[]
