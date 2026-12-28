@@ -188,3 +188,24 @@ def test_catalogue_visibility_and_explicit_expiry(admin_client):
     with connect() as db:
         db.execute("INSERT INTO user_subscriptions(user_id,plan_id,status,expires_at,created_at) VALUES ('member','plan_daily','ACTIVE',140,100)")
     assert not has_active_itinerary_subscription("member",150)
+
+
+def test_sqlite_catalogue_rechecks_concurrent_column_addition(monkeypatch):
+    import sqlite3
+    from unittest.mock import Mock
+    from backend.app.services import destination_service as ds
+    monkeypatch.setattr(ds,"seed_fresh_start_destinations",lambda c:None)
+    c=Mock(dialect="sqlite")
+    fields=[{"name":"guide_json"},{"name":"rating"}]
+    def run(sql):
+        if sql.startswith("PRAGMA"):
+            return Mock(fetchall=lambda:list(fields))
+        if sql.startswith("ALTER"):
+            fields.append({"name":"avg_cost_per_day_inr"})
+            raise sqlite3.OperationalError("duplicate column name: avg_cost_per_day_inr")
+    c.execute.side_effect=run
+    ds.DestinationKnowledgeService()._ensure_table(c)
+    fields.pop()
+    c.execute.side_effect=lambda sql:run(sql) if not sql.startswith("ALTER") else (_ for _ in ()).throw(sqlite3.OperationalError("database is locked"))
+    with pytest.raises(sqlite3.OperationalError,match="locked"):
+        ds.DestinationKnowledgeService()._ensure_table(c)
