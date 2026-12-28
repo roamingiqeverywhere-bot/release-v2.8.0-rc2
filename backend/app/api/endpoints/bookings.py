@@ -909,8 +909,23 @@ async def get_booking_invoice(
                 raise HTTPException(status_code=403, detail="Access denied: You do not own this booking")
 
         inv = c.execute("SELECT * FROM invoices WHERE booking_id=?", (booking_id,)).fetchone()
+        def document(invoice):
+            result = {"status": "SUCCESS", "invoice": dict(invoice)}
+            if (b["category"] in ("PACKAGE", "ACTIVITY") and b["status"] in ("PAID", "CONFIRMED")
+                    and b.get("payment_mode") == "RAZORPAY" and b.get("reference_number")
+                    and c.execute("""SELECT 1 FROM payment_orders WHERE booking_id=? AND user_id=?
+                        AND gateway='RAZORPAY' AND payment_id=? AND status='CAPTURED'
+                        AND verified_at IS NOT NULL AND currency='INR' AND amount_paise=?""",
+                        (booking_id, b["user_id"], b["reference_number"], int(b["amount_paid_inr"]) * 100)).fetchone()):
+                result["ticket"] = {
+                    "number": "RIQ-" + booking_id, "guest": b["guest_name"], "item": b["item_title"],
+                    "start": b["date"], "end": b.get("checkout_date") or "",
+                    "travellers": b["passenger_count"], "status": b["status"],
+                }
+            return result
+
         if inv:
-            return {"status": "SUCCESS", "invoice": dict(inv)}
+            return document(inv)
 
         if b["status"] not in ("PAID", "CONFIRMED"):
             raise HTTPException(
@@ -935,5 +950,5 @@ async def get_booking_invoice(
             b["category"], base, tax, total, now
         ))
         inv = c.execute("SELECT * FROM invoices WHERE booking_id=?", (booking_id,)).fetchone()
-        return {"status": "SUCCESS", "invoice": dict(inv)}
+        return document(inv)
 

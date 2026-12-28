@@ -35,7 +35,7 @@ def serving(service):
     return live[0]["revisionName"]
 
 
-def check(url, revision):
+def check(url, revision, bind=False):
     def get(path):
         with urlopen(url + path, timeout=15) as response:
             return json.load(response)
@@ -48,6 +48,8 @@ def check(url, revision):
     status = get("/api/v1/payments/credentials-status")
     require(status["gateway"] == "RAZORPAY" and status["checkout_enabled"] is False,
             "Expected paused Razorpay checkout")
+    if bind:
+        require(status.get("merchant_configured") is True, "Missing Razorpay configuration")
     packages = get("/api/v1/packages?limit=1")["packages"]
     require(packages and packages[0].get("prorated_windows") is True, "Missing flexible dates")
 
@@ -65,7 +67,74 @@ def verify_source_bucket(service):
     require(bucket in existing, "Existing Cloud Run source bucket required. No bucket created.")
 
 
-def release(sha, source):
+PAYMENT_KEYS = ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET")
+
+
+def payment_bindings(env):
+    """Resolve existing references or unique matching names, without changing IAM."""
+    import re
+    refs = {}
+    names = None
+    for key in PAYMENT_KEYS:
+        current = env.get(key, {})
+        require("value" not in current, f"{key}: review existing literal binding in Cloud Run")
+        ref = current.get("valueFrom", {}).get("secretKeyRef", {})
+        name = ref.get("name")
+        if not name:
+            if names is None:
+                names = output("gcloud", "secrets", "list", "--project", PROJECT,
+                               "--format=value(name)").splitlines()
+            matches = [n.split("/")[-1] for n in names
+                       if n.split("/")[-1].upper().replace("-", "_") == key]
+            require(len(matches) == 1, f"{key}: no unique matching Secret Manager entry")
+            name = matches[0]
+        require(bool(re.fullmatch(r"[A-Za-z0-9_-]+", name)), "Review cross-project secret")
+        version = ref.get("key", "latest")
+        info = json.loads(output("gcloud", "secrets", "versions", "describe", version,
+                                 "--secret", name, "--project", PROJECT, "--format=json"))
+        number = info["name"].split("/")[-1]
+        require(info["state"] == "ENABLED" and number.isdecimal(), f"{key}: version unavailable")
+        refs[key] = (name, number)
+        print(key, "bound" if ref else "found, pending binding", "version", number)
+    require(len({v[0] for v in refs.values()}) == 3, "Separate payment secrets required")
+    return refs
+
+
+def verify_gateway(refs):
+    """Check API authentication. Only test credentials may create an unpaid test order."""
+    import base64
+    import http.client
+    def read(key):
+        name, number = refs[key]
+        return base64.urlsafe_b64decode(subprocess.check_output(["gcloud", "secrets", "versions", "access", number,
+                                        "--secret", name, "--project", PROJECT, "--format=get(payload.data)"]).strip())
+    key = read(PAYMENT_KEYS[0])
+    require(key.startswith((b"rzp_test_", b"rzp_live_")), "Unknown Razorpay key mode")
+    test = key.startswith(b"rzp_test_")
+    print("Razorpay mode:", "TEST" if test else "LIVE")
+    secret = read(PAYMENT_KEYS[1])
+    require(key == key.strip() and secret and secret == secret.strip(), "Check key formatting")
+    auth = base64.b64encode(key + b":" + secret).decode("ascii")
+    connection = http.client.HTTPSConnection("api.razorpay.com", timeout=15)
+    try:
+        connection.request("POST" if test else "GET", "/v1/orders" if test else "/v1/orders?count=1",
+                           body=json.dumps({"amount":9900,"currency":"INR"}) if test else None,
+                           headers={"Authorization":"Basic " + auth,"Content-Type":"application/json"})
+        response = connection.getresponse()
+        require(response.status == 200, f"Razorpay API returned HTTP {response.status}")
+        if test:
+            order = json.load(response)
+            require(order["amount"] == 9900 and order["currency"] == "INR"
+                    and order["status"] == "created", "Unexpected test order")
+            print("Unpaid test order verified. No payment submitted.")
+        else:
+            print("Live API authentication verified by read-only request.")
+    finally:
+        connection.close()
+    return not test
+
+
+def release(sha, source, bind=False):
     before = describe()
     previous = serving(before)
     require(before["status"]["latestReadyRevisionName"] == previous and
@@ -84,25 +153,36 @@ def release(sha, source):
     for key in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"):
         print(key, "secret reference" if "valueFrom" in env.get(key, {}) else
               "present" if key in env else "absent")
+    options = []
+    expected = dict(env)
+    if bind:
+        for flag in ("RAZORPAY_LIFECYCLE_VERIFIED", "RAZORPAY_CHECKOUT_ENABLED"):
+            require(env.get(flag, {"value":"false"}).get("value", "").lower() in ("false","0","no"),
+                    "Checkout interlocks must be off before binding")
+        refs = payment_bindings(env)
+        require(verify_gateway(refs), "Test credentials cannot be bound to production")
+        options = ["--update-secrets", ",".join(f"{k}={n}:{v}" for k,(n,v) in refs.items())]
+        for k,(name,version) in refs.items():
+            expected[k] = {"name":k,"valueFrom":{"secretKeyRef":{"name":name,"key":version}}}
     verify_source_bucket(before)
     tag = "verify-" + sha[:10] + "-" + os.urandom(3).hex()
     revision = SERVICE + "-" + tag
     print("Staging", revision, "previous", previous, flush=True)
     run("deploy", SERVICE, "--source", source, "--no-traffic", "--tag", tag,
-        "--revision-suffix", tag, "--format=none")
+        "--revision-suffix", tag, "--format=none", *options)
     try:
         staged = describe()
         require(serving(staged) == previous and staged["status"]["latestReadyRevisionName"] == revision,
                 "Unexpected revision or traffic change")
         new = staged["spec"]["template"]["spec"]
-        require(new["containers"][0].get("env") == template["containers"][0].get("env")
+        require({v["name"]:v for v in new["containers"][0].get("env", [])} == expected
                 and new.get("serviceAccountName") == template.get("serviceAccountName")
                 and new.get("volumes") == template.get("volumes")
                 and new["containers"][0].get("resources") == template["containers"][0].get("resources")
                 and new["containers"][0].get("volumeMounts") == template["containers"][0].get("volumeMounts"), "Service configuration changed")
         url = next(t["url"] for t in staged["status"]["traffic"]
                    if t.get("tag") == tag and t["revisionName"] == revision)
-        check(url, revision)
+        check(url, revision, bind)
         subprocess.run(["python3", ROOT / "backend/scripts/smoke_test.py", "--base-url", url],
                        check=True)
         require(describe()["metadata"]["generation"] == staged["metadata"]["generation"],
@@ -115,7 +195,7 @@ def release(sha, source):
             "--remove-tags", tag)
         live = describe()
         require(serving(live) == revision, "Traffic promotion failed")
-        check(live["status"]["url"], revision)
+        check(live["status"]["url"], revision, bind)
     except Exception:
         if serving(describe()) == revision:
             run("services", "update-traffic", SERVICE, "--to-revisions", previous + "=100")
@@ -144,7 +224,7 @@ def main():
     with tempfile.TemporaryDirectory() as source:
         archive = subprocess.check_output(["git", "archive", sha + ":backend"], cwd=ROOT)
         subprocess.run(["tar", "-xf", "-", "-C", source], input=archive, check=True)
-        release(sha, source)
+        release(sha, source, bind=os.getenv("ROAMINGIQ_BIND_RAZORPAY") == "1")
 
 
 if __name__ == "__main__":

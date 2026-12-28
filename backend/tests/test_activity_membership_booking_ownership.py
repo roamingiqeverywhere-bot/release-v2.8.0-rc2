@@ -508,3 +508,30 @@ def test_goa_window(isolated_db, monkeypatch, start, end, pax, total):
     assert create_as_customer(body)["amount_paid_inr"] == total
     with connect() as conn:
         assert conn.execute("SELECT available_slots FROM package_booking_windows WHERE id='window'").fetchone()[0] == 20-pax
+
+
+@pytest.mark.parametrize("category,item", [("PACKAGE","package_owned"), ("ACTIVITY","activity_owned")])
+def test_verified_ticket_access_and_refund(isolated_db, category, item):
+    import asyncio
+    from backend.app.api.endpoints.bookings import get_booking_invoice
+    owner = {"role":"CUSTOMER","user_id":"customer_ownership_test"}
+    bid = create_as_customer(booking_payload(category=category, item_id=item))["booking_id"]
+    def read(user=owner):
+        return asyncio.run(get_booking_invoice(bid, user))
+    with pytest.raises(HTTPException):
+        read()
+    with connect() as c:
+        c.execute("UPDATE bookings SET status='PAID', payment_mode='RAZORPAY',reference_number='pay_fixture' WHERE id=?", (bid,))
+    assert "ticket" not in read()
+    with connect() as c:
+        c.execute("""INSERT INTO payment_orders(order_id,booking_id,user_id,gateway,amount_inr,amount_paise,
+            currency,status,payment_id,mode,created_at,verified_at)
+            VALUES('order_fixture',?,?,'RAZORPAY',1200,120000,'INR','CAPTURED','pay_fixture','TEST',?,?)""",
+            (bid,owner["user_id"],time.time(),time.time()))
+    assert read()["ticket"]["number"] == "RIQ-" + bid
+    with pytest.raises(HTTPException) as denied:
+        read(dict(owner,user_id="other"))
+    assert denied.value.status_code == 403
+    with connect() as c:
+        c.execute("UPDATE bookings SET status='REFUNDED' WHERE id=?", (bid,))
+    assert "ticket" not in read()
