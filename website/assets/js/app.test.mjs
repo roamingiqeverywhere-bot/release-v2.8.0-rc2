@@ -479,5 +479,8 @@ test("shareable guide requests paid data without caching and limits public previ
   assert.ok(guide.includes('location.assign("/?guide="+encodeURIComponent(id))'));
   assert.ok(guide.includes('customerSession:true,cache:"no-store"'));
   assert.ok(guide.includes('places.slice(0,paid?places.length:2)'));
-  assert.ok(guide.includes('["Overview","Attractions","Itinerary","Stays","Food","Transport","Budget"]'));
+  assert.ok(guide.includes('["Overview","Attractions","Itinerary","Stays","Food","Transport","Safety","Budget"]'));
+  assert.ok(guide.includes('paid?(attractionGrid+'));
+  assert.ok(guide.includes('paid?hotels+block('));
+  assert.ok(guide.includes('   budget\n  ];'));
 });
