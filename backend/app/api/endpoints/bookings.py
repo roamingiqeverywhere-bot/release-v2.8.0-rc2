@@ -454,6 +454,17 @@ async def create_booking(
                     raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
                 server_amount_inr = int(fallback_plan["price_inr"])
             booking_operator_id = "platform_roamingiq"
+            if body.item_id == "plan_daily":
+                destination = c.execute(
+                    "SELECT id, name FROM destinations WHERE id=? AND is_published=1 AND UPPER(status)='PUBLISHED'",
+                    (str(body.sub_item_id or "").strip(),),
+                ).fetchone()
+                if not destination:
+                    raise HTTPException(status_code=422, detail="Select one published destination for the daily pass.")
+                body.sub_item_id = str(destination["id"])
+                body.item_title = "Destination Pass - " + str(destination["name"])
+            else:
+                body.sub_item_id = ""
         elif cat_upper == "PACKAGE":
             pkg = c.execute(
                 f"SELECT id, title, price_inr, discounted_price_inr, operator_id, operator_name, status, min_group_size, max_group_size, duration_nights, booking_deadline_days FROM packages WHERE id=?{lock_row_clause(c)}",
