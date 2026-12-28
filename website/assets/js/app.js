@@ -411,9 +411,9 @@ function modal(id){
  };
 }
 function authOpen(mode="login"){state.authMode=mode;$$("[data-auth-tab]").forEach(b=>b.classList.toggle("active",b.dataset.authTab===mode));$("#nameField").classList.toggle("d-none",mode!=="register");$("#authSubmit").textContent=mode==="register"?"Create account":"Sign in";$("#authStatus").textContent="";modal("authModal").show()}
-async function authSubmit(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload=Object.fromEntries(f.entries());try{const path=state.authMode==="register"?"/auth/register":"/auth/login";const d=await api(path,{method:"POST",auth:false,body:JSON.stringify(payload)});state.token=d.token;state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};localStorage.setItem("ri_token",state.token);localStorage.setItem("ri_user",JSON.stringify(state.user));modal("authModal").hide();updateAccountButton();toast("Welcome to RoamingIQ, "+(d.full_name||"traveller")+"!");if(state.pendingExperience){const a=state.pendingExperience;state.pendingExperience=null;a.enquiry?requestActivityEnquiry(a.id):startActivityBooking(a.id);return}if(state.pendingGuide){const g=state.pendingGuide;state.pendingGuide=null;openPaidDestinationGuide(g.id,g.name);return}if(state.pendingPackageBookingId){const pending=state.pendingPackageBookingId;state.pendingPackageBookingId="";await startBooking(pending);return}if(state.pendingPackageEnquiryId){const pending=state.pendingPackageEnquiryId;state.pendingPackageEnquiryId="";requestPackageEnquiry(pending);}}catch(err){$("#authStatus").textContent=err.message;$("#authStatus").className="small mt-3 text-danger"}}
+async function authSubmit(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload=Object.fromEntries(f.entries());try{const path=state.authMode==="register"?"/auth/register":"/auth/login";const d=await api(path,{method:"POST",auth:false,body:JSON.stringify(payload)});state.token=d.token;state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};localStorage.setItem("ri_token",state.token);localStorage.setItem("ri_user",JSON.stringify(state.user));modal("authModal").hide();updateAccountButton();loadPublicMembershipPlans();toast("Welcome to RoamingIQ, "+(d.full_name||"traveller")+"!");if(state.pendingExperience){const a=state.pendingExperience;state.pendingExperience=null;a.enquiry?requestActivityEnquiry(a.id):startActivityBooking(a.id);return}if(state.pendingGuide){const g=state.pendingGuide;state.pendingGuide=null;openPaidDestinationGuide(g.id,g.name);return}if(state.pendingPackageBookingId){const pending=state.pendingPackageBookingId;state.pendingPackageBookingId="";await startBooking(pending);return}if(state.pendingPackageEnquiryId){const pending=state.pendingPackageEnquiryId;state.pendingPackageEnquiryId="";requestPackageEnquiry(pending);}}catch(err){$("#authStatus").textContent=err.message;$("#authStatus").className="small mt-3 text-danger"}}
 function restoreSession(){state.token=localStorage.getItem("ri_token")||"";try{state.user=JSON.parse(localStorage.getItem("ri_user")||"null")}catch{}updateAccountButton();if(state.token)api("/auth/me",{customerSession:true}).then(d=>{state.user=d.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton()}).catch(error=>{if(error.status===401||error.status===403)logout();else console.warn("Customer session verification temporarily unavailable",error.message);})}
-function logout(){state.token="";state.user=null;localStorage.removeItem("ri_token");localStorage.removeItem("ri_user");updateAccountButton();toast("You have signed out.")}
+function logout(){state.passOrder=null;state.token="";state.user=null;localStorage.removeItem("ri_token");localStorage.removeItem("ri_user");updateAccountButton();loadPublicMembershipPlans();toast("You have signed out.")}
 function updateAccountButton(){$("#accountButton").innerHTML=state.user?'<i class="bi bi-person-check me-1"></i>'+esc((state.user.full_name||"Account").split(" ")[0]):'<i class="bi bi-person-circle me-1"></i>Sign in'}
 async function showAccount(){if(!state.token||!state.user){authOpen();return}try{const session=await api("/auth/me",{customerSession:true});state.user=session.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton();modal("accountModal").show();$$("[data-customer-tab]").forEach(b=>b.classList.toggle("active",b.dataset.customerTab==="bookings"));loadCustomerPanel("bookings")}catch(error){if(error.status===401||error.status===403){logout();authOpen();toast("Please sign in again to open your customer area.","error")}else{toast("Account service temporarily unavailable. Please try again.","error")}}}
 async function loadCustomerPanel(tab){const box=$("#accountContent");if(!box)return;box.innerHTML='<div class="text-center py-5"><div class="spinner-border text-warning"></div><p class="small text-muted mt-2">Loading your '+esc(tab)+'…</p></div>';try{let d,rows=[];if(tab==="bookings"){d=await api("/bookings?limit=100",{customerSession:true});rows=Array.isArray(d)?d:(d.bookings||[]);box.innerHTML='<div class="d-flex justify-content-between align-items-center mb-3"><div><strong>'+esc(state.user.full_name||state.user.email)+'</strong><div class="small text-muted">'+esc(state.user.email)+'</div></div><button class="btn btn-sm btn-outline-secondary" id="userLogout">Sign out</button></div><h6 class="mb-3">Your bookings</h6><p class="small text-muted">Track each request, departure and payment state here.</p>'+(rows.length?'<div class="list-group">'+rows.map(b=>{const status=String(b.status||"REQUESTED").toUpperCase(),canCancel=["REQUESTED","PENDING_OPERATOR_CONFIRMATION","ACCEPTED","PAYMENT_PENDING","PENDING_PAYMENT","PAYMENT_FAILED","PAYMENT_REJECTED","AWAITING_UPI_VERIFICATION"].includes(status);return '<div class="list-group-item"><div class="d-flex justify-content-between align-items-start gap-2"><div><strong>'+esc(b.item_title||b.package_title||"Trip")+'</strong><div class="small text-muted">'+esc(b.reference_number||b.id)+' · '+esc(b.date||"Date pending")+'</div></div><span class="badge text-bg-light">'+esc(status.replaceAll("_"," "))+'</span></div><div class="row g-2 mt-2 small"><div class="col-6"><span class="text-muted d-block">Booking amount</span><strong>'+money(b.amount_paid_inr||0)+'</strong></div><div class="col-6"><span class="text-muted d-block">Travellers</span><strong>'+Number(b.passenger_count||1)+'</strong></div><div class="col-6"><span class="text-muted d-block">Category</span><strong>'+esc(b.category||"TRIP")+'</strong></div><div class="col-6"><span class="text-muted d-block">Payment mode</span><strong>'+esc(String(b.payment_mode||"UNPAID").replaceAll("_"," "))+'</strong></div></div>'+(status==="CONFIRMED"?'<div class="small text-success mt-2">Your booking is confirmed.</div>':status==="PAID"?'<div class="small text-success mt-2">Payment has been recorded.</div>':"")+((status==="PAID"||status==="CONFIRMED")?'<button class="btn btn-sm btn-outline-primary mt-3 me-2" data-customer-invoice="'+esc(b.id)+'">'+(["PACKAGE","ACTIVITY"].includes(b.category)&&b.payment_mode==="RAZORPAY"?"View invoice &amp; ticket":"View invoice")+'</button>':"")+(canCancel?'<button class="btn btn-sm btn-outline-danger mt-3" data-customer-cancel="'+esc(b.id)+'">Cancel booking</button>':'')+'</div>'}).join("")+'</div>':'<div class="customer-empty"><i class="bi bi-suitcase"></i><h6>No bookings yet</h6><p>Explore curated trips and reserve your first adventure.</p><a class="btn btn-brand rounded-pill" href="#trips" data-bs-dismiss="modal">Explore trips</a></div>')}else if(tab==="membership"){
@@ -422,7 +422,7 @@ async function loadCustomerPanel(tab){const box=$("#accountContent");if(!box)ret
  const planData=await api("/payments/memberships/plans",{auth:false});
  const durations=Object.fromEntries((planData.plans||[]).map(p=>[p.plan_id,Number(p.duration_days||0)]));durations.plan_lifetime=durations.plan_lifetime||36500;
  const validCurrent=subscription&&String(subscription.status||"").toUpperCase()==="ACTIVE"&&Number(subscription.expires_at||0)>now;
- const legacyEntitlement=entitlements.find(x=>String(x.status||"").toUpperCase()==="ACTIVE"&&durations[x.plan_id]>0&&Number(x.granted_at||0)+durations[x.plan_id]*86400>now);
+ const legacyEntitlement=!subscription&&entitlements.find(x=>String(x.status||"").toUpperCase()==="ACTIVE"&&durations[x.plan_id]>0&&Number(x.granted_at||0)+durations[x.plan_id]*86400>now);
  const displaySubscription=validCurrent?subscription:(legacyEntitlement?legacyEntitlement:null);
  const expiry=validCurrent?new Date(Number(subscription.expires_at)*1000).toLocaleString():legacyEntitlement?"Valid for the remaining purchased duration":"—";
  box.innerHTML='<h6 class="mb-3">Your itinerary subscription</h6>'+(displaySubscription?'<div class="admin-card mb-3"><div class="d-flex justify-content-between align-items-start gap-2"><div><strong>'+esc(displaySubscription.plan_id||"Itinerary pass")+'</strong><div class="small text-muted">Expires '+esc(expiry)+'</div></div><span class="badge text-bg-success">Active</span></div></div>':'<div class="customer-empty mb-3"><h6>No active subscription</h6><p>Choose an itinerary pass to access RoamingIQ itinerary search and custom trip support.</p><a class="btn btn-brand rounded-pill" href="#itinerary-plans" data-bs-dismiss="modal">View subscription plans</a></div>')+'<h6 class="mt-3">Membership history</h6>'+(entitlements.length?'<div class="list-group">'+entitlements.map(x=>'<div class="list-group-item d-flex justify-content-between"><span>'+esc(x.plan_id||"Itinerary pass")+'</span><small class="text-muted">'+esc(x.status||"")+'</small></div>').join("")+'</div>':'<p class="small text-muted">No completed membership purchases yet.</p>');
@@ -648,6 +648,13 @@ async function loadPaymentReadiness(){
  if(CFG.previewMode)return false;
  try{
   const r=await api("/payments/credentials-status",{auth:false,cache:"no-store"});
+  if(r?.gateway==="RAZORPAY"&&r.mode==="TEST"&&state.token&&r.merchant_configured){
+   const access=await api("/payments/test-checkout",{customerSession:true,cache:"no-store"});
+   if(access.mode==="TEST"&&access.checkout_enabled===true){
+    state.paymentReadiness={...r,checkout_enabled:true};state.paymentReady=true;return true;
+   }
+   return false;
+  }
   if(r?.gateway==="RAZORPAY"&&r.checkout_enabled===false)return false;
   if(r.gateway==="RAZORPAY"&&r.checkout_enabled===true&&r.merchant_configured===true){
    state.paymentReadiness=r;state.paymentReady=true;return true;
@@ -670,11 +677,13 @@ function loadRazorpay(){
 }
 const customerPost=(path,body)=>api(path,{method:"POST",customerSession:true,body:JSON.stringify(body)});
 async function checkoutBooking(id,expected){
+ const testing=state.paymentReadiness?.mode==="TEST";
+ if(testing&&!window.confirm("Razorpay Test Mode · Use test payment details only. No real booking or charge."))throw new Error("Test checkout cancelled.");
  await loadRazorpay();
  const order=await customerPost("/payments/create-order",{booking_id:id,currency:"INR"});
- if(order.booking_id!==id||!order.key_id||!order.order_id||order.amount_paise!==expected*100||order.currency!=="INR")throw new Error("The order changed. Review your booking before paying.");
+ if(order.mode!==(testing?"TEST":"PRODUCTION")||!String(order.key_id).startsWith(testing?"rzp_test_":"rzp_live_")||order.booking_id!==id||!order.key_id||!order.order_id||order.amount_paise!==expected*100||order.currency!=="INR")throw new Error("The order changed. Review your booking before paying.");
  const response=await new Promise((resolve,reject)=>{
-  const widget=new window.Razorpay({key:order.key_id,order_id:order.order_id,amount:order.amount_paise,currency:"INR",name:"RoamingIQ",theme:{color:"#e95d0f"},handler:resolve,modal:{ondismiss:()=>reject(new Error("Checkout closed. Check your booking before retrying."))}});
+  const widget=new window.Razorpay({key:order.key_id,order_id:order.order_id,amount:order.amount_paise,currency:"INR",name:testing?"RoamingIQ · TEST ONLY":"RoamingIQ",theme:{color:"#e95d0f"},handler:resolve,modal:{ondismiss:()=>reject(new Error("Checkout closed. Check your booking before retrying."))}});
   widget.open();
  });
  const result=await customerPost("/payments/verify",{booking_id:id,razorpay_order_id:response.razorpay_order_id,razorpay_payment_id:response.razorpay_payment_id,razorpay_signature:response.razorpay_signature});
@@ -863,7 +872,7 @@ async function loadAdminPayments(){
  if(statusResult.status==="fulfilled"){
   const c=statusResult.value;
   $("#adminRazorpayStatus").innerHTML='<span class="admin-table-status">Razorpay · '+(c.checkout_enabled?"Checkout enabled":"Checkout disabled")+'</span> <span class="text-muted ms-2">Key ID: '+(c.key_id_configured?"configured":"missing")+' · Secret: '+(c.key_secret_configured?"configured":"missing")+' · Webhook: '+(c.webhook_secret_configured?"configured":"missing")+'</span>';
-  $("#adminRazorpayNotice").textContent=c.notice||"Checkout paused";
+  $("#adminRazorpayNotice").textContent=c.mode==="TEST"?"Test Mode · Approved testers only. No live transactions.":c.notice||"Checkout paused";
   const control=$("#checkoutSwitch");
   control.disabled=!c.checkout_enabled&&!c.can_activate;
   control.textContent=c.checkout_enabled?"Pause checkout":c.can_activate?"Enable checkout":"Checkout paused";
@@ -922,7 +931,7 @@ function editMembershipPlan(id){
 async function saveMembershipPlan(e){
  e.preventDefault();const f=e.currentTarget,planId=f.elements.plan_id.value.trim();
  const body={title:f.elements.title.value.trim(),price_inr:Number(f.elements.price_inr.value),duration_days:Number(f.elements.duration_days.value),credits:Number(f.elements.credits.value),description:f.elements.description.value.trim(),features:f.elements.features.value.split(",").map(x=>x.trim()).filter(Boolean),is_active:!!f.elements.is_active.checked};
- try{await api("/admin/membership-plans/"+encodeURIComponent(planId),{method:"PUT",body:JSON.stringify(body)});$("#membershipPlanStatus").textContent="Subscription plan saved.";$("#membershipPlanStatus").className="small mt-2 text-success";await loadAdminSubscriptions();resetMembershipPlanForm()}
+ try{await api("/admin/membership-plans/"+encodeURIComponent(planId),{method:"PUT",body:JSON.stringify(body)});$("#membershipPlanStatus").textContent="Subscription plan saved.";$("#membershipPlanStatus").className="small mt-2 text-success";await loadAdminSubscriptions();resetMembershipPlanForm();loadPublicMembershipPlans();$("#membershipPlanStatus").textContent="Subscription plan saved."}
  catch(err){$("#membershipPlanStatus").textContent=err.message;$("#membershipPlanStatus").className="small mt-2 text-danger"}
 }
 async function grantMembership(e){
@@ -943,22 +952,30 @@ function renderPublicMembershipPlans(plans){
   return '<div class="col-12 col-sm-6 col-xl-3"><article class="package-card h-100 p-4 d-flex flex-column"><div class="eyebrow">'+esc(days===1?"1 day":days+" days")+'</div><h4>'+esc(title)+'</h4><div class="display-6 fw-bold my-3">'+money(p.price_inr)+'</div><p>Itinerary search and day-by-day guides. Sign in to access your pass after verified payment. Trips cost extra.</p><button type="button" class="btn btn-brand mt-auto" data-membership-plan="'+esc(p.plan_id)+'" '+(state.membershipCheckoutEnabled?'':'disabled')+'>'+(state.membershipCheckoutEnabled?'Buy pass':'Purchase paused')+'</button></article></div>';
  }).join("")||'<p>No passes are available right now.</p>';
 }
+let planRequest=0;
 async function loadPublicMembershipPlans(){
  const box=$("#itineraryPlanCards"),status=$("#itineraryPlanStatus");if(!box)return;
+ const version=++planRequest;
  state.membershipCheckoutEnabled=false;
- const show=plans=>{state.publicMembershipPlans=plans;renderPublicMembershipPlans(plans)};
- show(window.DEFAULT_ITINERARY_PLANS);
- status.textContent="Online purchases are paused. Existing pass holders can still sign in.";
+ state.publicMembershipPlans=[];
+ box.replaceChildren();
+ status.textContent="Checking available passes…";
  try{
-  const [data,ready]=await Promise.all([api("/payments/memberships/plans",{auth:false}),loadPaymentReadiness()]);
-  const plans=window.DEFAULT_ITINERARY_PLANS.filter(p=>data.plans?.some(x=>x.plan_id===p.plan_id&&x.price_inr===p.price_inr&&x.duration_days===p.duration_days&&x.is_active!==false&&x.is_active!==0));
-  if(data.catalog_version>=2&&plans.length===4){
-   if(ready===null)throw new Error("Payment status unavailable");
-   state.membershipCheckoutEnabled=ready;
-   show(plans);
-   if(ready)status.textContent="Pay securely with Razorpay. Renew by purchasing another pass.";
-  }
- }catch{status.textContent="Unable to verify checkout. Purchases are paused."}
+  const [data,ready]=await Promise.all([api("/payments/memberships/plans",{auth:false,cache:"no-store"}),loadPaymentReadiness()]);
+  if(version!==planRequest)return;
+  if(!(data.catalog_version>=2)||!Array.isArray(data.plans))throw new Error();
+  const plans=data.plans.filter(p=>p.plan_id&&p.title&&p.is_active!==false&&p.is_active!==0&&Number.isSafeInteger(p.price_inr)&&p.price_inr>0&&Number.isSafeInteger(p.duration_days)&&p.duration_days>0);
+  state.publicMembershipPlans=plans;
+  state.membershipCheckoutEnabled=ready===true;
+  renderPublicMembershipPlans(plans);
+  status.textContent=!plans.length?"":ready?(state.paymentReadiness.mode==="TEST"?"Razorpay Test Mode · No real charge or travel entitlement.":"Pay securely with Razorpay. Renew by purchasing another pass."):ready===null?"Could not verify checkout. Purchases are paused.":"Online purchases are paused. Existing pass holders can still sign in.";
+ }catch{
+  if(version!==planRequest)return;
+  status.textContent="Cannot load pass prices right now.";
+  const retry=document.createElement("button");
+  retry.type="button";retry.className="btn btn-outline-brand";retry.textContent="Retry";
+  retry.onclick=loadPublicMembershipPlans;box.append(retry);
+ }
 }
 async function startMembershipCheckout(planId){
  const plan=(state.publicMembershipPlans||[]).find(p=>String(p.plan_id)===String(planId));
@@ -969,9 +986,9 @@ async function startMembershipCheckout(planId){
  state.buyingPass=true;
  try{
   if(!await loadPaymentReadiness())throw new Error("Checkout is paused.");
-  const key=JSON.stringify([state.user.id||state.user.user_id,planId]);
+  const key=JSON.stringify([state.user.id||state.user.user_id,planId,plan.price_inr,plan.duration_days]);
   if(state.passOrder?.key!==key){
-   const booking=await customerPost("/bookings",{category:"MEMBERSHIP",item_id:planId,item_title:plan.title,amount_paid_inr:plan.price_inr,guest_name:state.user.name||"",operator_id:"platform_roamingiq",date:localDateKey(),payment_mode:"UNPAID"});
+   const booking=await customerPost("/bookings",{category:"MEMBERSHIP",item_id:planId,item_title:plan.title,amount_paid_inr:plan.price_inr,guest_name:state.user.full_name||state.user.name||"Traveller",operator_id:"platform_roamingiq",date:localDateKey(),payment_mode:"UNPAID"});
    if(!booking.booking_id)throw new Error("Unable to confirm your pass order.");
    state.passOrder={key,id:booking.booking_id};
   }
@@ -1493,6 +1510,7 @@ async function ensureItineraryPass(){
   const membershipCheck=Promise.all([api("/payments/memberships/me",{customerSession:true}),api("/payments/memberships/plans",{auth:false})]);const [membership,planResult]=await Promise.race([membershipCheck,new Promise((_,reject)=>setTimeout(()=>reject(new Error("Membership verification timed out. Please retry.")),12000))]);
   const now=Date.now()/1000,subscription=membership.current_subscription;
   if(subscription&&String(subscription.status||"").toUpperCase()==="ACTIVE"&&Number(subscription.expires_at||0)>now)return true;
+  if(subscription)return false;
   const durations=Object.fromEntries((planResult.plans||[]).map(p=>[p.plan_id,Number(p.duration_days||0)]));
   durations.plan_lifetime=durations.plan_lifetime||36500;
   return (membership.active_entitlements||[]).some(ent=>{

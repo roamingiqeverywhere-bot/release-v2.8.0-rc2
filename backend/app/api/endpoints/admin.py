@@ -52,8 +52,8 @@ router = APIRouter(prefix="/admin", tags=["Admin Portal & Platform Management"])
 
 @router.get("/payments/razorpay/status", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def get_admin_razorpay_status():
-    from .payments import credentials_status, lifecycle_ready
-    return {**await credentials_status(), "can_activate": lifecycle_ready() and settings.RAZORPAY_CHECKOUT_ENABLED}
+    from .payments import credentials_status, lifecycle_ready, checkout_active
+    return {**await credentials_status(), "checkout_enabled": checkout_active(), "can_activate": lifecycle_ready() and settings.RAZORPAY_CHECKOUT_ENABLED}
 
 
 class CheckoutSwitch(BaseModel):
