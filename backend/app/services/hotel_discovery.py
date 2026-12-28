@@ -13,7 +13,7 @@ OSM_LICENSE = "https://www.openstreetmap.org/copyright"
 OVERTURE_LICENSE = "https://docs.overturemaps.org/attribution/"
 OSM_FIELDS = ("source_id", "name", "category", "locality", "region", "address", "postcode", "latitude", "longitude", "website", "phone", "source_release")
 OSM_CATEGORIES = frozenset({"hotel", "hostel", "guest_house", "motel", "resort", "apartment", "chalet", "camp_site", "caravan_site", "alpine_hut", "wilderness_hut"})
-NOTICE = "Discovery listings only; opening status and room availability are not verified. No hotel booking or payment through RoamingIQ. Planning budgets are India-wide guides, not property-specific quotes; check actual rates and taxes directly. Some records may overlap across sources."
+NOTICE = "Discovery listings only; opening status and room availability are not verified. No hotel booking or payment through RoamingIQ. Planning budgets are India-wide guides, not property-specific quotes; check actual rates and taxes directly. Close same-name cross-source matches are collapsed in combined search; other overlaps may remain."
 BUDGET_SOURCE = "https://nchm.gov.in/sites/default/files/2026-05/E%20Book%20Revenue%20Management%20%26%20Artificial%20Intelligence.pdf"
 BUDGET_GUIDE = "https://indiasomeday.com/en/article/cost-traveling-india/"
 STATE_CODES = dict(zip(('andaman and nicobar islands','andhra pradesh','arunachal pradesh','assam','bihar','chandigarh','chhattisgarh','delhi','goa','gujarat','haryana','himachal pradesh','jammu and kashmir','jharkhand','karnataka','kerala','ladakh','lakshadweep','madhya pradesh','maharashtra','manipur','meghalaya','mizoram','nagaland','odisha','puducherry','punjab','rajasthan','sikkim','tamil nadu','telangana','tripura','uttar pradesh','uttarakhand','west bengal','dadra and nagar haveli and daman and diu'),('an','ap','ar','as','br','ch','ct','dl','ga','gj','hr','hp','jk','jh','ka','kl','la','ld','mp','mh','mn','ml','mz','nl','or','py','pb','rj','sk','tn','tg','tr','up','uk','wb','dh')))
@@ -139,14 +139,17 @@ def search(q, *, source="all", category="", limit=25, offset=0):
     cols="source_id,name,category,locality,region,address,postcode,latitude,longitude,source_release"
     parts=[]; params=[]
     if source in ("all","overture"):
-        parts.append(f"SELECT {cols}, '' AS website, '' AS phone, 'overture' AS source, confidence AS quality FROM india_accommodation_directory WHERE {where}")
+        # Prefer OSM only for an explicitly nearby exact-name match in combined view;
+        # original Overture records remain independently searchable and licensed.
+        dedup = ""
+        if source == "all":
+            dedup = " AND NOT EXISTS (SELECT 1 FROM india_osm_accommodation AS o WHERE o.active=1 AND lower(o.name)=lower(india_accommodation_directory.name) AND abs(o.latitude-india_accommodation_directory.latitude)<0.001 AND abs(o.longitude-india_accommodation_directory.longitude)<0.001 AND o.category=india_accommodation_directory.category)"
+        parts.append(f"SELECT {cols}, '' AS website, '' AS phone, 'overture' AS source, confidence AS quality FROM india_accommodation_directory WHERE {where}{dedup}")
         params.extend(args)
     if source in ("all","osm"):
         parts.append(f"SELECT {cols}, website, phone, 'osm' AS source, 0.9 AS quality FROM india_osm_accommodation WHERE {where}")
         params.extend(args)
-    # Stable pagination; no external service invocation. Exclude coincident same-name
-    # Overture duplicates when OSM has a nearby exact name match is deferred until
-    # both snapshots can be audited; never silently merge licensed source records.
+    # Stable pagination; no external service invocation or persisted cross-source merge.
     sql="SELECT * FROM ("+" UNION ALL ".join(parts)+") AS results ORDER BY CASE WHEN lower(locality)=? THEN 0 WHEN lower(region) IN (?,?,?) THEN 1 WHEN lower(name)=? THEN 2 WHEN lower(locality)=? THEN 3 ELSE 4 END, quality DESC, name, source, source_id LIMIT ? OFFSET ?"
     with closing(connect()) as db:
         rows=db.execute(sql,(*params,q.lower(),q.lower(),state_code or "__no_state__", "in-"+state_code if state_code else "__no_state__",q.lower(),"near "+q.lower(),limit+1,offset)).fetchall()

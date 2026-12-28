@@ -10,7 +10,7 @@ def directory(tmp_path, monkeypatch):
         db=sqlite3.connect(path);db.row_factory=sqlite3.Row;return db
     root=Path(__file__).parents[1]/'database/migrations'
     with connect() as db:
-        for name in ('024_india_accommodation_directory.sql','025_osm_hotel_discovery.sql'):
+        for name in ('024_india_accommodation_directory.sql','025_osm_hotel_discovery.sql','026_hotel_discovery_dedup_index.sql'):
             db.executescript((root/name).read_text())
         db.execute('CREATE TABLE platform_settings(key TEXT PRIMARY KEY,value_json TEXT)');db.execute('INSERT INTO platform_settings VALUES (?,?)',('app_branding','{\"website_hotel_discovery_enabled\":true}'));db.execute('CREATE TABLE stays(id TEXT PRIMARY KEY)');db.execute("INSERT INTO stays VALUES ('operator-stay')")
     monkeypatch.setattr(service,'connect',connect);monkeypatch.setattr(overture,'connect',connect)
@@ -77,3 +77,10 @@ def test_photo_only_for_verified_property():
     assert service.verified_photo(row|{"name":"Different hotel"}) is None
     assert service.verified_photo(row|{"latitude":25}) is None
     assert service.verified_photo(row|{"source":"overture"}) is None
+
+
+def test_conservative_cross_source_dedup_preserves_originals(directory):
+    service.import_osm_snapshot([osm()]);overture.import_snapshot([ot(name="Pune hotel",category="hotel"),ot(source_id="o2",name="Pune hotel",category="hotel",latitude=19.0)])
+    results=service.search("Pune")["results"]
+    assert {r["source_id"] for r in results}=={"node/123","o2"}
+    assert len(service.search("Pune",source="overture")["results"])==2
