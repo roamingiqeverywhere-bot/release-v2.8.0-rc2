@@ -209,3 +209,32 @@ def test_sqlite_catalogue_rechecks_concurrent_column_addition(monkeypatch):
     c.execute.side_effect=lambda sql:run(sql) if not sql.startswith("ALTER") else (_ for _ in ()).throw(sqlite3.OperationalError("database is locked"))
     with pytest.raises(sqlite3.OperationalError,match="locked"):
         ds.DestinationKnowledgeService()._ensure_table(c)
+
+
+def test_preview_does_not_expose_paid_routes_or_allow_expired_grants(admin_client,monkeypatch):
+    from backend.app.api.endpoints import destinations
+    from backend.app.core.db import connect
+    import time
+    client=admin_client
+    data={"guide":{"rich_attractions":[{"name":str(i),"description":"private"} for i in range(4)],
+                   "day_itinerary":[{"title":"private"}],"transport_guide":{"by_road":"private"},
+                   "local_food_guide":["private"],"stay_recommendations":["private"]}}
+    monkeypatch.setattr(destinations.destination_service,"get_by_id_or_slug",lambda *args,**kwargs:data)
+    from fastapi.testclient import TestClient
+    public=TestClient(client.app)
+    url="/api/v1/destinations/guides/"
+    preview=public.get(url+"public/test")
+    assert preview.status_code==200 and "private" not in preview.text
+    assert len(preview.json()["guide"]["rich_attractions"])==2
+    assert public.get(url+"test").status_code==401
+    user=public.post("/api/v1/auth/register",json=dict(email="guide@example.test",full_name="Guide Tester",password=secrets.token_urlsafe(20))).json()
+    public.headers["Authorization"]="Bearer "+user["token"]
+    assert public.get(url+"test").status_code==403
+    uid=user["user_id"]
+    with connect() as db:
+        db.execute("INSERT INTO user_subscriptions(user_id,plan_id,status,expires_at,created_at) VALUES (?,'plan_daily','ACTIVE',?,?)",(uid,time.time()+3600,time.time()))
+    assert "private" in public.get(url+"test").text
+    with connect() as db:
+        db.execute("UPDATE user_subscriptions SET expires_at=1 WHERE user_id=?",(uid,))
+        db.execute("INSERT INTO membership_entitlements(id,user_id,plan_id,booking_id,status,granted_by,granted_at) VALUES ('old',?,'plan_daily','b','ACTIVE','admin',?)",(uid,time.time()))
+    assert public.get(url+"test").status_code==403

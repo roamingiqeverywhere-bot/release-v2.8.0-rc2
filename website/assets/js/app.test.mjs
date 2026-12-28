@@ -462,3 +462,22 @@ test("decorative partner art cannot intercept application taps",()=>{
  assert.match(css,/\.partner-art\{pointer-events:none\}/);
  assert.match(css,/\.partner-panel \.partner-art\{display:none\}/);
 });
+
+test("every destination has manual trip estimates even without a verified map pin", () => {
+  const body=source.slice(source.indexOf("function resolveDestinationCoords("),source.indexOf("function bindGuideJourney("));
+  const render=Function("esc","CFG",body+";return guideRouteLinks")(String,{});
+  for(const place of [{},{latitude:18,longitude:74}]){
+    const html=render(place,"City");
+    assert.equal((html.match(/data-fuel type/g)||[]).length,3);
+    assert.match(html,/data-fare-estimates/);
+    assert.match(html,/data-departure/);
+  }
+});
+
+test("shareable guide requests paid data without caching and limits public previews",()=>{
+  const guide=source.slice(source.indexOf("async function openPaidDestinationGuide"));
+  assert.ok(guide.includes('location.assign("/?guide="+encodeURIComponent(id))'));
+  assert.ok(guide.includes('customerSession:true,cache:"no-store"'));
+  assert.ok(guide.includes('places.slice(0,paid?places.length:2)'));
+  assert.ok(guide.includes('["Overview","Attractions","Itinerary","Stays","Food","Transport","Budget"]'));
+});
