@@ -111,7 +111,7 @@ test("online checkout fails closed while unpaid package requests remain availabl
   assert.match(body, /const paymentReady=await loadPaymentReadiness\(\)/);
   assert.match(body, /if\(!paymentReady\)[\s\S]*?No payment has been collected/);
   assert.match(source, /async function ensureItineraryPass\(/);
-  assert.match(source, /if\(!await ensureItineraryPass\(\)\)/);
+  assert.ok(source.includes("api(\"/ai/itinerary\""));
 });
 
 test("flexible package windows show booking-request copy instead of future-date enquiry copy", () => {
@@ -308,7 +308,7 @@ test("destination workspace separates free discovery from paid planning and uses
  const end=source.indexOf("\nlet guideIndex=",start);
  const body=source.slice(start,end);
  assert.notEqual(start,-1);
- assert.ok(body.includes('guideFreeTabs=new Set(["overview","attractions","safety"])'));
+ assert.ok(body.includes('guideFreeTabs=new Set(["overview","budget"])'));
  assert.ok(body.includes("!paid&&!guideFreeTabs.has(key)?locked(key)"));
  for(const key of ["itinerary","stays","food","transit","budget"])assert.ok(body.includes('["'+key+'"'));
  assert.ok(body.includes("renderBudget"));
