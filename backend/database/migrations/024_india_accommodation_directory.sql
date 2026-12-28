@@ -1,4 +1,4 @@
--- Separate discovery dataset; never writes to sellable inventory.
+-- Separate discovery dataset: never writes to sellable inventory.
 CREATE TABLE IF NOT EXISTS india_accommodation_directory (
     source_id TEXT PRIMARY KEY,
     name TEXT NOT NULL,

@@ -100,3 +100,12 @@ def test_overture_source_contact_fields(directory):
 def test_dedup_does_not_hide_richer_overture_contact(directory):
     service.import_osm_snapshot([osm(website="",phone="")]);overture.import_snapshot([ot(name="Pune hotel",category="hotel",phone="+91 1234567890",website="https://example.org")]);
     assert {r["source_id"] for r in service.search("Pune")["results"]}=={"node/123","o1"}
+
+def test_directory_migrations_runner_parses_executable_ddl():
+    # The ordered migration runner splits on semicolons even in SQL comments.
+    # Guard the new migrations against a comment fragment becoming executable SQL.
+    from backend.database.migrations.migrate import validate_migration_sql
+    root=Path(__file__).parents[1]/'database/migrations'
+    statements=[s for version in range(24,28) for s in validate_migration_sql(next(root.glob(f'{version:03d}_*.sql')))]
+    assert len(statements)==11
+    assert all(s.startswith(('CREATE TABLE IF NOT EXISTS','CREATE INDEX IF NOT EXISTS','ALTER TABLE')) for s in statements)
