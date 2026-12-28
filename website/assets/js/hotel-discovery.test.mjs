@@ -125,3 +125,15 @@ test('city photo shortcuts open real searches and do not change result counts',a
  assert.ok(shortcuts.every(a=>a.href.startsWith('/hotels/?q=')));
  assert.equal(ids['hotel-cards'].children.length,1);
 });
+
+test("popular cities survive taps before deferred scripts and avoid duplicate navigation afterwards",async()=>{
+ assert.equal((html.match(/type="submit" formnovalidate name="city"/g)||[]).length,6);
+ const {ids,requests}=fixture("?q=Other&city=Pune");
+ assert.match(requests[0].url,/q=Pune/);
+ let stopped=false;
+ ids["hotel-popular"].listeners.click({preventDefault(){stopped=true},target:{closest:()=>({dataset:{city:"Goa"}})}});
+ await settle();
+ assert.ok(stopped);
+ assert.equal(requests.length,2);
+ assert.match(requests[1].url,/q=Goa/);
+});
