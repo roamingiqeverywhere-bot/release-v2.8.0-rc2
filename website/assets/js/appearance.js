@@ -39,7 +39,7 @@ function decorateLogo(scope,key){
  else if(festivals[key])mark.insertAdjacentHTML("beforeend",'<span class="festival-logo festival-emblem">'+motif(festivals[key][5])+'</span>');
  });
 }
-let seasonalRows=[],seasonChoice="",lastValue={};
+let seasonalRows=[],seasonChoice="",lastValue={},baseHero=null;
 const seasonalCopy={summer:["Summer escapes","Cooler hills and breezy breaks",["mahabaleshwar","panchgani","matheran","manali","kashmir","lonavala"]],monsoon:["Monsoon escapes","Green valleys and misty hills",["bhandardara","igatpuri","malshej","akole","lonavala","jawhar","satara"]],winter:["Winter escapes","Coasts, heritage and pleasant days",["goa","gokarna","hampi","udaipur","alibag","malvan","pune"]]};
 function renderSeasonal(){
  const home=document.querySelector("#home");if(!home)return;
@@ -53,6 +53,7 @@ function renderSeasonal(){
  host.querySelectorAll("[data-season-choice]").forEach(b=>b.onclick=()=>{seasonChoice=b.dataset.seasonChoice;renderSeasonal()});
 }
 function setCatalogue(rows){seasonalRows=Array.isArray(rows)?rows:[];renderSeasonal()}
+function setHeroBase(){const title=document.querySelector("#heroTitle"),sub=document.querySelector("#heroSubtitle");if(title&&sub)baseHero=[title.innerHTML,sub.textContent]}
 
 const layouts={
  balanced:["Balanced","Standard section order"],
@@ -142,7 +143,7 @@ function apply(value,root=document.documentElement){
  root.dataset.focus=layout;
  root.toggleAttribute("data-festival",!!festivals[key]);
  root.style.setProperty("--festival-light",festivals[key]?.[4]||"#ffc272");
- if(root===document.documentElement){lastValue=v;arrange(key,layout);decorateLogo(document,key);renderSeasonal();const title=document.querySelector("#heroTitle"),sub=document.querySelector("#heroSubtitle");if(campaigns[key]&&title&&sub){const [label,headline,desc]=campaigns[key];title.textContent=key==="newyear"?"New Year "+c.year+" trips.":headline;sub.textContent=desc+" Explore destinations and budget for free; unlock detailed plans with a pass.";}}
+ if(root===document.documentElement){lastValue=v;arrange(key,layout);decorateLogo(document,key);renderSeasonal();const title=document.querySelector("#heroTitle"),sub=document.querySelector("#heroSubtitle");if(campaigns[key]&&title&&sub){const [label,headline,desc]=campaigns[key];title.textContent=key==="newyear"?"New Year "+c.year+" trips.":headline;sub.textContent=desc+" Explore destinations and budget for free; unlock detailed plans with a pass.";}else if(baseHero&&title&&sub){title.innerHTML=baseHero[0];sub.textContent=baseHero[1];}}
  for(const [k,c] of Object.entries({brand:primary,accent:secondary,onbrand:ink(primary),onaccent:ink(secondary)}))root.style.setProperty("--theme-"+k,c);
 }
 let updatePreview;
@@ -246,8 +247,9 @@ function studio(api,branding){
  choose(document.documentElement.dataset.appearance||"signature");
  sync();
 }
-window.RIAppearance={apply,studio,setCatalogue,calendar};
-apply();
+window.RIAppearance={apply,studio,setCatalogue,calendar,setHeroBase};
+setHeroBase();apply();
+let calendarKey=JSON.stringify(calendar());setInterval(()=>{const next=JSON.stringify(calendar());if(next!==calendarKey){calendarKey=next;seasonChoice="";apply(lastValue)}},60000);
 async function refresh(){
  const api=window.ROAMINGIQ_CONFIG?.apiBase;
  if(!api)return;
