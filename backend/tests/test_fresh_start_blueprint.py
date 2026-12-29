@@ -349,7 +349,7 @@ class TestFreshStartBlueprintBackend(unittest.TestCase):
                     """,
                     (now, now),
                 )
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_FRESH_1"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_FRESH_1", "order_id": "pp_ord_fresh_1", "amount": "7500.00"}):
                 settled = asyncio.run(admin_reconcile_paypur_transaction(
                     "pp_ord_fresh_1",
                     authorization=f"Bearer {self.admin_token}",

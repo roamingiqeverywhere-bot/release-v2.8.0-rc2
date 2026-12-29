@@ -234,7 +234,7 @@ class TestPhase25Completeness(unittest.IsolatedAsyncioTestCase):
                     (now, now),
                 )
             cb_sig = calculate_paypur_callback_signature("PP_TXN_P25_1", "pp_ord_p25_itin", "paid", "99.00", settings.PAYPUR_SIGNING_SECRET)
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_P25_1"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_P25_1", "order_id": "pp_ord_p25_itin", "amount": "99.00"}):
                 pp_res = _process_paypur_settlement({
                     "order_id": "pp_ord_p25_itin",
                     "txn_id": "PP_TXN_P25_1",

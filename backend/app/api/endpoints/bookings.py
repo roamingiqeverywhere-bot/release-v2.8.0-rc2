@@ -286,7 +286,7 @@ def _release_non_package_inventory(c, booking: Dict[str, Any]) -> int:
     return 0
 
 
-def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[str, int]:
+def expire_stale_package_reservations_once(now: Optional[float] = None, *, booking_id: Optional[str] = None) -> Dict[str, int]:
     """Cancel expired unpaid package and activity holds and restore inventory atomically."""
     current_time = float(now if now is not None else time.time())
     placeholders = ",".join("?" for _ in EXPIRABLE_PACKAGE_BOOKING_STATES)
@@ -300,8 +300,9 @@ def expire_stale_package_reservations_once(now: Optional[float] = None) -> Dict[
               AND reservation_expires_at IS NOT NULL
               AND reservation_expires_at <= ?
               AND UPPER(COALESCE(status, '')) IN ({placeholders})
+              {"AND id=?" if booking_id else ""}
             """,
-            (current_time, *EXPIRABLE_PACKAGE_BOOKING_STATES),
+            (current_time, *EXPIRABLE_PACKAGE_BOOKING_STATES, *((booking_id,) if booking_id else ())),
         ).fetchall()
         for row in rows:
             booking = dict(row)
@@ -937,11 +938,18 @@ async def get_booking_invoice(
         def document(invoice):
             result = {"status": "SUCCESS", "invoice": dict(invoice)}
             if (b["category"] in ("PACKAGE", "ACTIVITY") and b["status"] in ("PAID", "CONFIRMED")
-                    and b.get("payment_mode") == "RAZORPAY" and b.get("reference_number")
+                    and b.get("reference_number")
                     and c.execute("""SELECT 1 FROM payment_orders WHERE booking_id=? AND user_id=?
-                        AND gateway='RAZORPAY' AND payment_id=? AND status='CAPTURED'
+                        AND ((?='RAZORPAY' AND gateway='RAZORPAY' AND payment_id=? AND status='CAPTURED')
+                          OR (?='PAYPUR_UPI' AND gateway='PAYPUR' AND paypur_txn_id=? AND status='PAID'
+                            AND EXISTS (SELECT 1 FROM paypur_transactions t
+                              WHERE t.order_id=payment_orders.paypur_order_id AND t.txn_id=payment_orders.paypur_txn_id
+                              AND t.booking_id=payment_orders.booking_id AND t.user_id=payment_orders.user_id
+                              AND t.amount_inr=payment_orders.amount_inr AND t.currency='INR'
+                              AND t.status='SUCCESS' AND t.verification_status='VERIFIED')))
                         AND verified_at IS NOT NULL AND currency='INR' AND amount_paise=?""",
-                        (booking_id, b["user_id"], b["reference_number"], int(b["amount_paid_inr"]) * 100)).fetchone()):
+                        (booking_id, b["user_id"], b.get("payment_mode"), b["reference_number"],
+                         b.get("payment_mode"), b["reference_number"], int(b["amount_paid_inr"]) * 100)).fetchone()):
                 result["ticket"] = {
                     "number": "RIQ-" + booking_id, "guest": b["guest_name"], "item": b["item_title"],
                     "start": (b.get("sub_item_id") or b["date"]) if b["category"] == "ACTIVITY" else b["date"], "end": b.get("checkout_date") or "",

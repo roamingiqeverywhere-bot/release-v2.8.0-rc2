@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import hashlib
 import hmac
 import html
@@ -55,6 +56,7 @@ from ...core.db import connect, connect_write_tx, lock_row_clause
 from .bookings import (
     EXPIRABLE_PACKAGE_BOOKING_STATES,
     _release_package_departure_inventory,
+    _release_non_package_inventory,
     expire_stale_package_reservations_once,
 )
 from .payments import (
@@ -184,6 +186,10 @@ def _merchant_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any], 
     if m_status != "paid":
         return False, f"Merchant status API reported non-paid status '{m_status or 'unknown'}'."
 
+    return _merchant_evidence(status_res, tx, expected_txn_id)
+
+
+def _merchant_evidence(status_res, tx, expected_txn_id=None):
     m_order_id = str(status_res.get("order_id") or "").strip()
     if not m_order_id or m_order_id != str(tx.get("order_id") or "").strip():
         return False, f"Merchant status order_id mismatch: expected '{tx.get('order_id')}', got '{m_order_id}'."
@@ -210,22 +216,7 @@ def _merchant_terminal_status_matches_tx(status_res: Dict[str, Any], tx: Dict[st
     """Validates identity and amount for authenticated non-paid terminal statuses."""
     if status_res.get("ok") is not True:
         return False
-    expected_order = str(tx.get("order_id") or "").strip()
-    returned_order = str(status_res.get("order_id") or "").strip()
-    if returned_order and returned_order != expected_order:
-        return False
-    returned_txn = str(status_res.get("txn_id") or "").strip()
-    existing_txn = str(tx.get("txn_id") or "").strip()
-    if returned_txn and existing_txn and returned_txn != existing_txn:
-        return False
-    returned_amount = status_res.get("amount")
-    if returned_amount not in (None, ""):
-        try:
-            if abs(float(returned_amount) - float(tx.get("amount_inr") or 0.0)) > 0.01:
-                return False
-        except (TypeError, ValueError):
-            return False
-    return True
+    return _merchant_evidence(status_res, tx)[0]
 
 
 def _verify_paypur_merchant_status(txn_id: str, api_key: str, base_url: str) -> Dict[str, Any]:
@@ -272,7 +263,7 @@ def web_checkout_ready() -> bool:
 
 
 async def web_checkout_status():
-    ready = web_checkout_ready()
+    ready = await asyncio.to_thread(web_checkout_ready)
     return {"gateway": "PAYPUR", "mode": "ACTIVE" if ready else "STANDBY_DISABLED",
             "merchant_configured": bool(settings.PAYPUR_API_KEY and settings.PAYPUR_SIGNING_SECRET),
             "checkout_enabled": ready}
@@ -339,21 +330,24 @@ async def initiate_paypur_payment(
         status = _validate_booking_payable_state(booking, channel="RAZORPAY")
         if status not in SETTLABLE_PAYMENT_STATES:
             raise HTTPException(status_code=409, detail="Booking cannot accept a new payment.")
-        if float(booking.get("reservation_expires_at") or 0) <= time.time():
-            raise HTTPException(status_code=409, detail="Reservation expired. Create a new booking.")
+        expired = float(booking.get("reservation_expires_at") or 0) <= time.time()
         authoritative_amount = float(booking.get("amount_paid_inr") or 0)
         item_title = str(booking.get("item_title") or "RoamingIQ Booking")
         from math import isfinite
         if not isfinite(authoritative_amount) or authoritative_amount <= 0 or not authoritative_amount.is_integer():
             raise HTTPException(status_code=400, detail="Invalid authoritative booking amount.")
 
+    if expired:
+        expire_stale_package_reservations_once(booking_id=booking_id)
+        raise HTTPException(status_code=409, detail="Reservation expired. Create a new booking.")
     amount_str = f"{authoritative_amount:.2f}"
     order_id = f"pp_ord_{uuid.uuid4().hex[:16]}"
     now = time.time()
 
     base_url = effective_gateway["paypur_base_url"]
 
-    host_base = str(request.base_url).rstrip("/")
+    host_base = ("https://roamingiq-worker-gateway.roamingiqindia.workers.dev"
+                 if settings.is_production_environment() else str(request.base_url).rstrip("/"))
     surl = settings.PAYPUR_SUCCESS_URL or f"{host_base}/api/v1/payments/paypur/callback"
     furl = settings.PAYPUR_FAILURE_URL or f"{host_base}/api/v1/payments/paypur/callback"
 
@@ -405,8 +399,10 @@ async def initiate_paypur_payment(
     try:
         req = urllib.request.Request(base_url.rstrip("/")+"/api/merchant/init",
                 data=json.dumps(payload).encode(),headers={"X-PAYPUR-KEY":api_key,"Content-Type":"application/json"},method="POST")
-        with urllib.request.urlopen(req,timeout=15) as resp:
-            provider = json.loads(resp.read().decode())
+        def send_order():
+            with urllib.request.urlopen(req,timeout=15) as resp:
+                return json.loads(resp.read().decode())
+        provider = await asyncio.to_thread(send_order)
         pay_url = str(provider.get("pay_url") or "")
         parsed = urllib.parse.urlparse(pay_url)
         if parsed.scheme != "https" or parsed.hostname != "upi.paypur.in" or parsed.username or parsed.password or parsed.port not in (None,443):
@@ -465,6 +461,29 @@ async def get_public_paypur_status(
         "booking_id": tx.get("booking_id"),
         "amount_inr": tx.get("amount_inr"),
     }
+
+
+async def refresh_web_payment(order_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Recover a missed return callback, using only authenticated merchant evidence."""
+    snapshot = await get_public_paypur_status(order_id, current_user)
+    if (snapshot["order_id"] != order_id or snapshot["status"] not in ("PENDING", "INITIATED")
+            or not settings.PAYPUR_API_KEY or not settings.PAYPUR_SIGNING_SECRET):
+        return snapshot
+    # Limit repeat lookups across instances. The network call runs outside the lock.
+    now = time.time()
+    with connect_write_tx() as c:
+        claimed = c.execute("""UPDATE paypur_transactions SET updated_at=?
+            WHERE order_id=? AND status IN ('INITIATED','PENDING') AND updated_at<=?""",
+            (now, order_id, now-10))
+        if claimed.rowcount != 1:
+            return snapshot
+    lookup = snapshot.get("txn_id") or order_id
+    evidence = await asyncio.to_thread(_verify_paypur_merchant_status, lookup,
+                                       settings.PAYPUR_API_KEY, "https://upi.paypur.in")
+    if isinstance(evidence, dict) and _merchant_status_matches_tx(evidence, snapshot)[0]:
+        await asyncio.to_thread(_settle_paypur_transaction_atomically, order_id, evidence["txn_id"],
+                                source="WEB_RETURN", confirmed_by="PAYPUR_MERCHANT_STATUS")
+    return await get_public_paypur_status(order_id, current_user)
 
 
 def _settle_paypur_transaction_atomically(
@@ -606,7 +625,7 @@ def _settle_paypur_transaction_atomically(
                 bk_status = str(bk_dict.get("status") or "").strip().upper()
                 reservation_expiry = bk_dict.get("reservation_expires_at")
                 if (
-                    str(bk_dict.get("category") or "").upper() == "PACKAGE"
+                    str(bk_dict.get("category") or "").upper() in ("PACKAGE", "ACTIVITY", "MEMBERSHIP")
                     and bk_status in EXPIRABLE_PACKAGE_BOOKING_STATES
                     and reservation_expiry is not None
                     and float(reservation_expiry) <= now
@@ -618,7 +637,10 @@ def _settle_paypur_transaction_atomically(
                         "UPDATE bookings SET status='CANCELLED', updated_at=? WHERE id=? AND status=? AND reservation_expires_at<=?",
                         (now, booking_id, bk_dict.get("status"), now),
                     )
-                    _release_package_departure_inventory(c, bk_dict)
+                    if bk_dict["category"] == "PACKAGE":
+                        _release_package_departure_inventory(c, bk_dict)
+                    elif bk_dict["category"] == "ACTIVITY":
+                        _release_non_package_inventory(c, bk_dict)
                     reject_msg = f"Booking '{booking_id}' reservation expired before payment settlement."
                     c.execute(
                         "UPDATE paypur_transactions SET verification_status='BOOKING_NOT_PAYABLE', updated_at=? WHERE order_id=?",
@@ -855,7 +877,17 @@ def _settle_paypur_transaction_atomically(
     return result
 
 
+# Coalesce concurrent callbacks in this process. Database leases still
+# protect cross-instance delivery. Never wait on the ASGI event loop.
+_callback_locks = tuple(threading.Lock() for _ in range(128))
+
+
 def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
+    with _callback_locks[hash(str(callback_data.get("order_id"))) % len(_callback_locks)]:
+        return _process_serial_callback(callback_data)
+
+
+def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
     """
     Authoritative callback processor:
     1. Validates backend credentials exist.
@@ -958,7 +990,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             }
 
         # 3. Durable Idempotency Lease Claim (RECEIVED -> PROCESSING -> PROCESSED | FAILED)
-        payload_snippet = json.dumps(callback_data)[:2000]
+        payload_snippet = json.dumps({k: callback_data.get(k) for k in ("order_id", "txn_id", "amount", "status")})[:2000]
         c.execute(
             """
             INSERT OR IGNORE INTO idempotency_log (
@@ -1056,7 +1088,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             except Exception:
                 pass
             raise
-    elif merchant_reported_status in ("cancelled", "canceled") and _merchant_terminal_status_matches_tx(merchant_status_res, tx):
+    elif merchant_reported_status in ("cancelled", "canceled") and _merchant_terminal_status_matches_tx(merchant_status_res, {**tx, "txn_id": txn_id or tx.get("txn_id")}):
         with connect_write_tx() as c:
             c.execute(
                 """
@@ -1067,6 +1099,9 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                 """,
                 (txn_id, now, now, order_id),
             )
+            c.execute("""UPDATE payment_orders SET status=?
+                WHERE gateway='PAYPUR' AND paypur_order_id=? AND status IN ('CREATED','PENDING')
+                  AND verified_at IS NULL""", ("CANCELLED", order_id))
             c.execute(
                 """
                 UPDATE idempotency_log
@@ -1081,7 +1116,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             "order_id": order_id,
             "booking_id": booking_id,
         }
-    elif merchant_reported_status in ("failed", "failure", "expired") and _merchant_terminal_status_matches_tx(merchant_status_res, tx):
+    elif merchant_reported_status in ("failed", "failure", "expired") and _merchant_terminal_status_matches_tx(merchant_status_res, {**tx, "txn_id": txn_id or tx.get("txn_id")}):
         with connect_write_tx() as c:
             c.execute(
                 """
@@ -1092,6 +1127,9 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                 """,
                 (txn_id, now, now, order_id),
             )
+            c.execute("""UPDATE payment_orders SET status=?
+                WHERE gateway='PAYPUR' AND paypur_order_id=? AND status IN ('CREATED','PENDING')
+                  AND verified_at IS NULL""", ("FAILED", order_id))
             c.execute(
                 """
                 UPDATE idempotency_log
@@ -1150,7 +1188,7 @@ async def paypur_callback_post(request: Request):
         except Exception:
             data = dict(request.query_params)
 
-    result = _process_paypur_settlement(data)
+    result = await asyncio.to_thread(_process_paypur_settlement, data)
     is_success = result.get("status") == "SUCCESS"
     order_id = str(result.get("order_id") or "")
     safe_order_id_html = html.escape(order_id, quote=True)
@@ -1244,7 +1282,7 @@ async def paypur_callback_post(request: Request):
 async def paypur_callback_get(request: Request):
     """GET redirect callback handler for PayPur."""
     params = dict(request.query_params)
-    result = _process_paypur_settlement(params)
+    result = await asyncio.to_thread(_process_paypur_settlement, params)
     is_success = result.get("status") == "SUCCESS"
     order_id = str(result.get("order_id") or "")
     safe_order_id_html = html.escape(order_id, quote=True)
@@ -1685,6 +1723,7 @@ async def admin_get_paypur_metrics(
 # Mount only the reviewed customer routes, not legacy gateway configuration APIs.
 web_router = APIRouter(tags=["PayPur website checkout"])
 web_router.get("/payments/paypur/readiness")(web_checkout_status)
+web_router.post("/payments/paypur/refresh/{order_id}")(refresh_web_payment)
 web_router.post("/payments/paypur/initiate")(initiate_paypur_payment)
 web_router.get("/payments/paypur/status/{txn_id}")(get_public_paypur_status)
 web_router.post("/payments/paypur/callback")(paypur_callback_post)
