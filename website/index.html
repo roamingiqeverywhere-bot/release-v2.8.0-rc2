@@ -88,7 +88,7 @@
   })();
   </script>
   
-  <script defer src="assets/js/app.js?v=2027g"></script>
+  <script defer src="assets/js/app.js?v=2027h"></script>
   <script defer src="assets/js/android-parity.js?v=20261225-1"></script>
   <script defer src="assets/js/pwa.js?v=20261220-1"></script>
 <style>
@@ -341,7 +341,7 @@ main .trust-strip{padding:22px 0}
  #home .hero-ctas i{font-size:17px}
 }
 </style>
-<link rel="stylesheet" href="/assets/css/journey.css?v=27e"><link rel="stylesheet" href="/assets/css/appearance.css?v=27g"><script defer src="/assets/js/appearance.js?v=27g"></script>
+<link rel="stylesheet" href="/assets/css/journey.css?v=27e"><link rel="stylesheet" href="/assets/css/appearance.css?v=27h"><script defer src="/assets/js/appearance.js?v=27h"></script>
 </head>
 <body>
 <div class="announcement-bar"><div class="container d-flex justify-content-between align-items-center gap-2"><span><i class="bi bi-stars me-2"></i>Make room for your next story. Discover India with RoamingIQ.</span><a href="#app" class="announcement-link">Get the app <i class="bi bi-arrow-up-right"></i></a></div></div>
@@ -483,7 +483,7 @@ main .trust-strip{padding:22px 0}
 <section class="admin-pane" id="admin-payments">
 <div class="admin-page-heading"><div><div class="eyebrow">COLLECTIONS & RECONCILIATION</div><h2>Payments & transactions</h2><p>Monitor historical transaction records and Razorpay readiness. Checkout remains disabled until secure activation is verified.</p></div><button class="btn btn-outline-dark" id="adminPaymentRefresh"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button></div>
 <div class="row g-3 mb-3" id="adminPaymentMetrics"><div class="col-12"><div class="admin-card">Loading payment metrics…</div></div></div>
-<div class="admin-card mb-3"><div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><div><h5 class="mb-1">Razorpay readiness</h5><div class="small text-muted" id="adminRazorpayStatus">Loading gateway status…</div></div><button type="button" id="checkoutSwitch" class="btn btn-outline-dark btn-sm" disabled>Checkout paused</button></div><div id="adminRazorpayNotice" class="small mt-2"></div></div>
+<div class="admin-card mb-3"><div class="d-flex justify-content-between align-items-center gap-3 flex-wrap"><div><h5 class="mb-1">Razorpay readiness</h5><div class="small text-muted" id="adminRazorpayStatus">Loading gateway status…</div></div><button type="button" id="checkoutSwitch" class="btn btn-outline-dark btn-sm" disabled>Checkout paused</button></div><div id="adminRazorpayNotice" class="small mt-2"></div></div><div class="admin-card mb-3"><h5>Secure Razorpay configuration</h5><p>Enter all three credentials to save or rotate them. Values are encrypted and never displayed again. Saving requests persistent checkout activation, subject to the release safety interlock. Pause checkout and reconcile pending orders before rotation.</p><form id="razorpayCredentialsForm" autocomplete="off"><div class="row g-3"><label class="col-md-4">Key ID<input class="form-control" type="password" name="key_id" required autocomplete="new-password" placeholder="rzp_live_…"></label><label class="col-md-4">Key secret<input class="form-control" type="password" name="key_secret" required autocomplete="new-password"></label><label class="col-md-4">Webhook secret<input class="form-control" type="password" name="webhook_secret" required autocomplete="new-password"></label></div><button type="submit" class="btn btn-brand mt-3">Save credentials &amp; enable checkout</button><p id="razorpayCredentialsFeedback" role="status" class="small mt-2"></p></form><small>Webhook endpoint: <code>/api/v1/payments/webhook/razorpay</code></small></div>
 <div class="admin-card"><div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-3"><h5 class="mb-0">Payment transactions</h5><select class="form-select form-select-sm" id="adminPaymentStatusFilter" style="max-width:190px"><option value="ALL">All transactions</option><option value="SUCCESS">Successful</option><option value="INITIATED">Initiated</option><option value="PENDING">Pending</option><option value="FAILED">Failed</option></select></div><div class="table-responsive"><table class="table align-middle"><thead><tr><th>Transaction</th><th>Booking</th><th>Customer</th><th>Amount</th><th>Status</th><th>Created</th></tr></thead><tbody id="adminPaymentRows"><tr><td colspan="6" class="text-muted">Loading transaction history…</td></tr></tbody></table></div></div>
 </section>
 <section class="admin-pane" id="admin-subscriptions">

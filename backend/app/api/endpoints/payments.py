@@ -206,9 +206,12 @@ def _validate_booking_payable_state(booking: Dict[str, Any], *, channel: str) ->
     return bk_status
 
 
+from ...services.razorpay_settings import credentials as gateway_credentials, managed as managed_credentials
+
 def _razorpay_credentials_configured() -> bool:
-    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
-    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
+    creds = gateway_credentials()
+    key_id_set = bool(creds["key_id"] and not creds["key_id"].startswith("mock_"))
+    key_secret_set = bool(creds["key_secret"] and not creds["key_secret"].startswith("mock_"))
     return key_id_set and key_secret_set
 
 
@@ -217,6 +220,7 @@ def _fetch_razorpay_payment_details(payment_id: str) -> Dict[str, Any]:
     Trusted server-side Razorpay Payment fetch (GET /v1/payments/{payment_id}).
     Verifies actual captured payment status, amount (in paise), currency, and bound order_id.
     """
+    creds = gateway_credentials()
     if not _razorpay_credentials_configured():
         raise HTTPException(
             status_code=503,
@@ -224,7 +228,7 @@ def _fetch_razorpay_payment_details(payment_id: str) -> Dict[str, Any]:
         )
     safe_pid = urllib.parse.quote(payment_id.strip(), safe="")
     url = f"https://api.razorpay.com/v1/payments/{safe_pid}"
-    auth_str = f"{settings.RAZORPAY_KEY_ID}:{settings.RAZORPAY_KEY_SECRET}"
+    auth_str = f"{creds['key_id']}:{creds['key_secret']}"
     b64_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
     req_obj = urllib.request.Request(
         url,
@@ -255,6 +259,7 @@ def _fetch_razorpay_refund_details(gateway_refund_id: str) -> Dict[str, Any]:
     Trusted server-side Razorpay Refund fetch (GET /v1/refunds/{refund_id}).
     Confirms whether an externally submitted Razorpay refund has actually reached status='processed'.
     """
+    creds = gateway_credentials()
     if not _razorpay_credentials_configured():
         raise HTTPException(
             status_code=503,
@@ -262,7 +267,7 @@ def _fetch_razorpay_refund_details(gateway_refund_id: str) -> Dict[str, Any]:
         )
     safe_rid = urllib.parse.quote(gateway_refund_id.strip(), safe="")
     url = f"https://api.razorpay.com/v1/refunds/{safe_rid}"
-    auth_str = f"{settings.RAZORPAY_KEY_ID}:{settings.RAZORPAY_KEY_SECRET}"
+    auth_str = f"{creds['key_id']}:{creds['key_secret']}"
     b64_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
     req_obj = urllib.request.Request(
         url,
@@ -618,11 +623,12 @@ def _record_paid_settlement_in_tx(
     }
 
 def sandbox_allowed(user):
+    creds = gateway_credentials()
     import os
     uid = str(user.get("user_id") or "").strip()
     testers = {v.strip() for v in os.getenv("RAZORPAY_TEST_USER_IDS", "").split(",") if v.strip()}
     return bool(uid and uid in testers and not settings.is_production_environment()
-                and settings.RAZORPAY_KEY_ID.startswith("rzp_test_")
+                and creds["key_id"].startswith("rzp_test_")
                 and not (os.getenv("DATABASE_URL") or settings.DATABASE_URL))
 
 
@@ -632,17 +638,18 @@ def require_checkout_identity(user):
 
 
 def lifecycle_ready():
+    creds = gateway_credentials()
     # Independent release interlock. Leave unset until signed delivery and reconciliation are validated.
     import os
     return ((settings.is_production_environment() or not (os.getenv("DATABASE_URL") or settings.DATABASE_URL))
             and os.getenv("RAZORPAY_LIFECYCLE_VERIFIED") == "true"
             and _razorpay_credentials_configured()
-            and bool(settings.RAZORPAY_WEBHOOK_SECRET)
-            and settings.RAZORPAY_KEY_ID.startswith("rzp_live_" if settings.is_production_environment() else "rzp_test_"))
+            and bool(creds["webhook_secret"])
+            and creds["key_id"].startswith("rzp_live_" if settings.is_production_environment() else "rzp_test_"))
 
 
 def checkout_active():
-    if not lifecycle_ready() or not settings.RAZORPAY_CHECKOUT_ENABLED:
+    if not lifecycle_ready() or not (settings.RAZORPAY_CHECKOUT_ENABLED or managed_credentials()):
         return False
     with connect() as c:
         row = c.execute("SELECT value_json FROM platform_settings WHERE key='razorpay_checkout'").fetchone()
@@ -661,9 +668,10 @@ async def credentials_status():
     Credentials alone never activate checkout; all three secrets and the production
     activation flag must be present. Never return credential values from this endpoint.
     """
-    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
-    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
-    webhook_secret_set = bool(settings.RAZORPAY_WEBHOOK_SECRET)
+    creds = gateway_credentials()
+    key_id_set = bool(creds["key_id"] and not creds["key_id"].startswith("mock_"))
+    key_secret_set = bool(creds["key_secret"] and not creds["key_secret"].startswith("mock_"))
+    webhook_secret_set = bool(creds["webhook_secret"])
     checkout_enabled = settings.is_production_environment() and checkout_active()
     return {
         "gateway": "RAZORPAY",
@@ -749,6 +757,7 @@ async def create_payment_order(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Create a Razorpay order using only the authoritative booking amount."""
+    creds = gateway_credentials()
     if not checkout_active():
         raise HTTPException(status_code=410, detail="Razorpay checkout is disabled.")
     require_checkout_identity(current_user)
@@ -793,10 +802,10 @@ async def create_payment_order(
         raise HTTPException(status_code=400, detail="Booking amount must be greater than zero")
     amount_paise = amount_inr * 100
 
-    key_id_set = bool(settings.RAZORPAY_KEY_ID and not settings.RAZORPAY_KEY_ID.startswith("mock_"))
-    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
+    key_id_set = bool(creds["key_id"] and not creds["key_id"].startswith("mock_"))
+    key_secret_set = bool(creds["key_secret"] and not creds["key_secret"].startswith("mock_"))
 
-    if settings.is_production_environment() and not settings.RAZORPAY_CHECKOUT_ENABLED:
+    if settings.is_production_environment() and not (settings.RAZORPAY_CHECKOUT_ENABLED or managed_credentials()):
         raise HTTPException(status_code=503, detail="Razorpay production checkout is disabled pending final verification.")
     if key_id_set != key_secret_set:
         raise HTTPException(status_code=503, detail="Razorpay credentials are only partially configured.")
@@ -817,7 +826,7 @@ async def create_payment_order(
             raise HTTPException(status_code=409, detail="Order requires reconciliation.")
         return {"status":"SUCCESS", "mode":order_mode, "order_id":existing["order_id"],
                 "amount_inr":amount_inr, "amount_paise":amount_paise, "currency":"INR",
-                "key_id":settings.RAZORPAY_KEY_ID, "booking_id":booking_id}
+                "key_id":creds["key_id"], "booking_id":booking_id}
 
     if key_id_set and key_secret_set:
         try:
@@ -833,7 +842,7 @@ async def create_payment_order(
                 },
             }).encode("utf-8")
 
-            auth_str = f"{settings.RAZORPAY_KEY_ID}:{settings.RAZORPAY_KEY_SECRET}"
+            auth_str = f"{creds['key_id']}:{creds['key_secret']}"
             b64_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
 
             request_obj = urllib.request.Request(
@@ -897,7 +906,7 @@ async def create_payment_order(
         "amount_inr": amount_inr,
         "amount_paise": amount_paise,
         "currency": currency,
-        "key_id": settings.RAZORPAY_KEY_ID if key_id_set else "",
+        "key_id": creds["key_id"] if key_id_set else "",
         "booking_id": booking_id,
     }
     if notice:
@@ -911,6 +920,7 @@ async def verify_payment(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Verify a captured Razorpay payment against the persisted order and booking."""
+    creds = gateway_credentials()
     if not lifecycle_ready():
         raise HTTPException(status_code=410, detail="Payment verification disabled.")
     require_checkout_identity(current_user)
@@ -929,7 +939,7 @@ async def verify_payment(
         )
 
     is_production = settings.is_production_environment()
-    key_secret_set = bool(settings.RAZORPAY_KEY_SECRET and not settings.RAZORPAY_KEY_SECRET.startswith("mock_"))
+    key_secret_set = bool(creds["key_secret"] and not creds["key_secret"].startswith("mock_"))
 
     if is_production and not key_secret_set:
         raise HTTPException(status_code=503, detail="Payment gateway secret not configured in production")
@@ -952,7 +962,7 @@ async def verify_payment(
             raise HTTPException(status_code=400, detail="Invalid payment signature")
         msg = f"{order_id}|{payment_id}"
         expected = hmac.new(
-            settings.RAZORPAY_KEY_SECRET.encode("utf-8"),
+            creds["key_secret"].encode("utf-8"),
             msg.encode("utf-8"),
             hashlib.sha256,
         ).hexdigest()
@@ -1362,10 +1372,11 @@ async def razorpay_webhook(
     x_razorpay_signature: Optional[str] = Header(None),
 ):
     """Verify the Razorpay webhook signature before accepting any event."""
+    creds = gateway_credentials()
     if not lifecycle_ready():
         raise HTTPException(status_code=410, detail="Webhook intake disabled.")
     raw_body = await request.body()
-    secret = str(settings.RAZORPAY_WEBHOOK_SECRET or "").strip()
+    secret = str(creds["webhook_secret"] or "").strip()
     if not secret:
         raise HTTPException(status_code=503, detail="Razorpay webhook secret is not configured.")
     if not x_razorpay_signature:

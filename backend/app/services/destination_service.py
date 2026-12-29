@@ -243,9 +243,11 @@ class DestinationKnowledgeService:
                 """
                 SELECT * FROM destinations
                 WHERE LOWER(id) = ? OR LOWER(slug) = ? OR LOWER(name) = ?
+                ORDER BY CASE WHEN LOWER(id)=? OR LOWER(slug)=? THEN 0 ELSE 1 END,
+                         CASE WHEN status='PUBLISHED' AND is_published=1 THEN 0 ELSE 1 END, id
                 LIMIT 1
                 """,
-                (key_lower, slug_key, key_lower),
+                (key_lower, slug_key, key_lower, key_lower, slug_key),
             ).fetchone()
             if not row:
                 row = c.execute(
@@ -254,6 +256,16 @@ class DestinationKnowledgeService:
                 ).fetchone()
         if not row:
             return None
+        if not include_drafts and dict(row).get("status") == "ARCHIVED":
+            try:
+                target = json.loads(dict(row).get("guide_json") or "{}").get("canonical_destination_id")
+            except (ValueError, TypeError):
+                target = None
+            if target and target != row["id"]:
+                with connect() as c:
+                    canonical = c.execute("SELECT * FROM destinations WHERE id=? AND status='PUBLISHED' AND is_published=1",(target,)).fetchone()
+                if canonical:
+                    row = canonical
         dest = _row_to_destination(row, include_guide=include_guide)
         if not include_drafts and (dest["status"] != "PUBLISHED" or not dest["is_published"]):
             return None

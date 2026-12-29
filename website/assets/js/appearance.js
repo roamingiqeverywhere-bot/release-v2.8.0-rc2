@@ -21,7 +21,40 @@ const festivals={
  pushkar:["Pushkar Fair","#944123","#175871","November · Desert evenings","#ffd297","M2 26Q9 15 18 21T30 18 M2 30H30 M6 17A10 10 0 1 1 26 17 M16 2V16 M6 9L26 15 M26 9L6 15"],
  christmas:["Christmas","#99263a","#076144","December · Starlit escapes","#a7eacc","M16 2L20 12 30 13 22 20 25 30 16 24 7 30 10 20 2 13 12 12Z"]
 };
+festivals.newyear=["New Year","#193d68","#99600c","January · Fresh journeys","#ffe39c","M16 1V31 M1 16H31 M5 5L27 27 M5 27L27 5"];
 Object.assign(palettes,festivals);
+const fixed=[["christmas","12-18","12-29"],["newyear","12-30","01-05"],["sankranti","01-12","01-16"],["baisakhi","04-12","04-15"],["maharashtra","05-01","05-03"],["yoga","06-19","06-23"],["freedom","08-12","08-16"]];
+function calendar(date=new Date(),windows=[]){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date).map(x=>[x.type,x.value]));
+ const today=parts.year+"-"+parts.month+"-"+parts.day,md=today.slice(5);
+ const explicit=windows.find(w=>festivals[w.preset]&&w.start<=today&&today<=w.end);
+ const festival=explicit?.preset||fixed.find(([k,start,end])=>start<=end?md>=start&&md<=end:md>=start||md<=end)?.[0]||"signature";
+ const m=Number(parts.month);return {festival,season:m>=3&&m<=5?"summer":m>=6&&m<=9?"monsoon":"winter",year:Number(parts.year)+(md>="12-30"?1:0)};
+}
+const campaigns={christmas:["Christmas escapes","Make memories, not just plans.","Winter getaways and festive breaks."],newyear:["New Year trips","New year. New places.","Start the year with a journey worth remembering."],sankranti:["Kite skies & getaways","Chase the sunshine.","Celebrate Sankranti with heritage and countryside escapes."],holi:["Colours of India","Travel in full colour.","Discover spring journeys and local celebrations."],diwali:["Festival of lights","Light up your next journey.","Explore autumn getaways and cultural trails."]};
+function decorateLogo(scope,key){
+ scope.querySelectorAll(".brand-mark").forEach(mark=>{
+ mark.querySelector(".festival-logo")?.remove();
+ if(key==="christmas")mark.insertAdjacentHTML("beforeend",'<svg class="festival-logo" viewBox="0 0 48 34" aria-hidden="true"><path d="M4 23Q12 0 35 4L43 17 34 14 26 24Z" fill="#c51f38"/><path d="M4 22Q16 18 29 24L29 30Q15 26 3 29Z" fill="#fff"/><circle cx="43" cy="17" r="5" fill="#fff"/></svg>');
+ else if(festivals[key])mark.insertAdjacentHTML("beforeend",'<span class="festival-logo festival-emblem">'+motif(festivals[key][5])+'</span>');
+ });
+}
+let seasonalRows=[],seasonChoice="",lastValue={},baseHero=null;
+const seasonalCopy={summer:["Summer escapes","Cooler hills and breezy breaks",["mahabaleshwar","panchgani","matheran","manali","kashmir","lonavala"]],monsoon:["Monsoon escapes","Green valleys and misty hills",["bhandardara","igatpuri","malshej","akole","lonavala","jawhar","satara"]],winter:["Winter escapes","Coasts, heritage and pleasant days",["goa","gokarna","hampi","udaipur","alibag","malvan","pune"]]};
+function renderSeasonal(){
+ const home=document.querySelector("#home");if(!home)return;
+ let host=document.querySelector("#seasonalJourneys");
+ if(!host){host=document.createElement("section");host.id="seasonalJourneys";host.className="container seasonal-journeys";home.after(host)}
+ host.hidden=lastValue.seasonal===false;if(host.hidden)return;
+ const season=seasonChoice||calendar().season,[title,sub,slugs]=seasonalCopy[season];
+ const clean=v=>String(v??"").replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[x]));
+ const rows=slugs.map(slug=>seasonalRows.find(d=>d.slug===slug)).filter(Boolean);
+ host.innerHTML='<div class="season-head"><div><small>TRAVEL BY SEASON · INDIA</small><h2>'+title+'</h2><p>'+sub+'</p></div><div class="season-tabs" role="group" aria-label="Travel season">'+Object.keys(seasonalCopy).map(k=>'<button type="button" data-season-choice="'+k+'" aria-pressed="'+(k===season)+'">'+k[0].toUpperCase()+k.slice(1)+'</button>').join("")+'</div></div><div class="season-grid">'+rows.map(d=>'<a href="/?guide='+encodeURIComponent(d.id)+'" class="season-card">'+(/^https:\/\//i.test(d.cover_image_url||"")&&!/unsplash|ai-illustrations|placeholder/i.test(d.cover_image_url)?'<img loading="lazy" src="'+clean(d.cover_image_url)+'" alt="'+clean(d.name)+'" onerror="this.remove()">':"")+'<div><strong>'+clean(d.name)+'</strong><small>'+clean(d.state||"India")+'</small><span>Explore free overview &amp; budget →</span></div></a>').join("")+'</div>'+(!rows.length?'<p>Published destinations will appear when the catalogue loads.</p>':"")+(season==="monsoon"?'<p class="season-note">Check local weather alerts, trail access and waterfall restrictions before travelling.</p>':"");
+ host.querySelectorAll("[data-season-choice]").forEach(b=>b.onclick=()=>{seasonChoice=b.dataset.seasonChoice;renderSeasonal()});
+}
+function setCatalogue(rows){seasonalRows=Array.isArray(rows)?rows:[];renderSeasonal()}
+function setHeroBase(){const title=document.querySelector("#heroTitle"),sub=document.querySelector("#heroSubtitle");if(title&&sub)baseHero=[title.innerHTML,sub.textContent]}
+
 const layouts={
  balanced:["Balanced","Standard section order"],
  packages:["Packages first","Lead with tours and departures","#trips","#trips"],
@@ -44,6 +77,9 @@ function decorate(scope,key,layout,preview=false){
  const home=scope.querySelector("#home");
  if(!home)return;
  home.querySelector(".season-art")?.remove();
+ home.querySelector(".festival-snow")?.remove();
+ decorateLogo(scope,key);
+ if(key==="christmas")home.insertAdjacentHTML("beforeend",'<div class="festival-snow" aria-hidden="true">'+Array.from({length:22},(_,i)=>'<i style="--x:'+((i*37)%100)+'%;--delay:-'+(i%9)+'s;--speed:'+(7+i%8)+'s"></i>').join("")+'</div>');
  if(festivals[key]){
   const path=festivals[key][5];
   const charms=[[-1,23,18],[0,44,25],[1,15,16]].map(([k,y,r])=>{
@@ -98,15 +134,16 @@ function ink(color){
 }
 function apply(value,root=document.documentElement){
  const v=value||{};
- const key=Object.hasOwn(palettes,v.preset)?v.preset:"signature";
+ const c=calendar(new Date(),Array.isArray(v.windows)?v.windows:[]),auto=v.mode!=="manual";
+ const key=auto?c.festival:Object.hasOwn(palettes,v.preset)?v.preset:"signature";
  const [,name,accent]=palettes[key];
- const primary=hex(v.primary)?v.primary:name,secondary=hex(v.accent)?v.accent:accent;
+ const primary=!auto&&hex(v.primary)?v.primary:name,secondary=!auto&&hex(v.accent)?v.accent:accent;
  const layout=Object.hasOwn(layouts,v.layout)?v.layout:"balanced";
  root.dataset.appearance=key;
  root.dataset.focus=layout;
  root.toggleAttribute("data-festival",!!festivals[key]);
  root.style.setProperty("--festival-light",festivals[key]?.[4]||"#ffc272");
- if(root===document.documentElement)arrange(key,layout);
+ if(root===document.documentElement){lastValue=v;arrange(key,layout);decorateLogo(document,key);renderSeasonal();const title=document.querySelector("#heroTitle"),sub=document.querySelector("#heroSubtitle");if(campaigns[key]&&title&&sub){const [label,headline,desc]=campaigns[key];title.textContent=key==="newyear"?"New Year "+c.year+" trips.":headline;sub.textContent=desc+" Explore destinations and budget for free; unlock detailed plans with a pass.";}else if(baseHero&&title&&sub){title.innerHTML=baseHero[0];sub.textContent=baseHero[1];}}
  for(const [k,c] of Object.entries({brand:primary,accent:secondary,onbrand:ink(primary),onaccent:ink(secondary)}))root.style.setProperty("--theme-"+k,c);
 }
 let updatePreview;
@@ -117,9 +154,9 @@ function studio(api,branding){
  host.innerHTML='<div class="theme-heading"><div><div class="eyebrow">WEBSITE ONLY</div><h3>Theme &amp; Appearance</h3><p>Preview the home screen before publishing. Your app colours and catalogue stay unchanged.</p></div><button id="themeReload" type="button">Reload saved theme</button></div>'+
  '<fieldset><legend class="visually-hidden">Website theme</legend><div class="theme-options">'+
  Object.entries(palettes).slice(0,4).map(([key,[name,main,accent,description]])=>'<button type="button" data-preset="'+key+'" aria-pressed="false"><span class="swatch" style="background:linear-gradient(115deg,'+main+' 62%,'+accent+' 62%)"></span><b>'+name+'</b><small>'+description+'</small></button>').join("")+
- '</div></fieldset><fieldset class="festive"><legend>Festival collections</legend><p>Choose a look for any month. Dates vary by year. Your choice stays on until you change it.</p><div class="theme-options">'+
+ '</div></fieldset><fieldset class="festive"><legend>Festival collections</legend><p>Choose a look for any month. Automatic mode uses India-time campaign windows; manual mode stays on the selected theme.</p><div class="theme-options">'+
  Object.entries(festivals).map(([key,[name,main,accent,description,glow,path]])=>'<button type="button" data-preset="'+key+'" aria-pressed="false"><span class="festival-art" style="color:'+glow+';background:linear-gradient(120deg,'+main+','+accent+')">'+motif(path)+'<strong>'+description.split(" · ")[0]+'</strong></span><b>'+name+'</b><small>'+description.split(" · ")[1]+'</small></button>').join("")+
- '</div></fieldset><div class="campaign-control"><label for="themeFocus">Homepage focus</label><select id="themeFocus">'+Object.entries(layouts).map(([key,[title]])=>'<option value="'+key+'">'+title+'</option>').join("")+'</select><p id="themeLayoutHint"></p></div><div class="theme-actions"><label>Primary <input id="themePrimary" type="color"></label><label>Accent <input id="themeAccent" type="color"></label><label>Preview width <select id="themeWidth"><option value="390">Mobile · 390</option><option value="768">Tablet · 768</option><option value="1440">Desktop · 1440</option></select></label></div><div class="theme-frame"><iframe title="Homepage layout preview" tabindex="-1" sandbox="" loading="lazy"></iframe></div><div class="theme-actions"><button type="button" class="btn btn-brand" id="themePublish" disabled>Publish theme</button><button type="button" id="themeRestore" disabled>Restore previous theme</button></div><p id="themeFeedback" role="status"></p>';
+ '</div></fieldset><div class="campaign-control"><label for="themeMode">Festival scheduling</label><select id="themeMode"><option value="auto">Automatic calendar</option><option value="manual">Manual override</option></select><label for="themeSeasonal">Seasonal discovery</label><select id="themeSeasonal"><option value="true">Show seasonal suggestions</option><option value="false">Hide seasonal discovery</option></select><label for="themeWindows">Custom festival windows (JSON, ISO dates)</label><textarea id="themeWindows" rows="2"></textarea><label for="themeFocus">Homepage focus</label><select id="themeFocus">'+Object.entries(layouts).map(([key,[title]])=>'<option value="'+key+'">'+title+'</option>').join("")+'</select><p id="themeLayoutHint"></p></div><div class="theme-actions"><label>Primary <input id="themePrimary" type="color"></label><label>Accent <input id="themeAccent" type="color"></label><label>Preview width <select id="themeWidth"><option value="390">Mobile · 390</option><option value="768">Tablet · 768</option><option value="1440">Desktop · 1440</option></select></label></div><div class="theme-frame"><iframe title="Homepage layout preview" tabindex="-1" sandbox="" loading="lazy"></iframe></div><div class="theme-actions"><button type="button" class="btn btn-brand" id="themePublish" disabled>Publish theme</button><button type="button" id="themeRestore" disabled>Restore previous theme</button></div><p id="themeFeedback" role="status"></p>';
  const get=id=>host.querySelector("#"+id),feedback=get("themeFeedback"),frame=host.querySelector("iframe");
  let draft,saved,busy=false;
  function preview(){
@@ -151,7 +188,7 @@ function studio(api,branding){
    if(link)nav.append(link);
   }
  }
- decorate(miniature,draft.preset,draft.layout);
+ decorate(miniature,draft.mode==="manual"?draft.preset:calendar(new Date(),draft.windows||[]).festival,draft.layout,true);
  miniature.querySelectorAll("a").forEach(n=>n.removeAttribute("href"));
  return miniature.innerHTML;
  }
@@ -167,15 +204,15 @@ function studio(api,branding){
   get("themePrimary").value=draft.primary;get("themeAccent").value=draft.accent;
   const sample=document.createElement("html");apply(draft,sample);
   draft.layout=sample.dataset.focus;
-  get("themeFocus").value=draft.layout;
+  get("themeFocus").value=draft.layout;get("themeMode").value=draft.mode||"auto";get("themeSeasonal").value=String(draft.seasonal!==false);get("themeWindows").value=JSON.stringify(draft.windows||[]);
   get("themeLayoutHint").textContent=layouts[draft.layout][1]+
    (draft.layout==="hotels"&&branding.website_hotel_discovery_enabled!==true?" Hotel discovery is currently off.":"")+
    (draft.layout==="ads"&&!branding.google_ads_enabled?" Advertising is currently off.":"");
-  frame.srcdoc='<!doctype html><html data-appearance="'+sample.dataset.appearance+'" data-focus="'+draft.layout+'" '+(festivals[draft.preset]?"data-festival":"")+' style="'+sample.style.cssText+'"><head><base href="'+location.origin+'/">'+styles+'</head><body inert>'+preview()+'</body></html>';
+  frame.srcdoc='<!doctype html><html data-appearance="'+sample.dataset.appearance+'" data-focus="'+draft.layout+'" '+(festivals[sample.dataset.appearance]?"data-festival":"")+' style="'+sample.style.cssText+'"><head><base href="'+location.origin+'/">'+styles+'</head><body inert>'+preview()+'</body></html>';
   fit();
  }
  function choose(preset){
-  const [,primary,accent]=palettes[preset];draft={preset,primary,accent,layout:get("themeFocus").value};paint();
+  const [,primary,accent]=palettes[preset];draft={...draft,preset,primary,accent,mode:"manual",layout:get("themeFocus").value};paint();
  }
  async function sync(action){
   if(busy)return;
@@ -197,6 +234,9 @@ function studio(api,branding){
  }
  host.querySelectorAll("[data-preset]").forEach(b=>b.onclick=()=>choose(b.dataset.preset));
  updatePreview=next=>{branding=next;paint()};
+ get("themeMode").onchange=e=>{draft.mode=e.target.value;paint()};
+ get("themeSeasonal").onchange=e=>{draft.seasonal=e.target.value==="true";paint()};
+ get("themeWindows").onchange=e=>{try{const w=JSON.parse(e.target.value);if(!Array.isArray(w))throw Error();draft.windows=w;paint();feedback.textContent="Calendar windows updated in preview."}catch{feedback.textContent="Enter a valid JSON array of festival windows."}};
  get("themeFocus").onchange=e=>{draft.layout=e.target.value;paint()};
  get("themeWidth").onchange=fit;
  for(const [id,key] of [["themePrimary","primary"],["themeAccent","accent"]])get(id).onchange=e=>{draft[key]=e.target.value;paint()};
@@ -207,8 +247,9 @@ function studio(api,branding){
  choose(document.documentElement.dataset.appearance||"signature");
  sync();
 }
-window.RIAppearance={apply,studio};
-apply();
+window.RIAppearance={apply,studio,setCatalogue,calendar,setHeroBase};
+setHeroBase();apply();
+let calendarKey=JSON.stringify(calendar());setInterval(()=>{const next=JSON.stringify(calendar());if(next!==calendarKey){calendarKey=next;seasonChoice="";apply(lastValue)}},60000);
 async function refresh(){
  const api=window.ROAMINGIQ_CONFIG?.apiBase;
  if(!api)return;

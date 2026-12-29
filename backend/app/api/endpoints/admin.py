@@ -52,8 +52,23 @@ router = APIRouter(prefix="/admin", tags=["Admin Portal & Platform Management"])
 
 @router.get("/payments/razorpay/status", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def get_admin_razorpay_status():
-    from .payments import credentials_status, lifecycle_ready, checkout_active
-    return {**await credentials_status(), "checkout_enabled": checkout_active(), "can_activate": lifecycle_ready() and settings.RAZORPAY_CHECKOUT_ENABLED}
+    from .payments import credentials_status, lifecycle_ready, checkout_active, managed_credentials
+    return {**await credentials_status(), "checkout_enabled": checkout_active(), "can_activate": lifecycle_ready() and (settings.RAZORPAY_CHECKOUT_ENABLED or managed_credentials())}
+
+
+from pydantic import SecretStr
+
+class RazorpayCredentialsRequest(BaseModel):
+    key_id: SecretStr
+    key_secret: SecretStr
+    webhook_secret: SecretStr
+
+@router.put("/payments/razorpay/credentials")
+def configure_razorpay_credentials(body: RazorpayCredentialsRequest, actor=Depends(require_admin_permission("payments.manage"))):
+    from ...services.razorpay_settings import save_credentials
+    from .payments import checkout_active
+    result = save_credentials({k:getattr(body,k).get_secret_value() for k in ("key_id","key_secret","webhook_secret")},actor)
+    return {**result,"checkout_enabled":checkout_active()}
 
 
 class CheckoutSwitch(BaseModel):
@@ -62,8 +77,8 @@ class CheckoutSwitch(BaseModel):
 
 @router.put("/payments/razorpay/activation")
 def configure_checkout(body: CheckoutSwitch, actor=Depends(require_admin_permission("payments.manage"))):
-    from .payments import lifecycle_ready
-    if body.enabled and not (lifecycle_ready() and settings.RAZORPAY_CHECKOUT_ENABLED):
+    from .payments import lifecycle_ready, managed_credentials
+    if body.enabled and not (lifecycle_ready() and (settings.RAZORPAY_CHECKOUT_ENABLED or managed_credentials())):
         raise HTTPException(status_code=409, detail="Secure release not verified.")
     log_security_event_strict("CHECKOUT_CONFIGURATION", actor["user_id"], actor["role"], "REQUESTED",
                               f"Razorpay enabled={body.enabled}")
@@ -1489,12 +1504,27 @@ def publish_appearance(payload: Dict[str, Any], actor=Depends(require_admin_perm
         preset = payload.get("preset")
         if preset not in ("signature", "luxury", "nature", "minimal",
                           "sankranti", "carnival", "holi", "baisakhi", "maharashtra", "yoga",
-                          "ratha", "freedom", "ganesh", "diwali", "pushkar", "christmas"):
+                          "ratha", "freedom", "ganesh", "diwali", "pushkar", "christmas", "newyear"):
             raise HTTPException(422, "Unknown website theme.")
         layout = payload.get("layout", "balanced")
         if layout not in ("balanced", "packages", "activities", "hotels", "planner", "passes", "ads"):
             raise HTTPException(422, "Unknown homepage focus.")
-        current = {"preset": preset, "layout": layout}
+        mode = payload.get("mode", "manual")
+        seasonal = payload.get("seasonal", True)
+        windows = payload.get("windows", [])
+        if mode not in ("auto", "manual") or type(seasonal) is not bool or not isinstance(windows, list) or len(windows)>50:
+            raise HTTPException(422, "Invalid calendar options.")
+        from datetime import date
+        for window in windows:
+            try:
+                if not isinstance(window, dict) or window.get("preset") not in ("sankranti","carnival","holi","baisakhi","maharashtra","yoga","ratha","freedom","ganesh","diwali","pushkar","christmas","newyear"):
+                    raise ValueError()
+                start, end = date.fromisoformat(window["start"]), date.fromisoformat(window["end"])
+                if start>end or (end-start).days>60:
+                    raise ValueError()
+            except (ValueError, TypeError, KeyError):
+                raise HTTPException(422, "Invalid festival date window.")
+        current = {"preset": preset, "layout": layout, "mode": mode, "seasonal": seasonal, "windows": windows}
         for key in ("primary", "accent"):
             color = payload.get(key)
             if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):

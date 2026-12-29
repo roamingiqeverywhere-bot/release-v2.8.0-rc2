@@ -302,7 +302,18 @@ def test_festival_campaigns_and_layout_restore(admin_client):
         response = c.put(path, json={**payload, "version": version+i, "layout": focus, "preset": key})
         assert response.status_code == 200
         brand = c.get(public).json()["branding"]
-        assert brand["website_appearance"] == dict(preset=key, layout=focus, primary="#852047", accent="#148282")
+        assert brand["website_appearance"] == dict(preset=key, layout=focus, primary="#852047", accent="#148282", mode="manual", seasonal=True, windows=[])
         assert {**brand, "website_appearance": initial["website_appearance"]} == initial
     restored = c.put(path, json={"action":"restore", "version":version+12}).json()["current"]
     assert (restored["preset"], restored["layout"]) == ("pushkar", "planner")
+
+def test_calendar_schedule_saved_and_validated(admin_client):
+    path="/api/v1/admin/branding/appearance"
+    state=admin_client.get(path).json()
+    payload={"action":"publish","version":state["version"],"preset":"signature","primary":"#bd4207","accent":"#09645b","mode":"auto","seasonal":True,"windows":[{"preset":"diwali","start":"2027-10-28","end":"2027-11-02"}]}
+    invalid={**payload,"windows":[{"preset":"diwali","start":"2027-11-02","end":"2027-10-28"}]}
+    assert admin_client.put(path,json=invalid).status_code==422
+    result=admin_client.put(path,json=payload)
+    assert result.status_code==200
+    assert result.json()["current"]["mode"]=="auto"
+    assert result.json()["current"]["windows"]==payload["windows"]
