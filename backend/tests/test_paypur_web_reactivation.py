@@ -30,3 +30,19 @@ def test_nonmatching_amount_fails_closed(amount):
 ])
 def test_wrong_identity_or_status_fails_closed(patch):
     assert not _merchant_status_matches_tx(dict(PAID, **patch), TX)[0]
+
+
+def test_paypur_release_gate_requires_explicit_activation(monkeypatch):
+    from backend.app.api.endpoints import paypur
+    monkeypatch.setattr(paypur.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(paypur.settings, "PAYPUR_ENABLED", True)
+    monkeypatch.setattr(paypur.settings, "PAYPUR_API_KEY", "fixture")
+    monkeypatch.setattr(paypur.settings, "PAYPUR_SIGNING_SECRET", "fixture")
+    monkeypatch.setattr(paypur, "_effective_paypur_config", lambda: {"paypur_enabled": True, "paypur_base_url": "https://upi.paypur.in"})
+    monkeypatch.setattr(paypur, "_get_active_gateway_settings", lambda: {"primary_gateway": "PAYPUR"})
+    monkeypatch.delenv("PAYPUR_WEB_CHECKOUT_VERIFIED", raising=False)
+    assert not paypur.web_checkout_ready()
+    monkeypatch.setenv("PAYPUR_WEB_CHECKOUT_VERIFIED", "true")
+    assert paypur.web_checkout_ready()
+    monkeypatch.setattr(paypur.settings, "ENVIRONMENT", "preview")
+    assert not paypur.web_checkout_ready()

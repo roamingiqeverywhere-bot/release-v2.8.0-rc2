@@ -637,6 +637,8 @@ app.include_router(wallet.router, prefix="/api/v1")
 app.include_router(bookings.router, prefix="/api/v1")
 app.include_router(operators.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")
+from .api.endpoints import paypur
+app.include_router(paypur.web_router, prefix="/api/v1")
 
 # Packages & Activities Endpoints
 app.include_router(packages.router, prefix="/api/v1")
