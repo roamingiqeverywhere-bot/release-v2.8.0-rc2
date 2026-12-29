@@ -1,0 +1,106 @@
+:root{--theme-brand:#bd4207;--theme-accent:#09645b;--theme-onbrand:#fff;--theme-onaccent:#fff;--canvas:#fffaf4;--sheet:#fff;--title:#102d42;--round:24px;--display:Manrope,system-ui,sans-serif;--body:"DM Sans",system-ui,sans-serif;--tint:#fff0df;--nav:#fffdfa;--hero-ink:white;--hero-tone:#ffc272;--edge:#eadfd4}
+html[data-appearance=luxury]{--canvas:#f7f2e6;--sheet:#fffdf6;--title:#0d2943;--round:8px;--display:Georgia,"Times New Roman",serif;--body:"DM Sans",sans-serif;--tint:#f4ebd7;--nav:#102b43;--hero-tone:#ffda92;--edge:#dfd2b3}
+html[data-appearance=nature]{--canvas:#faf9ef;--sheet:#fffef5;--title:#193e30;--round:32px;--display:Georgia,serif;--body:Manrope,system-ui,sans-serif;--tint:#e6efdf;--nav:#eff4e7;--hero-tone:#ffe1ac;--edge:#d4e1cc}
+html[data-appearance=minimal]{--canvas:#fff;--sheet:#fff;--title:#232a30;--round:12px;--display:system-ui,sans-serif;--body:system-ui,sans-serif;--tint:#f1f6f6;--nav:#fff;--hero-ink:#172f35;--hero-tone:#08645f;--edge:#dce3e4}
+html[data-appearance]{--brand-text:color-mix(in srgb,var(--theme-brand) 46%,#081721);--accent-text:color-mix(in srgb,var(--theme-accent) 43%,#082025);--wash:color-mix(in srgb,var(--theme-brand) 7%,var(--sheet));--sun:var(--theme-brand);--tide:var(--accent-text);--ink:var(--title);--paper:var(--canvas);--line:var(--edge)}
+html[data-appearance] body{font-family:var(--body);color:var(--title);background-color:var(--canvas);--ri-orange:var(--theme-brand);--ri-ink:var(--title);--ri-teal:var(--theme-accent);--ri-orange-dark:var(--brand-text)}
+html[data-appearance] body :is(h1,h2,h3,h4,h5){font-family:var(--display);text-wrap:balance}
+html[data-appearance] :is(button,a,input,select,textarea):focus-visible{outline:3px solid #0b8076!important;outline-offset:3px;box-shadow:0 0 0 3px white!important}
+html[data-appearance] body :is(button:not(.btn-close),.form-control,.form-select,.btn,.g-cta){min-height:44px}
+html[data-appearance] body :is(.section-soft,#itinerary-plans,#adminModal .admin-main,#accountModal .modal-body,.ri-detail-content,.modal-header,.modal-footer,.hotel-results){background:var(--canvas)}
+html[data-appearance] body :is(.trip-card,.service-card,.package-card,.hotel-card,.g-card,.g-hero,.admin-card,.ai-planner-card,.ai-result-card,.destination-result-card,.operator-login-card,.operator-panel,.operator-kpi,.modal-content:not(.admin-shell),#contactForm,#hotel-form,.operator-kpi,.destination-card){border-radius:var(--round)!important;background-color:var(--sheet);border-color:var(--edge)}
+html[data-appearance] body :is(.eyebrow:not(.light-eyebrow),.g-kicker,.g-link,.section-heading em,.booking-summary strong,.ri-price-total,.trip-foot strong,.g-brand span,.g-brand i){color:var(--brand-text)}
+html[data-appearance] body :is(.g-link,.g-line strong,.g-stop>b,.g-tags span,.ri-selected-departure){color:var(--accent-text)}
+html[data-appearance] body :is(.btn-brand:not(:disabled),.g-cta,.trip-foot button,.primary-action,#hotel-submit,.brand-mark,#aiGenerateButton,#tripSearchForm button[type=submit],#home .hero-ctas a:first-child,#journeyPage .g-tabs a[aria-current=true],#accountModal [data-customer-tab].active,button[aria-pressed=true]:not([data-preset])){color:var(--theme-onbrand)!important;background:var(--theme-brand)!important;border-color:var(--theme-brand)!important}
+html[data-appearance] body :is(.btn-brand:not(:disabled),.g-cta,.trip-foot button,.primary-action):hover{filter:brightness(.94);box-shadow:0 5px 16px #10283821}
+html[data-appearance] body :is(.site-nav,.hotel-head){background:var(--nav)!important;border-bottom:1px solid var(--edge)}
+html[data-appearance] body :is(.announcement-bar,.admin-topbar,.site-footer){background:var(--title)!important;color:#fff}
+html[data-appearance] body :is(.announcement-bar,.admin-topbar,.site-footer) :is(h2,h3,h4,h5,.eyebrow,a:not(.btn)){color:#fff}
+html[data-appearance] #home.hero-section{isolation:isolate}
+html[data-appearance] #home .hero-shade{background:linear-gradient(96deg,#092437f5 0%,#112c39b8 45%,#0c354938 93%)!important}
+html[data-appearance] #home .hero-content #heroTitle,html[data-appearance] #home .hero-content #heroSubtitle{color:var(--hero-ink)!important;text-shadow:0 2px 8px #001e3433}
+html[data-appearance] #home .hero-content #heroTitle em{color:var(--hero-tone)!important}
+html[data-appearance] #home .hero-ctas a:not(:first-child){color:var(--title)!important;background:var(--sheet)!important}
+html[data-appearance] #home .hero-ctas a i{color:inherit!important}
+html[data-appearance] #home .hero-ctas a{border-radius:min(18px,var(--round));min-width:0}
+html[data-appearance] #home .hero-ctas a:hover{outline:2px solid var(--theme-accent);outline-offset:2px}
+html[data-appearance] body #ai-planner{background:linear-gradient(125deg,var(--tint),var(--canvas))}
+html[data-appearance] #itineraryPlanCards article{background:var(--sheet);border-top-color:var(--theme-brand)}
+html[data-appearance] #itineraryPlanCards>div:first-child article{border-top-color:var(--theme-accent)}
+html[data-appearance] :is(.g-lock,.g-upgrade,.g-dock,.g-tabs,.ri-detail-tabs,.customer-hub-nav,.ri-flex-window,.booking-summary,.ri-price-summary,.trip-filter){border-color:var(--edge);background:var(--tint)}
+html[data-appearance] #journeyPage .g-hero>div{background:var(--sheet)}
+html[data-appearance] #journeyPage .g-tabs a:not([aria-current=true]){color:var(--title)}
+html[data-appearance] body.reading-guide{background:linear-gradient(var(--tint),var(--canvas) 420px)}
+html[data-appearance] #adminModal .admin-sidebar{background:var(--sheet)}
+html[data-appearance] #adminModal .admin-nav:is(.active,:hover){background:var(--wash);border-color:var(--theme-brand);color:var(--brand-text)}
+html[data-appearance] #adminModal .admin-nav i{color:var(--brand-text)}
+html[data-appearance] body :is(.hotel-hero,.partner-panel){background-color:var(--tint);border-radius:var(--round)}
+html[data-appearance] #appearanceStudio{padding:clamp(14px,2.5vw,32px);margin-bottom:26px;border:1px solid var(--edge);border-radius:var(--round);background:var(--sheet)}
+.theme-heading,.theme-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-block:12px}
+.theme-actions{justify-content:flex-start}
+.theme-options{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(165px,100%),1fr))}
+#appearanceStudio button:not(.btn-brand),#appearanceStudio select{color:var(--title);background:white;border:1px solid #abb9b7;border-radius:12px;padding:9px 14px}
+#appearanceStudio button:disabled{opacity:.62;cursor:not-allowed}
+#appearanceStudio [data-preset]{display:grid;text-align:left;gap:6px}
+#appearanceStudio [aria-pressed=true]{outline:2px solid var(--theme-brand);outline-offset:1px}
+#appearanceStudio .swatch{display:block;height:40px;border-radius:8px}
+#appearanceStudio small{color:#415459}
+.theme-actions label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.theme-actions input{height:44px;width:58px;cursor:pointer}
+.theme-frame{max-width:100%;border-radius:14px;overflow:hidden;position:relative;background:var(--canvas)}
+.theme-frame iframe{position:absolute;top:0;left:0;transform-origin:top left;border:0;pointer-events:none}
+#themeFeedback{color:var(--accent-text);font-weight:700}
+html[data-appearance=luxury] :is(.site-nav,.hotel-head) :is(.nav-link,.brand-lockup,.brand-lockup strong,.brand-lockup small,.brand,.home-link,.nav-package,.brand-iq){color:white!important}
+html[data-appearance=luxury] .site-nav .navbar-toggler{background:#fff8e9}
+html[data-appearance=luxury] #home .hero-content .row>div{margin-inline:auto;text-align:center}
+html[data-appearance=luxury] #home .hero-content :is(.hero-lead,form,.hero-ctas){margin-inline:auto}
+html[data-appearance=luxury] #home .hero-shade{background:linear-gradient(#102b43b0,#13283cdc)!important}
+html[data-appearance=luxury] :is(.section-heading h2,.g-hero h1,#heroTitle){font-weight:500;letter-spacing:-.025em}
+html[data-appearance=luxury] :is(.btn,.form-select,.g-cta,.form-control){border-radius:6px!important}
+html[data-appearance=luxury] .section-heading{border-bottom:1px solid #cfb987;padding-bottom:18px}
+html[data-appearance=nature] #home .hero-shade{background:linear-gradient(95deg,#123b2ffa 1%,#133225be 54%,#2031214d)!important}
+html[data-appearance=nature] :is(.trip-image,.service-card-image){border-radius:var(--round) var(--round) 50% 0}
+html[data-appearance=nature] :is(.btn,.g-cta,.form-control,.form-select){border-radius:28px!important}
+html[data-appearance=nature] .site-nav{box-shadow:0 8px 24px #16382414}
+html[data-appearance=minimal] #home .hero-shade{background:linear-gradient(90deg,white 5%,#ffffffed 49%,#ffffff0d 92%)!important}
+html[data-appearance=minimal] #home .hero-content :is(#heroSubtitle,#heroTitle){text-shadow:none!important}
+html[data-appearance=minimal] :is(.trip-card,.admin-card,.g-card,.btn,.hotel-card,.service-card){box-shadow:none!important}
+html[data-appearance=minimal] #home .hero-ctas a:not(:first-child){border-color:#b7c5c5}
+html[data-appearance=minimal] .section-heading{border-left:4px solid #e56618;padding-left:18px}
+@media(min-width:992px){
+ html[data-appearance=nature] #home .hero-photo{inset:6% 4% 6% 56%;border-radius:48% 48% 28px 28px;z-index:1}
+ html[data-appearance=nature] #home{background:#153a31}
+ html[data-appearance=nature] #home .hero-content{position:relative;z-index:2}
+ html[data-appearance=nature] #home .hero-content .row>div{width:55%}
+ html[data-appearance=minimal] #home .hero-photo{inset:6% 5% 6% 57%;border-radius:16px}
+ html[data-appearance=minimal] #home .hero-content .row>div{width:56%}
+ html[data-appearance=minimal] #home .hero-shade{background:transparent!important}
+ html[data-appearance=minimal] #home{background:white!important}
+}
+@media(max-width:991px){
+ html[data-appearance=minimal] #home .hero-shade{background:#ffffffeb!important}
+ html[data-appearance=nature] #home .hero-photo{border-radius:0 0 40px 40px}
+}
+@media(max-width:520px){
+ #appearanceStudio .theme-options{grid-template-columns:1fr 1fr;gap:8px}
+ #appearanceStudio [data-preset]{padding:9px;font-size:.85rem}
+ #appearanceStudio .theme-actions>*{max-width:100%}
+ .theme-actions select{max-width:100%}
+}
+/* Keep navigation legible over both light and dark headers. */
+html[data-appearance] body .site-nav #accountButton,
+html[data-appearance] body #mainNav a[data-hotel-discovery-link]{
+ background:var(--tint)!important;color:var(--title)!important;border-color:var(--edge)!important
+}
+html[data-appearance] body .site-nav .nav-actions a.btn-brand{
+ background:var(--theme-brand)!important;color:var(--theme-onbrand)!important;border:1px solid var(--edge)!important
+}
+html[data-appearance] body .ri-mobile-nav{background:var(--sheet)!important}
+html[data-appearance] body .ri-mobile-nav a.active,
+html[data-appearance] body .section-heading .eyebrow{color:var(--brand-text)!important}
+html[data-appearance] body .ri-mobile-nav a.active i{background:var(--tint)!important;color:var(--brand-text)!important}
+html[data-appearance=minimal] body #home .light-eyebrow{background:#e2f4f2!important;color:#09544e!important}
+html[data-appearance=luxury] body #home .hero-ctas a:first-child{border-color:#e5c47f!important}
+@media(max-width:991px){
+ html[data-appearance=luxury] .site-nav #mainNav{background:var(--nav)!important}
+}

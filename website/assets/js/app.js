@@ -123,7 +123,30 @@ function applyWebsiteFeatureFlags(b){
  $$("[data-market-category]").forEach(btn=>{const k=btn.dataset.marketCategory,flags=window.ROAMINGIQ_FEATURES||{};btn.hidden=k==="all"?false:k==="bus"?!flags.bus:k==="train"?!flags.train:k==="flight"?!flags.flights:k==="hotel"?!flags.hotels&&!flags.stays:k==="hostel"?!flags.hostels&&!flags.stays:true});
  window.dispatchEvent(new Event("ri:website-features-updated"));
 }
-function setBranding(b){state.branding=b||{};applyWebsiteFeatureFlags(state.branding);const root=document.documentElement;const map={primary_color_hex:"--ri-orange",secondary_color_hex:"--ri-teal",background_color_hex:"--ri-ink",card_color_hex:"--ri-card"};Object.keys(map).forEach(k=>{if(/^#[0-9a-f]{6}$/i.test(b[k]||""))root.style.setProperty(map[k],b[k])});if(b.brand_name){$$("[data-brand-name]").forEach(el=>el.innerHTML=esc(b.brand_name).replace(/IQ$/,'<span class="brand-iq">IQ</span>')+'<small>TRAVEL, YOUR WAY</small>');document.title=b.brand_name+" — "+(b.tagline||"Travel Smarter. Explore More.")}if(b.hero_title)$("#heroTitle").innerHTML=esc(b.hero_title).replace(/\n/g,"<br>");if(b.hero_subtitle)$("#heroSubtitle").textContent=b.hero_subtitle;if(b.hero_banner_url) $(".hero-photo").style.backgroundImage="url("+JSON.stringify(b.hero_banner_url)+")";if(b.contact_email)$("#supportEmail").textContent=b.contact_email;if(b.contact_phone)$("#supportPhone").textContent=b.contact_phone;if(b.website_meta_title)document.title=b.website_meta_title;if(b.website_meta_description){const meta=document.querySelector('meta[name="description"]');if(meta)meta.content=b.website_meta_description}if(b.main_logo_url){$$(".brand-mark").forEach(el=>{el.innerHTML='<img alt="" src="'+esc(b.main_logo_url)+'" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">';})}}
+let detailSEO=false;
+function shareMeta(title,kind,item){
+ const url="https://roamingiq.in/?"+kind+"="+encodeURIComponent(item.id);
+ const fields=new Map();
+ function set(selector,attr,value){
+  const node=document.querySelector(selector);
+  if(!node||!value)return;
+  fields.set(node,[attr,node.getAttribute(attr)]);
+  node.setAttribute(attr,value);
+ }
+ const previous=document.title,active=detailSEO;
+ detailSEO=true;
+ document.title=title;
+ set('link[rel="canonical"]','href',url);
+ const desc=String(item.description||item.short_description||title).slice(0,165);
+ set('meta[name="description"]','content',desc);
+ const image=item.cover_image_url||item.image_url||item.hero_image_url;
+ for(const [key,val] of Object.entries({url,title,description:desc,image:/^https:\/\//.test(image)?image:null})){
+  set('meta[property="og:'+key+'"]','content',val);
+  set('meta[name="twitter:'+key+'"]','content',val);
+ }
+ return ()=>{detailSEO=active;document.title=previous;fields.forEach(([attr,value],el)=>el.setAttribute(attr,value))};
+}
+function setBranding(b){window.RIAppearance?.apply(b?.website_appearance);state.branding=b||{};applyWebsiteFeatureFlags(state.branding);const root=document.documentElement;const map={primary_color_hex:"--ri-orange",secondary_color_hex:"--ri-teal",background_color_hex:"--ri-ink",card_color_hex:"--ri-card"};Object.keys(map).forEach(k=>{if(/^#[0-9a-f]{6}$/i.test(b[k]||""))root.style.setProperty(map[k],b[k])});if(b.brand_name){$$("[data-brand-name]").forEach(el=>el.innerHTML=esc(b.brand_name).replace(/IQ$/,'<span class="brand-iq">IQ</span>')+'<small>TRAVEL, YOUR WAY</small>');if(!detailSEO)document.title=b.brand_name+" — "+(b.tagline||"Travel Smarter. Explore More.")}if(b.hero_title)$("#heroTitle").innerHTML=esc(b.hero_title).replace(/\n/g,"<br>");if(b.hero_subtitle)$("#heroSubtitle").textContent=b.hero_subtitle;if(b.hero_banner_url) $(".hero-photo").style.backgroundImage="url("+JSON.stringify(b.hero_banner_url)+")";if(b.contact_email)$("#supportEmail").textContent=b.contact_email;if(b.contact_phone)$("#supportPhone").textContent=b.contact_phone;if(!detailSEO&&b.website_meta_title)document.title=b.website_meta_title;if(!detailSEO&&b.website_meta_description){const meta=document.querySelector('meta[name="description"]');if(meta)meta.content=b.website_meta_description}if(b.main_logo_url){$$(".brand-mark").forEach(el=>{el.innerHTML='<img alt="" src="'+esc(b.main_logo_url)+'" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">';})}}
 let brandingVersion=0;
 async function loadBranding(){
  const version=++brandingVersion,first=window.riFirstBranding;
@@ -412,7 +435,7 @@ async function openPaidDestinationGuide(id,name){
    paid?block("Travel notes",tips||para("No detailed travel tips published.")):locked("Travel safely","Unlock destination-specific travel advice."),
    budget
   ];
-  document.title=d.name+" travel guide · RoamingIQ";
+  shareMeta(d.name+" travel guide · RoamingIQ","guide",d);
   page.innerHTML=top+'<div class="g-wrap"><section class="g-hero"><div><span class="g-kicker">'+text([d.state,d.country].filter(Boolean).join(" · "))+'</span><h1>'+text(d.name)+'</h1>'+para(g.tagline||d.overview)+tags([d.category,g.duration,paid?"Pass access":"Free preview"])+'</div>'+photo(d,true)+'</section><nav class="g-tabs" aria-label="Guide sections">'+tabs.map((x,i)=>'<a href="#'+x.toLowerCase()+'"><i class="bi bi-'+icons[i]+'" aria-hidden="true"></i>'+x+(!paid&&!["Overview","Budget"].includes(x)?' <i class="bi bi-lock-fill g-tab-lock" aria-label="Pass required"></i>':"")+'</a>').join("")+'</nav>'+panels.map((body,i)=>'<div class="g-panel" data-section="'+tabs[i].toLowerCase()+'" hidden>'+body+'</div>').join("")+'</div><nav class="g-dock" aria-label="Plan this trip"><a href="#budget" data-summary></a>'+(paid?external(mapUrl,"Map"):'<a href="#attractions">Attractions</a>')+'<a href="/#trips">Packages</a>'+(paid?'<a class="g-cta" href="'+ai+'">Plan with AI</a>':'<a class="g-cta" href="'+esc(passUrl)+'">Unlock pass</a>')+'</nav>';
   const amount=k=>Number(page.querySelector('[data-amount="'+k+'"]')?.value||1);
   function update(){
@@ -689,6 +712,7 @@ function syncPackageSectionLinks(){
 async function startBooking(id){
  if(state.hidePackages)return toast("Packages are currently paused.","error");
  let p=state.packages.find(x=>String(x.id)===String(id));if(!p)return;
+ $("#packageDetailModal").addEventListener("hidden.bs.modal",shareMeta(p.title+" · RoamingIQ","package",p),{once:true});
  $("#packageDetailTitle").textContent=p.title;
  updatePackageSave(p.id);const share=$("#packageDetailModal [data-package-share]");if(share)share.dataset.packageId=String(p.id);
  $("#packageDetailSubtitle").textContent=p.destination||"";
@@ -1299,7 +1323,7 @@ async function loadAdminOverview(){
  }).catch(error=>{if(healthHost)healthHost.innerHTML='<div class="text-danger">Platform status unavailable: '+esc(error.message)+' <button type="button" class="btn btn-sm btn-outline-dark ms-2" id="retryAdminOverview">Retry</button></div>'});
  await Promise.allSettled([reportsTask,bookingsTask,healthTask]);
 }
-async function loadAdminBranding(){const editor=$("#brandingForm");if(Number(editor.dataset.uploads)>0)return;editor.dataset.ready="";for(const el of editor.elements)if(el.id!=="brandReload")el.disabled=true;$("#brandSaveStatus").textContent="Loading saved branding…";try{const d=await api("/admin/branding");if(!d.branding||!Object.keys(d.branding).length)throw Error("No saved branding returned.");const b=d.branding;const f=$("#brandingForm");Object.keys(b).forEach(k=>{const el=f.elements[k];if(el)el.value=b[k]??""});["website_packages_enabled","website_group_packages_enabled","website_activities_enabled","website_ai_search_enabled","website_search_enabled"].forEach(k=>{if(f.elements[k])f.elements[k].checked=b[k]===undefined?["website_packages_enabled","website_group_packages_enabled","website_activities_enabled","website_ai_search_enabled","website_search_enabled"].includes(k):!!b[k]});const homepageSections=new Set((b.homepage_sections||[]).map(x=>String(x||"").trim()));const sectionMap={itinerary_plans:"itinerary_plans",how_it_works:"how-it-works",experiences:"experiences",explore:"explore",partners:"partners",app:"app",contact:"contact"};Object.entries(sectionMap).forEach(([key,id])=>{const el=f.elements["website_section_"+key];if(el)el.checked=!homepageSections.size||homepageSections.has(id)});if(homepageSections.size)for(const key of ["packages","activities","ai_search"]){
+async function loadAdminBranding(){window.RIAppearance?.studio(api);const editor=$("#brandingForm");if(Number(editor.dataset.uploads)>0)return;editor.dataset.ready="";for(const el of editor.elements)if(el.id!=="brandReload")el.disabled=true;$("#brandSaveStatus").textContent="Loading saved branding…";try{const d=await api("/admin/branding");if(!d.branding||!Object.keys(d.branding).length)throw Error("No saved branding returned.");const b=d.branding;const f=$("#brandingForm");Object.keys(b).forEach(k=>{const el=f.elements[k];if(el)el.value=b[k]??""});["website_packages_enabled","website_group_packages_enabled","website_activities_enabled","website_ai_search_enabled","website_search_enabled"].forEach(k=>{if(f.elements[k])f.elements[k].checked=b[k]===undefined?["website_packages_enabled","website_group_packages_enabled","website_activities_enabled","website_ai_search_enabled","website_search_enabled"].includes(k):!!b[k]});const homepageSections=new Set((b.homepage_sections||[]).map(x=>String(x||"").trim()));const sectionMap={itinerary_plans:"itinerary_plans",how_it_works:"how-it-works",experiences:"experiences",explore:"explore",partners:"partners",app:"app",contact:"contact"};Object.entries(sectionMap).forEach(([key,id])=>{const el=f.elements["website_section_"+key];if(el)el.checked=!homepageSections.size||homepageSections.has(id)});if(homepageSections.size)for(const key of ["packages","activities","ai_search"]){
  const toggle=f.elements["website_"+key+"_enabled"];if(toggle)toggle.checked=toggle.checked&&(homepageSections.has(key)||(key==="ai_search"&&homepageSections.has("ai-planner")));
  }
  f.dataset.finder=b.website_hotel_discovery_enabled===true?"on":"off";

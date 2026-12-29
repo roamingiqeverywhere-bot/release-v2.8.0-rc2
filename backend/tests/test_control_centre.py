@@ -250,3 +250,37 @@ def test_preview_does_not_expose_paid_routes_or_allow_expired_grants(admin_clien
         db.execute("UPDATE user_subscriptions SET expires_at=1 WHERE user_id=?",(uid,))
         db.execute("INSERT INTO membership_entitlements(id,user_id,plan_id,booking_id,status,granted_by,granted_at) VALUES ('old',?,'plan_daily','b','ACTIVE','admin',?)",(uid,time.time()))
     assert public.get(url+"test").status_code==403
+
+
+def test_appearance_publish_restore_audit_and_scope(admin_client):
+    from fastapi.testclient import TestClient
+    from backend.app.core.db import connect
+    c = admin_client
+    anon = TestClient(c.app)
+    path = "/api/v1/admin/branding/appearance"
+    public = "/api/v1/admin/branding/public"
+    initial = c.get(path).json()
+    assert initial["current"]["preset"] == "signature"
+    assert anon.get(path).status_code in (401,403)
+    payload = dict(action="publish", version=0, preset="luxury", primary="#102040", accent="#ab9343")
+    assert anon.put(path, json=payload).status_code in (401,403)
+    customer = anon.post("/api/v1/auth/register",json=dict(email="a@example.test",full_name="Customer",password=secrets.token_urlsafe(20))).json()
+    anon.headers["Authorization"]="Bearer "+customer["token"]
+    assert anon.put(path,json=payload).status_code==403
+    del anon.headers["Authorization"]
+    for invalid in [dict(primary="url(x)"),dict(preset="missing"),dict(version=True)]:
+        assert c.put(path,json={**payload,**invalid}).status_code==422
+    before=anon.get(public).json()["branding"]
+    assert c.put(path,json={"action":"restore","version":0}).status_code==409
+    for i,name in enumerate(("luxury","nature","minimal","signature")):
+        result=c.put(path,json={**payload,"version":i,"preset":name})
+        assert result.status_code==200,result.text
+        assert result.json()["version"]==i+1
+        brand=anon.get(public).json()["branding"]
+        assert brand["website_appearance"]["preset"]==name
+        assert brand["website_appearance"]["primary"]=="#102040"
+        assert {**brand,"website_appearance":before["website_appearance"]}==before
+    assert c.put(path,json=payload).status_code==409
+    assert c.put(path,json={"action":"restore","version":4}).json()["current"]["preset"]=="minimal"
+    with connect() as db:
+        assert db.execute("SELECT COUNT(*) FROM security_audit_logs WHERE event_type='WEBSITE_APPEARANCE'").fetchone()[0]==5
