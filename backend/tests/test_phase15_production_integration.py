@@ -339,7 +339,7 @@ class TestPhase15ProductionIntegration(unittest.IsolatedAsyncioTestCase):
             valid_sig = calculate_paypur_callback_signature(
                 "PP_P15_TXN_001", order_id, "paid", "14500.00", settings.PAYPUR_SIGNING_SECRET
             )
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_P15_TXN_001"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_P15_TXN_001", "order_id": order_id, "amount": "14500.00"}):
                 valid_reconcile = _process_paypur_settlement({
                     "order_id": order_id,
                     "txn_id": "PP_P15_TXN_001",
@@ -374,7 +374,7 @@ class TestPhase15ProductionIntegration(unittest.IsolatedAsyncioTestCase):
             replay_sig = calculate_paypur_callback_signature(
                 "PP_P15_TXN_001", order_id_2, "paid", "14500.00", settings.PAYPUR_SIGNING_SECRET
             )
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_P15_TXN_001"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_P15_TXN_001", "order_id": order_id_2, "amount": "14500.00"}):
                 replay_res = _process_paypur_settlement({
                     "order_id": order_id_2,
                     "txn_id": "PP_P15_TXN_001",
