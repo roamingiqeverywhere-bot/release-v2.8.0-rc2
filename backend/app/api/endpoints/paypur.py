@@ -176,7 +176,7 @@ def _sanitize_paypur_tx_for_api(tx: Dict[str, Any]) -> Dict[str, Any]:
 def _merchant_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any], expected_txn_id: Optional[str] = None) -> tuple[bool, str]:
     """
     Validates authenticated PayPur merchant-status payload against local transaction record.
-    Checks ok=True, status='paid', matching order_id (if supplied), and matching amount (if supplied).
+    Requires ok=True, status='paid', matching order identity, provider transaction identity, and exact amount.
     """
     if status_res.get("ok") is not True:
         return False, "Merchant status API returned ok=false or was unreachable."
@@ -185,21 +185,23 @@ def _merchant_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any], 
         return False, f"Merchant status API reported non-paid status '{m_status or 'unknown'}'."
 
     m_order_id = str(status_res.get("order_id") or "").strip()
-    if m_order_id and m_order_id != str(tx.get("order_id") or "").strip():
+    if not m_order_id or m_order_id != str(tx.get("order_id") or "").strip():
         return False, f"Merchant status order_id mismatch: expected '{tx.get('order_id')}', got '{m_order_id}'."
 
     m_txn_id = str(status_res.get("txn_id") or "").strip()
     expected_txn = str(expected_txn_id or tx.get("txn_id") or "").strip()
-    if m_txn_id and expected_txn and m_txn_id != expected_txn:
+    if not m_txn_id or (expected_txn and m_txn_id != expected_txn):
         return False, f"Merchant status txn_id mismatch: expected '{expected_txn}', got '{m_txn_id}'."
 
     m_amount = status_res.get("amount")
-    if m_amount is not None and str(m_amount).strip() != "":
-        try:
-            if abs(float(m_amount) - float(tx.get("amount_inr") or 0.0)) > 0.01:
-                return False, f"Merchant status amount mismatch: expected {tx.get('amount_inr')}, got {m_amount}."
-        except Exception:
-            return False, "Merchant status returned unparseable amount."
+    from decimal import Decimal, InvalidOperation
+    try:
+        received = Decimal(str(m_amount))
+        expected = Decimal(str(tx.get("amount_inr")))
+        if not received.is_finite() or not expected.is_finite() or received != expected:
+            return False, "Merchant status amount mismatch."
+    except (InvalidOperation, ValueError, TypeError):
+        return False, "Merchant status returned missing or unparseable amount."
 
     return True, "VERIFIED"
 
@@ -297,101 +299,32 @@ async def initiate_paypur_payment(
     if booking_id.upper().startswith("DEMO-"):
         raise HTTPException(status_code=403, detail="Demo bookings cannot initiate live PayPur payments.")
 
-    authoritative_amount: float = 0.0
-    category = (body.category or "").strip().upper()
-    item_title = (body.item_title or "RoamingIQ Booking").strip()
-    expired_inventory_reservation = False
-
+    # Use the server-created booking snapshot, including prorated package nights
+    # and the destination-scoped daily pass. Never accept a caller-selected plan
+    # or recompute a booked amount using a newer catalogue price.
+    from .payments import SETTLABLE_PAYMENT_STATES, _validate_booking_payable_state
     with connect() as c:
-        bk = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
-        if bk:
-            bk_dict = dict(bk)
-            if bk_dict.get("user_id") and bk_dict.get("user_id") != user_id and caller_role not in ("ADMIN", "SUPERADMIN"):
-                raise HTTPException(status_code=403, detail="Unauthorized access to booking.")
-
-            bk_status = str(bk_dict.get("status") or "").strip().upper()
-            reservation_expiry = bk_dict.get("reservation_expires_at")
-            if (
-                str(bk_dict.get("category") or "").upper() in ("PACKAGE", "ACTIVITY")
-                and bk_status in EXPIRABLE_PACKAGE_BOOKING_STATES
-                and reservation_expiry is not None
-                and float(reservation_expiry) <= time.time()
-            ):
-                expired_inventory_reservation = True
-            if expired_inventory_reservation:
-                # Exit the read connection before the expiry helper opens its write transaction.
-                pass
-            elif bk_status in NON_PAYABLE_BOOKING_STATUSES:
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Booking '{booking_id}' has status '{bk_status}' and cannot accept payment.",
-                )
-            if bk_status in ("PAID", "CONFIRMED"):
-                raise HTTPException(
-                    status_code=409,
-                    detail=f"Booking '{booking_id}' is already settled with status '{bk_status}'.",
-                )
-
-            base_amt = float(bk_dict.get("amount_paid_inr") or 0.0)
-            category = (bk_dict.get("category") or category).upper()
-            item_title = bk_dict.get("item_title") or item_title
-
-            if category == "PACKAGE" and bk_dict.get("item_id"):
-                pkg_row = c.execute(
-                    "SELECT price_inr, discounted_price_inr FROM packages WHERE id=?",
-                    (bk_dict["item_id"],),
-                ).fetchone()
-                if pkg_row:
-                    p = dict(pkg_row)
-                    unit_net = float(p.get("discounted_price_inr") or p.get("price_inr") or 6375)
-                    pax = max(1, bk_dict.get("passenger_count") or 1)
-                    authoritative_amount = unit_net * pax
-                else:
-                    authoritative_amount = base_amt
-            elif category == "MEMBERSHIP" and (body.plan_id or bk_dict.get("sub_item_id") or bk_dict.get("item_id")):
-                pid = body.plan_id or bk_dict.get("sub_item_id") or bk_dict.get("item_id")
-                plan_row = c.execute(
-                    "SELECT price_inr, title, is_active FROM membership_plans WHERE plan_id=?",
-                    (pid,),
-                ).fetchone()
-                if plan_row:
-                    plan_data = dict(plan_row)
-                    if not bool(plan_data.get("is_active", 1)):
-                        raise HTTPException(status_code=404, detail="Membership plan not found or inactive.")
-                    authoritative_amount = float(plan_data.get("price_inr") or 0)
-                    item_title = plan_data.get("title") or item_title
-                else:
-                    plan = MEMBERSHIP_PLANS.get(pid)
-                    if plan:
-                        authoritative_amount = float(plan["price_inr"])
-                        item_title = plan["title"]
-                    else:
-                        authoritative_amount = base_amt
-            else:
-                authoritative_amount = base_amt
-        else:
-            if category == "MEMBERSHIP" and body.plan_id:
-                plan_row = c.execute("SELECT price_inr, title FROM membership_plans WHERE plan_id=?", (body.plan_id,)).fetchone()
-                if plan_row:
-                    authoritative_amount = float(plan_row["price_inr"])
-                    item_title = plan_row["title"] or item_title
-                elif body.plan_id in MEMBERSHIP_PLANS:
-                    authoritative_amount = float(MEMBERSHIP_PLANS[body.plan_id]["price_inr"])
-                    item_title = MEMBERSHIP_PLANS[body.plan_id]["title"]
-                else:
-                    raise HTTPException(status_code=404, detail="Booking or membership plan not found.")
-            else:
-                raise HTTPException(status_code=404, detail=f"Booking '{booking_id}' not found.")
-
-    if expired_inventory_reservation:
-        expire_stale_package_reservations_once(now=time.time())
-        raise HTTPException(
-            status_code=409,
-            detail=f"Booking '{booking_id}' inventory reservation has expired. Please select an available date again.",
-        )
-
-    if authoritative_amount <= 0:
-        raise HTTPException(status_code=400, detail="Invalid payable amount for booking.")
+        row = c.execute("SELECT * FROM bookings WHERE id=?", (booking_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        booking = dict(row)
+        if not user_id or booking.get("user_id") != user_id:
+            raise HTTPException(status_code=403, detail="Booking owner required.")
+        category = str(booking.get("category") or "").upper()
+        if category not in ("PACKAGE", "ACTIVITY", "MEMBERSHIP"):
+            raise HTTPException(status_code=409, detail="Unsupported checkout category.")
+        if category == "MEMBERSHIP" and booking.get("item_id") == "plan_daily" and not booking.get("sub_item_id"):
+            raise HTTPException(status_code=409, detail="Select a destination for the daily pass.")
+        status = _validate_booking_payable_state(booking, channel="RAZORPAY")
+        if status not in SETTLABLE_PAYMENT_STATES:
+            raise HTTPException(status_code=409, detail="Booking cannot accept a new payment.")
+        if float(booking.get("reservation_expires_at") or 0) <= time.time():
+            raise HTTPException(status_code=409, detail="Reservation expired. Create a new booking.")
+        authoritative_amount = float(booking.get("amount_paid_inr") or 0)
+        item_title = str(booking.get("item_title") or "RoamingIQ Booking")
+        from math import isfinite
+        if not isfinite(authoritative_amount) or authoritative_amount <= 0 or not authoritative_amount.is_integer():
+            raise HTTPException(status_code=400, detail="Invalid authoritative booking amount.")
 
     amount_str = f"{authoritative_amount:.2f}"
     order_id = f"pp_ord_{uuid.uuid4().hex[:16]}"
@@ -995,7 +928,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
         try:
             received_amount = float(amount_str)
             expected_amount = float(tx.get("amount_inr") or 0.0)
-            if abs(received_amount - expected_amount) > 0.01:
+            if not __import__("math").isfinite(received_amount) or not __import__("math").isfinite(expected_amount) or received_amount != expected_amount:
                 audits.callback(log_security_event, "PAYPUR_CALLBACK_REJECTED_AMOUNT_MISMATCH", None, "PAYPUR_CALLBACK", "REJECTED",
                                    f"Rejected callback amount for order_id={order_id}", target_resource_id=order_id)
                 return {

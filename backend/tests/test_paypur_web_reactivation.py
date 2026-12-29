@@ -1,0 +1,32 @@
+"""Regression checks before restoring PayPur web checkout."""
+import pytest
+
+from backend.app.api.endpoints.paypur import _merchant_status_matches_tx
+
+
+TX = {"order_id": "pp_ord_123", "txn_id": "txn_123", "amount_inr": 99}
+PAID = {"ok": True, "status": "paid", "order_id": "pp_ord_123",
+        "txn_id": "txn_123", "amount": "99.00"}
+
+
+def test_authenticated_matching_payment():
+    assert _merchant_status_matches_tx(PAID, TX)[0]
+
+
+@pytest.mark.parametrize("field", ["order_id", "txn_id", "amount"])
+def test_missing_provider_evidence_fails_closed(field):
+    status = dict(PAID)
+    status.pop(field)
+    assert not _merchant_status_matches_tx(status, TX)[0]
+
+
+@pytest.mark.parametrize("amount", ["98.99", "99.01", "NaN", "Infinity", None, "invalid"])
+def test_nonmatching_amount_fails_closed(amount):
+    assert not _merchant_status_matches_tx(dict(PAID, amount=amount), TX)[0]
+
+
+@pytest.mark.parametrize("patch", [
+    {"order_id": "other"}, {"txn_id": "other"}, {"ok": False}, {"status": "pending"},
+])
+def test_wrong_identity_or_status_fails_closed(patch):
+    assert not _merchant_status_matches_tx(dict(PAID, **patch), TX)[0]
