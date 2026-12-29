@@ -874,6 +874,12 @@ async function loadPaymentReadiness(){
  state.paymentReadiness={gateway:"RAZORPAY",checkout_enabled:false};
  if(CFG.previewMode)return false;
  try{
+  const p=await api("/payments/paypur/readiness",{auth:false,cache:"no-store"});
+  if(p?.gateway==="PAYPUR"&&p.checkout_enabled===true&&p.merchant_configured===true){
+   state.paymentReadiness=p;state.paymentReady=true;return true;
+  }
+ }catch(error){if(error.status!==404){state.paymentReadiness=null;return null}}
+ try{
   const r=await api("/payments/credentials-status",{auth:false,cache:"no-store"});
   if(r?.gateway==="RAZORPAY"&&r.mode==="TEST"&&state.token&&r.merchant_configured){
    const access=await api("/payments/test-checkout",{customerSession:true,cache:"no-store"});
@@ -904,6 +910,13 @@ function loadRazorpay(){
 }
 const customerPost=(path,body)=>api(path,{method:"POST",customerSession:true,body:JSON.stringify(body)});
 async function checkoutBooking(id,expected){
+ if(state.paymentReadiness?.gateway==="PAYPUR"){
+  const order=await customerPost("/payments/paypur/initiate",{booking_id:id});
+  const url=new URL(order.pay_url);
+  if(order.gateway!=="PAYPUR"||order.booking_id!==id||!order.order_id||Number(order.amount_inr)!==expected||url.protocol!=="https:"||url.hostname!=="upi.paypur.in"||url.username||url.password||url.port)throw new Error("Payment order could not be verified.");
+  window.location.assign(url.href);
+  return {redirecting:true};
+ }
  const testing=state.paymentReadiness?.mode==="TEST";
  if(testing&&!window.confirm("Razorpay Test Mode · Use test payment details only. No real booking or charge."))throw new Error("Test checkout cancelled.");
  await loadRazorpay();
@@ -991,7 +1004,7 @@ async function submitBooking(e){
    $("#bookingStatus").className="small mt-3 text-success";
    return;
   }
-  await checkoutBooking(bookingId,unitPrice*count);
+  if((await checkoutBooking(bookingId,unitPrice*count))?.redirecting)return;
   form.dataset.bookingSubmitted="1";
   submit.textContent="Payment verified";
   $("#bookingStatus").textContent="Payment verified for "+bookingId+". View your booking and invoice in your account.";
@@ -1223,7 +1236,7 @@ async function loadPublicMembershipPlans(){
   state.publicMembershipPlans=plans;
   state.membershipCheckoutEnabled=ready===true;
   renderPublicMembershipPlans(plans);
-  status.textContent=!plans.length?"":ready?(state.paymentReadiness.mode==="TEST"?"Razorpay Test Mode · No real charge or travel entitlement.":"Pay securely with Razorpay. Renew by purchasing another pass."):ready===null?"Could not verify checkout. Purchases are paused.":"Online purchases are paused. Existing pass holders can still sign in.";
+  status.textContent=!plans.length?"":ready?(state.paymentReadiness.mode==="TEST"?"Razorpay Test Mode · No real charge or travel entitlement.":"Pay securely with "+(state.paymentReadiness.gateway==="PAYPUR"?"PayPur":"Razorpay")+". Renew by purchasing another pass."):ready===null?"Could not verify checkout. Purchases are paused.":"Online purchases are paused. Existing pass holders can still sign in.";
  }catch{
   if(version!==planRequest)return;
   status.textContent="Cannot load pass prices right now.";
@@ -1250,7 +1263,7 @@ async function startMembershipCheckout(planId){
    if(!booking.booking_id)throw new Error("Unable to confirm your pass order.");
    state.passOrder={key,id:booking.booking_id};
   }
-  await checkoutBooking(state.passOrder.id,plan.price_inr);
+  if((await checkoutBooking(state.passOrder.id,plan.price_inr))?.redirecting)return;
   state.passOrder=null;status.textContent="Payment verified. View your pass in your account.";
  }catch(e){status.textContent=e.message}finally{state.buyingPass=false}
 }
@@ -2104,6 +2117,17 @@ function init(){
  try{state.adsAccepted=localStorage.getItem("ri_ads_consent")==="accepted"}catch{state.adsAccepted=false}
  $("#tripGrid")?.addEventListener("click",event=>{if(event.target.closest("#retryPackages")){tripCacheUntil=0;loadPackages()}});
  const params=new URLSearchParams(location.search);
+ if(params.get("paypur_order")&&!CFG.previewMode){
+  const orderId=params.get("paypur_order");
+  if(/^pp_ord_[a-f0-9]{16}$/.test(orderId)){
+   if(state.token&&state.user){
+    api("/payments/paypur/status/"+encodeURIComponent(orderId),{customerSession:true,cache:"no-store"}).then(p=>{
+     toast(p.status==="SUCCESS"&&p.verification_status==="VERIFIED"?"Payment verified. Check your booking and invoice.":"Payment verification pending. Check your account before paying again.");
+     showAccount();
+    }).catch(()=>toast("Unable to verify the payment yet. Check your account before retrying.","error"));
+   }else toast("Sign in to view your payment and booking status.");
+  }
+ }
  if(params.get("pass_destination")&&params.get("pass_name")){state.passDestination={id:params.get("pass_destination").slice(0,160),name:params.get("pass_name").slice(0,160)};}
  // Resolve the admin-controlled links independently of catalogue pagination.
  loadBranding();
