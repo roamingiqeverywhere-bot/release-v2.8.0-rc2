@@ -544,3 +544,25 @@ test("hotel launch preview and post-save search both use the admin session",asyn
  assert.equal(paths.filter(x=>x==="/admin/accommodation-directory/preview").length,10);
  assert.equal(paths.filter(x=>x==="/hotel-discovery").length,10);
 });
+
+const savedCode=source.slice(source.indexOf("function savedPaymentAction"),source.indexOf("async function loadCustomerPanel"));
+test("saved checkout only offers eligible unexpired unpaid reservations",()=>{
+ const render=Function("esc","money",savedCode+";return savedPaymentAction")(String,String);
+ const b={id:"saved",amount_paid_inr:3374,category:"PACKAGE",payment_mode:"UNPAID",status:"REQUESTED",reservation_expires_at:Date.now()/1000+60};
+ for(const category of ["PACKAGE","ACTIVITY","MEMBERSHIP"])assert.match(render({...b,category}),/data-resume-payment="saved".*3374/);
+ for(const patch of [{status:"CONFIRMED"},{status:"CANCELLED"},{category:"STAY"},{payment_mode:"PAYPUR_UPI"},{item_id:"plan_daily"},{reservation_expires_at:1},{amount_paid_inr:0}])assert.doesNotMatch(render({...b,...patch}),/data-resume-payment/);
+});
+test("saved payment checks readiness again and blocks double clicks without a new booking",async()=>{
+ let ready=false;
+ const calls=[],btn={nextElementSibling:{},isConnected:true,dataset:{resumePayment:"original",total:"3374",until:Date.now()+30000},closest:()=>null};
+ const resume=Function("loadPaymentReadiness","checkoutBooking",savedCode+";return resumeSavedPayment")(async()=>ready,async(...args)=>calls.push(args));
+ await resume(btn);
+ assert.equal(calls.length,0);
+ ready=true;
+ await Promise.all([resume(btn),resume(btn)]);
+ assert.deepEqual(calls,[["original",3374]]);
+ btn.dataset.until=1;
+ await resume(btn);
+ assert.equal(calls.length,1);
+ assert.match(btn.nextElementSibling.textContent,/expired/);
+});
