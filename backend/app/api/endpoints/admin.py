@@ -1489,12 +1489,27 @@ def publish_appearance(payload: Dict[str, Any], actor=Depends(require_admin_perm
         preset = payload.get("preset")
         if preset not in ("signature", "luxury", "nature", "minimal",
                           "sankranti", "carnival", "holi", "baisakhi", "maharashtra", "yoga",
-                          "ratha", "freedom", "ganesh", "diwali", "pushkar", "christmas"):
+                          "ratha", "freedom", "ganesh", "diwali", "pushkar", "christmas", "newyear"):
             raise HTTPException(422, "Unknown website theme.")
         layout = payload.get("layout", "balanced")
         if layout not in ("balanced", "packages", "activities", "hotels", "planner", "passes", "ads"):
             raise HTTPException(422, "Unknown homepage focus.")
-        current = {"preset": preset, "layout": layout}
+        mode = payload.get("mode", "manual")
+        seasonal = payload.get("seasonal", True)
+        windows = payload.get("windows", [])
+        if mode not in ("auto", "manual") or type(seasonal) is not bool or not isinstance(windows, list) or len(windows)>50:
+            raise HTTPException(422, "Invalid calendar options.")
+        from datetime import date
+        for window in windows:
+            try:
+                if not isinstance(window, dict) or window.get("preset") not in ("sankranti","carnival","holi","baisakhi","maharashtra","yoga","ratha","freedom","ganesh","diwali","pushkar","christmas","newyear"):
+                    raise ValueError()
+                start, end = date.fromisoformat(window["start"]), date.fromisoformat(window["end"])
+                if start>end or (end-start).days>60:
+                    raise ValueError()
+            except (ValueError, TypeError, KeyError):
+                raise HTTPException(422, "Invalid festival date window.")
+        current = {"preset": preset, "layout": layout, "mode": mode, "seasonal": seasonal, "windows": windows}
         for key in ("primary", "accent"):
             color = payload.get(key)
             if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
