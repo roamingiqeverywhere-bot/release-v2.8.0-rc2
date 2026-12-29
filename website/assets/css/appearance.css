@@ -104,3 +104,58 @@ html[data-appearance=luxury] body #home .hero-ctas a:first-child{border-color:#e
 @media(max-width:991px){
  html[data-appearance=luxury] .site-nav #mainNav{background:var(--nav)!important}
 }
+/* Seasonal artwork uses only local vector paths and the existing travel photo. */
+html[data-festival]{
+ --canvas:color-mix(in srgb,var(--theme-brand) 4%,white);
+ --tint:color-mix(in srgb,var(--theme-accent) 10%,white);
+ --edge:color-mix(in srgb,var(--theme-brand) 17%,white);
+ --hero-tone:var(--festival-light);
+ --title:color-mix(in srgb,var(--theme-brand) 28%,#101d30)
+}
+html[data-festival] body #home .hero-shade{
+ background:linear-gradient(102deg,color-mix(in srgb,var(--theme-brand) 46%,#081526) 0%,#081623ba 53%,#08162338 100%),radial-gradient(at right bottom,color-mix(in srgb,var(--theme-accent) 70%,transparent),transparent 62%)!important
+}
+html[data-festival] body #home .light-eyebrow{
+ color:var(--festival-light)!important;background:#081525cf!important;border-color:currentColor!important;
+ font-size:clamp(.65rem,2.7vw,.85rem);letter-spacing:.11em;padding:7px 14px;gap:10px
+}
+html[data-festival] body #home .light-eyebrow svg{flex-shrink:0}
+html[data-festival] body .announcement-bar{background:var(--brand-text)!important}
+html[data-festival] body #home{border-bottom:5px solid;border-image:repeating-linear-gradient(110deg,var(--theme-brand) 0 22px,var(--festival-light) 22px 32px,var(--theme-accent) 32px 54px,var(--festival-light) 54px 64px) 1}
+html[data-festival] body .section-heading h2{border-inline-start:5px solid var(--theme-brand);padding-inline-start:.48em}
+html:is([data-appearance=diwali],[data-appearance=christmas],[data-appearance=pushkar],[data-appearance=baisakhi]){--display:Georgia,serif;--round:14px}
+html:is([data-appearance=holi],[data-appearance=carnival],[data-appearance=yoga]){--round:32px}
+html[data-appearance=holi] body #home .hero-shade{background:radial-gradient(circle at 90% 8%,#ff3b9c94,transparent 32%),radial-gradient(circle at 83% 80%,#0b98c686,transparent 36%),linear-gradient(96deg,#390927fb,#12092499)!important}
+html[data-appearance=diwali] body #home .hero-shade{background:radial-gradient(ellipse at bottom right,#ef871963,transparent 50%),linear-gradient(102deg,#220941fa,#10093190)!important}
+#appearanceStudio .festive{margin-block:1.5rem;min-width:0}
+#appearanceStudio .festive legend{float:none;font-size:1.18rem;font-weight:800}
+#appearanceStudio .festival-art{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;padding:.65rem;border-radius:11px;font-size:.85rem}
+#appearanceStudio .festival-art strong{color:white}
+#appearanceStudio .campaign-control{display:grid;gap:.45rem;background:var(--tint);padding:14px;border-radius:16px}
+#appearanceStudio .campaign-control label{font-weight:800}
+#appearanceStudio .campaign-control select{font:inherit;border:1px solid var(--edge);background:white;color:#142439;min-height:46px;padding:8px;border-radius:12px;width:100%;min-width:0}
+#themeLayoutHint{margin:0;font-size:.9rem}
+html[data-focus=passes] #home .hero-ctas a[data-focus-link]{flex-basis:100%;grid-column:1/-1}
+html[data-focus=hotels] main>section[data-hotel-discovery-link]>div{background:var(--tint)!important;border:2px solid var(--theme-brand)!important}
+html[data-focus=ads] main>.ad-slot-wrap:not(.d-none){border-block:1px solid var(--edge);padding:16px;background:var(--canvas);margin-block:1.5rem}
+@media(max-width:767px){
+ html[data-festival] body #home .hero-shade{background:linear-gradient(160deg,color-mix(in srgb,var(--theme-brand) 32%,#061220) 0%,#081828ad 60%,#08182888)!important}
+ #appearanceStudio .festival-art{padding:.45rem;font-size:.77rem}
+ #appearanceStudio .festive [data-preset]{min-width:0;overflow-wrap:anywhere}
+}
+/* Hanging festival ornaments keep the main photograph and text unobscured. */
+#home .season-art{position:absolute;top:0;right:6%;width:clamp(104px,17vw,242px);height:auto;color:var(--festival-light);filter:drop-shadow(0 3px 5px #00152680);pointer-events:none;z-index:1}
+html[data-festival] #home .hero-content{position:relative;z-index:2}
+@media(max-width:767px){
+ #home .season-art{right:4%;width:min(28vw,116px)}
+ html[data-appearance=holi] body #home .hero-shade{background:radial-gradient(at top right,#c81976bb,transparent 46%),radial-gradient(at bottom left,#006895bc,transparent 60%),linear-gradient(#240f29de,#240f2999)!important}
+ html[data-appearance=diwali] body #home .hero-shade{background:radial-gradient(at bottom right,#ba5312bf,transparent 44%),linear-gradient(#250e4bea,#1a0835a6)!important}
+ html:is([data-appearance=christmas],[data-appearance=yoga],[data-appearance=pushkar]) #home .hero-content{text-align:center}
+ html:is([data-appearance=christmas],[data-appearance=yoga],[data-appearance=pushkar]) #home .season-art{width:18vw;right:2%}
+}
+/* Above the mobile dock, below Bootstrap modal backdrops. */
+body #cookieConsent{z-index:1037;max-height:65vh;overflow-y:auto}
+body #cookieConsent button{min-height:44px;flex-shrink:0}
+@media(max-width:1199.98px){
+ body #cookieConsent{bottom:calc(88px + env(safe-area-inset-bottom));max-height:calc(100dvh - 108px - env(safe-area-inset-bottom))}
+}

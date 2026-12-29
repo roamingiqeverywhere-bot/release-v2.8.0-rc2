@@ -284,3 +284,25 @@ def test_appearance_publish_restore_audit_and_scope(admin_client):
     assert c.put(path,json={"action":"restore","version":4}).json()["current"]["preset"]=="minimal"
     with connect() as db:
         assert db.execute("SELECT COUNT(*) FROM security_audit_logs WHERE event_type='WEBSITE_APPEARANCE'").fetchone()[0]==5
+
+
+def test_festival_campaigns_and_layout_restore(admin_client):
+    c = admin_client
+    path = "/api/v1/admin/branding/appearance"
+    public = "/api/v1/admin/branding/public"
+    initial = c.get(public).json()["branding"]
+    version = c.get(path).json()["version"]
+    payload = dict(action="publish", version=version, primary="#852047", accent="#148282", preset="holi")
+    for bad in ("arbitrary", [], None):
+        assert c.put(path, json={**payload, "layout": bad}).status_code == 422
+    layouts = ("packages", "hotels", "activities", "planner", "passes", "ads", "balanced")
+    for i, key in enumerate(("sankranti", "carnival", "holi", "baisakhi", "maharashtra", "yoga",
+                             "ratha", "freedom", "ganesh", "diwali", "pushkar", "christmas")):
+        focus = layouts[i % len(layouts)]
+        response = c.put(path, json={**payload, "version": version+i, "layout": focus, "preset": key})
+        assert response.status_code == 200
+        brand = c.get(public).json()["branding"]
+        assert brand["website_appearance"] == dict(preset=key, layout=focus, primary="#852047", accent="#148282")
+        assert {**brand, "website_appearance": initial["website_appearance"]} == initial
+    restored = c.put(path, json={"action":"restore", "version":version+12}).json()["current"]
+    assert (restored["preset"], restored["layout"]) == ("pushkar", "planner")
