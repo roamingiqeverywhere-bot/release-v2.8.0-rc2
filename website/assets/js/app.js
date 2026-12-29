@@ -1092,6 +1092,13 @@ let adminStays=[];async function loadAdminStays(){const body=$("#adminStays");if
 async function loadAdminCommunity(){const box=$("#adminCommunityPosts");if(!box)return;box.innerHTML='<p class="small text-muted">Loading community posts…</p>';try{const d=await api("/community/posts");const rows=d.posts||[];box.innerHTML=rows.length?'<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Post</th><th>Author</th><th>Destination</th><th>Engagement</th><th>Moderation</th></tr></thead><tbody>'+rows.map(p=>'<tr><td style="min-width:220px"><strong>'+esc(p.caption||"Photo post")+'</strong><div class="small text-muted">'+esc(p.id)+'</div></td><td>'+esc(p.author_name||p.user_id||"Traveler")+'</td><td>'+esc(p.destination_tag||"—")+'</td><td>'+Number(p.likes_count||0)+' likes · '+Number(p.comments_count||0)+' comments</td><td><button class="btn btn-sm btn-outline-danger" data-admin-community-remove="'+esc(p.id)+'">Remove post</button></td></tr>').join("")+'</tbody></table></div>':'<p class="small text-muted mb-0">No published community posts found.</p>'}catch(e){box.innerHTML='<div class="alert alert-danger mb-0">'+esc(e.message)+'</div>'}}async function removeAdminCommunityPost(id){if(!confirm("Remove this community post? Its likes and comments will also be removed."))return;try{await api("/community/posts/"+encodeURIComponent(id),{method:"DELETE"});toast("Community post removed.");await loadAdminCommunity()}catch(e){toast(e.message,"error")}}
 let paymentViewVersion=0;
 async function loadAdminPayments(){
+ const credentialsForm=$("#razorpayCredentialsForm");
+ if(credentialsForm&&!credentialsForm.dataset.bound){credentialsForm.dataset.bound="1";credentialsForm.onsubmit=async e=>{
+  e.preventDefault();const button=credentialsForm.querySelector("button[type=submit]"),message=$("#razorpayCredentialsFeedback");button.disabled=true;message.textContent="Checking and securely saving credentials…";
+  const data=Object.fromEntries(new FormData(credentialsForm));
+  try{const result=await api("/admin/payments/razorpay/credentials",{method:"PUT",body:JSON.stringify(data)});credentialsForm.reset();message.textContent=result.checkout_enabled?"Saved securely. Checkout active.":"Saved securely. Activation requested; release safety interlock is still closed.";await loadAdminPayments();}catch(err){credentialsForm.reset();message.textContent=err.message||"Unable to save credentials."}finally{button.disabled=false}
+ }}
+
  const status=$("#adminPaymentStatusFilter")?.value||"ALL";
  $("#adminPaymentRows").innerHTML='<tr><td colspan="6" class="text-muted">Loading read-only transaction history…</td></tr>';
  const version=++paymentViewVersion;

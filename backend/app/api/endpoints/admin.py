@@ -52,8 +52,23 @@ router = APIRouter(prefix="/admin", tags=["Admin Portal & Platform Management"])
 
 @router.get("/payments/razorpay/status", dependencies=[Depends(require_admin_permission("payments.read"))])
 async def get_admin_razorpay_status():
-    from .payments import credentials_status, lifecycle_ready, checkout_active
-    return {**await credentials_status(), "checkout_enabled": checkout_active(), "can_activate": lifecycle_ready() and settings.RAZORPAY_CHECKOUT_ENABLED}
+    from .payments import credentials_status, lifecycle_ready, checkout_active, managed_credentials
+    return {**await credentials_status(), "checkout_enabled": checkout_active(), "can_activate": lifecycle_ready() and (settings.RAZORPAY_CHECKOUT_ENABLED or managed_credentials())}
+
+
+from pydantic import SecretStr
+
+class RazorpayCredentialsRequest(BaseModel):
+    key_id: SecretStr
+    key_secret: SecretStr
+    webhook_secret: SecretStr
+
+@router.put("/payments/razorpay/credentials")
+def configure_razorpay_credentials(body: RazorpayCredentialsRequest, actor=Depends(require_admin_permission("payments.manage"))):
+    from ...services.razorpay_settings import save_credentials
+    from .payments import checkout_active
+    result = save_credentials({k:getattr(body,k).get_secret_value() for k in ("key_id","key_secret","webhook_secret")},actor)
+    return {**result,"checkout_enabled":checkout_active()}
 
 
 class CheckoutSwitch(BaseModel):
@@ -62,8 +77,8 @@ class CheckoutSwitch(BaseModel):
 
 @router.put("/payments/razorpay/activation")
 def configure_checkout(body: CheckoutSwitch, actor=Depends(require_admin_permission("payments.manage"))):
-    from .payments import lifecycle_ready
-    if body.enabled and not (lifecycle_ready() and settings.RAZORPAY_CHECKOUT_ENABLED):
+    from .payments import lifecycle_ready, managed_credentials
+    if body.enabled and not (lifecycle_ready() and (settings.RAZORPAY_CHECKOUT_ENABLED or managed_credentials())):
         raise HTTPException(status_code=409, detail="Secure release not verified.")
     log_security_event_strict("CHECKOUT_CONFIGURATION", actor["user_id"], actor["role"], "REQUESTED",
                               f"Razorpay enabled={body.enabled}")
