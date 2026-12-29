@@ -805,7 +805,7 @@ async def create_payment_order(
     key_id_set = bool(creds["key_id"] and not creds["key_id"].startswith("mock_"))
     key_secret_set = bool(creds["key_secret"] and not creds["key_secret"].startswith("mock_"))
 
-    if settings.is_production_environment() and not settings.RAZORPAY_CHECKOUT_ENABLED:
+    if settings.is_production_environment() and not (settings.RAZORPAY_CHECKOUT_ENABLED or managed_credentials()):
         raise HTTPException(status_code=503, detail="Razorpay production checkout is disabled pending final verification.")
     if key_id_set != key_secret_set:
         raise HTTPException(status_code=503, detail="Razorpay credentials are only partially configured.")
