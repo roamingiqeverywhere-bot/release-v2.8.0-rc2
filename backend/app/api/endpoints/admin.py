@@ -1447,10 +1447,12 @@ DEFAULT_BRANDING_CONFIG: Dict[str, Any] = {
 }
 
 
-def _load_branding_from_db() -> Dict[str, Any]:
+def _load_branding_from_db(with_appearance=False) -> Dict[str, Any]:
     config = dict(DEFAULT_BRANDING_CONFIG)
     with connect() as c:
         row = c.execute("SELECT value_json, updated_at FROM platform_settings WHERE key='app_branding'").fetchone()
+        if with_appearance:
+            config["website_appearance"] = _appearance_state(c)["current"]
     if row and row["value_json"]:
         try:
             stored = json.loads(row["value_json"])
@@ -1462,6 +1464,66 @@ def _load_branding_from_db() -> Dict[str, Any]:
     return config
 
 
+def _appearance_state(c, lock=False):
+    row = c.execute("SELECT value_json FROM platform_settings WHERE key='website_appearance'" +
+                    (lock_row_clause(c) if lock else "")).fetchone()
+    return json.loads(row["value_json"]) if row else {
+        "current": {"preset": "signature", "primary": "#bd4207", "accent": "#09645b"},
+        "previous": None, "version": 0,
+    }
+
+
+@router.get("/branding/appearance")
+def read_appearance(actor=Depends(require_admin_permission("system.settings.manage"))):
+    with connect() as c:
+        return _appearance_state(c)
+
+
+@router.put("/branding/appearance")
+def publish_appearance(payload: Dict[str, Any], actor=Depends(require_admin_permission("system.settings.manage"))):
+    import re
+    action = payload.get("action")
+    if action not in ("publish", "restore") or type(payload.get("version")) is not int:
+        raise HTTPException(422, "Choose publish or restore and supply the current version.")
+    if action == "publish":
+        preset = payload.get("preset")
+        if preset not in ("signature", "luxury", "nature", "minimal"):
+            raise HTTPException(422, "Unknown website theme.")
+        current = {"preset": preset}
+        for key in ("primary", "accent"):
+            color = payload.get(key)
+            if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+                raise HTTPException(422, "Use a six-digit hex colour.")
+            current[key] = color.lower()
+    now = time.time()
+    with connect_write_tx() as c:
+        state = _appearance_state(c)
+        if not state["version"]:
+            c.execute("""INSERT INTO platform_settings (key,value_json,updated_at)
+                         VALUES ('website_appearance',?,?) ON CONFLICT (key) DO NOTHING""",
+                      (json.dumps(state), now))
+        state = _appearance_state(c, lock=True)
+        if state["version"] != payload["version"]:
+            raise HTTPException(409, "Another administrator updated the theme. Reload before publishing.")
+        if action == "restore":
+            current = state["previous"]
+            if not current:
+                raise HTTPException(409, "No previous theme is available.")
+        if current == state["current"]:
+            return state
+        new = {"current": current, "previous": state["current"], "version": state["version"] + 1}
+        c.execute("UPDATE platform_settings SET value_json=?,updated_at=? WHERE key='website_appearance'",
+                  (json.dumps(new), now))
+        c.execute("""INSERT INTO security_audit_logs
+                     (timestamp,event_type,user_id,actor_role,target_resource_id,status,details)
+                     VALUES (?,?,?,?,?,?,?)""",
+                  (now, "WEBSITE_APPEARANCE", actor.get("user_id") or actor.get("sub"),
+                   actor.get("role"), "website_appearance", "SUCCESS",
+                   json.dumps({"action": action, "version": new["version"], "preset": current["preset"]})))
+    cache.clear()
+    return new
+
+
 @router.get("/branding/public")
 async def get_public_branding():
     return await asyncio.to_thread(_read_get_public_branding)
@@ -1469,7 +1531,7 @@ async def get_public_branding():
 
 def _read_get_public_branding():
     """Public read-only app branding & homepage config served from PostgreSQL."""
-    return {"status": "SUCCESS", "branding": _load_branding_from_db()}
+    return {"status": "SUCCESS", "branding": _load_branding_from_db(with_appearance=True)}
 
 
 @router.get("/branding", dependencies=[Depends(require_admin_permission("admin.dashboard.read"))])

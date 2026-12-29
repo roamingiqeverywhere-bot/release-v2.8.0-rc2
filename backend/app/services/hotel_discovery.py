@@ -108,7 +108,7 @@ def public_enabled():
     except (ValueError,TypeError,AttributeError): return False
 
 
-def search(q, *, source="all", category="", limit=25, offset=0, sort="relevance"):
+def search(q, *, source="all", category="", limit=25, offset=0, sort="relevance", scoped_to=None):
     q=q.strip()
     if sort not in {"relevance", "price_asc", "price_desc", "popularity"}:
         raise ValueError("Invalid sort")
@@ -118,7 +118,27 @@ def search(q, *, source="all", category="", limit=25, offset=0, sort="relevance"
     filters=["active=1"]
     args=[]
     state_code=STATE_CODES.get(q.lower())
-    if state_code:
+    if scoped_to is not None:
+        # Constrain both source queries before sorting or paging. A property
+        # name or street containing a city name is not evidence of location.
+        location = str(scoped_to.get("name") or "").strip().lower()
+        if not location:
+            raise ValueError("Missing destination scope")
+        state = str(scoped_to.get("state") or "").strip().lower()
+        if location in STATE_CODES:
+            code = STATE_CODES[location]
+            filters.append("lower(region) IN (?, ?, ?)")
+            args.extend([location, code, "in-"+code])
+        else:
+            filters.append("lower(locality)=?")
+            args.append(location)
+            if state:
+                code = STATE_CODES.get(state, state)
+                filters.append("lower(region) IN (?, ?, ?)")
+                args.extend([state,code,"in-"+code])
+        if q.lower()==location:
+            tokens=[]
+    elif state_code:
         filters.append("(lower(region) IN (?, ?, ?) OR lower(locality)=? OR lower(address) LIKE ? ESCAPE '!')")
         args.extend([state_code,"in-"+state_code,q.lower(),q.lower(),"%"+q.lower()+"%"] )
         tokens=[]

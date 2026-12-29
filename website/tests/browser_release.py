@@ -81,6 +81,9 @@ def tab(p,key,locked):
     panel=p.locator('[data-section="'+key+'"]')
     expect(panel).to_be_visible()
     expect(panel.locator(".g-lock")).to_have_count(1 if locked else 0)
+    if key=="overview":
+        expect(panel).to_contain_text("About")
+        expect(panel.locator(".g-card").first).to_be_visible()
     width(p)
 
 def main():
@@ -108,6 +111,7 @@ def main():
                 admin=request("POST","/auth/admin/login",json={"email":ADMIN,"password":PASSWORD})
                 guest=request("POST","/auth/register",json={"email":CUSTOMER,"password":PASSWORD,"full_name":"Browser QA"})
                 a=admin["token"];g=guest["token"]
+                request("PUT","/admin/branding",a,json={"website_hotel_discovery_enabled":True})
                 def destination(name):
                     return request("POST","/destinations",a,json={"name":name,"overview":"Isolated browser fixture",
                         "status":"PUBLISHED","is_published":True,"avg_cost_per_day_inr":2000,"guide":{
@@ -135,7 +139,7 @@ def main():
                 request("PUT","/activities/"+activity,a,json={"status":"PUBLISHED"})
                 with sync_playwright() as pw:
                     browser=pw.chromium.launch(executable_path=os.environ.get('RI_BROWSER_EXECUTABLE') or None)
-                    for w in (320,390,768,1024,1440):
+                    for w in (320,390,430,768,1024,1440):
                         c=context(browser,w);p=c.new_page()
                         def home():
                             p.goto(SITE+"/");expect(p.locator("#destinationSearch")).to_be_visible()
@@ -171,6 +175,7 @@ def main():
                     def pass_select():
                         open_guide(p,d);tab(p,"attractions",True)
                         p.locator('[data-section="attractions"] [data-buy-guide]').click()
+                        expect(p).to_have_url(__import__("re").compile(r"pass_destination="))
                         expect(p.locator("#itineraryPlanCards")).to_contain_text("Unlock Release QA Town",timeout=20000)
                         expect(p.locator('[data-membership-plan="plan_daily"]')).to_be_disabled()
                     check("Scoped pass navigation, canonical name and disabled checkout",pass_select)
@@ -246,6 +251,55 @@ def main():
                                 expect(p.locator("#admin-"+key)).to_be_visible()
                                 width(p)
                             check(f"Admin navigation {key} {w}",panel)
+                        if w==1440:
+                            def studio():
+                                panel("branding")
+                                expect(p.locator("#themePublish")).to_be_enabled(timeout=6000)
+                                for size in ("390","768","1440"):
+                                    p.select_option("#themeWidth",size)
+                                    expect(p.locator("#appearanceStudio iframe")).to_have_css("width",size+"px")
+                            check("Theme preview sizes",studio)
+                            for version,preset in enumerate(("signature","luxury","nature","minimal"),1):
+                                def publish():
+                                    p.locator('[data-preset="'+preset+'"]').click(timeout=3000)
+                                    if preset=="signature": p.locator("#themePrimary").fill("#ad4210")
+                                    p.locator("#themePublish").click(timeout=3000)
+                                    expect(p.locator("#themeFeedback")).to_contain_text("Version "+str(version)+".")
+                                check("Publish "+preset,publish)
+                                for view in (320,390,430,768,1024,1440):
+                                    def verify():
+                                        session=context(browser,view)
+                                        try:
+                                            page=session.new_page()
+                                            def capture(label):
+                                                expect(page.locator("html")).to_have_attribute("data-appearance",preset,timeout=2500)
+                                                width(page)
+                                                if os.environ.get("RI_SCREENSHOT_DIR"):
+                                                    page.screenshot(path=Path(os.environ["RI_SCREENSHOT_DIR"])/f"{preset}-{view}-{label}.png")
+                                            page.goto(SITE+"/")
+                                            expect(page.locator("#destinationSearch")).to_be_visible()
+                                            expect(page.locator("#home [data-hotel-discovery-link]")).to_be_visible()
+                                            capture("home")
+                                            if view==1440:
+                                                expect(page.locator("#accountButton")).to_be_visible()
+                                                assert page.locator("#accountButton").evaluate("(n)=>getComputedStyle(n).color !== getComputedStyle(n).backgroundColor")
+                                            open_guide(page,d)
+                                            tab(page,"overview",False)
+                                            expect(page.locator('link[rel="canonical"]')).to_have_attribute("href","https://roamingiq.in/?guide="+d)
+                                            capture("overview")
+                                            tab(page,"attractions",True)
+                                            tab(page,"budget",False)
+                                            capture("budget")
+                                            page.goto(SITE+"/hotels/?q=Pune")
+                                            expect(page.locator("#hotel-status")).to_contain_text("Sign in")
+                                            capture("hotels")
+                                        finally:
+                                            session.close()
+                                    check(f"Theme {preset} discovery, access and layout {view}",verify)
+                            def restore():
+                                p.locator("#themeRestore").click(timeout=3000)
+                                expect(p.locator("html")).to_have_attribute("data-appearance","nature")
+                            check("Theme restore",restore)
                         c.close()
                     browser.close()
             finally:

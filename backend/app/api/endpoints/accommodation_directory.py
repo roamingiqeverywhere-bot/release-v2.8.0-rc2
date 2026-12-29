@@ -33,13 +33,13 @@ def discover_hotels(q: str = Query(..., min_length=2, max_length=160),
             raise HTTPException(503, "Hotel discovery is not enabled yet.")
         uid = str(current_user.get("user_id") or "")
         role = str(current_user.get("role") or "").upper()
+        destination = None
         if role not in ("ADMIN", "SUPERADMIN") and not has_active_itinerary_subscription(uid):
             destination = destination_service.get_by_id_or_slug(destination_id or q, include_drafts=False)
-            if (not destination or q.strip().casefold() != str(destination["name"]).casefold()
+            if (not destination
                     or not has_destination_itinerary_access(uid, destination["id"])):
                 raise HTTPException(403, "An active pass for this destination is required. Single-destination passes cover that destination only.")
-            q = destination["name"]
-        return public_search(q, source=source, category=category, limit=limit, offset=offset, sort=sort)
+        return public_search(q, source=source, category=category, limit=limit, offset=offset, sort=sort, scoped_to=destination)
     except HTTPException:
         raise
     except ValueError as exc:
