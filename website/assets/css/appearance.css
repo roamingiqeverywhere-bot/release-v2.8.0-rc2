@@ -153,3 +153,9 @@ html[data-festival] #home .hero-content{position:relative;z-index:2}
  html:is([data-appearance=christmas],[data-appearance=yoga],[data-appearance=pushkar]) #home .hero-content{text-align:center}
  html:is([data-appearance=christmas],[data-appearance=yoga],[data-appearance=pushkar]) #home .season-art{width:18vw;right:2%}
 }
+/* Above the mobile dock, below Bootstrap modal backdrops. */
+body #cookieConsent{z-index:1037;max-height:65vh;overflow-y:auto}
+body #cookieConsent button{min-height:44px;flex-shrink:0}
+@media(max-width:1199.98px){
+ body #cookieConsent{bottom:calc(88px + env(safe-area-inset-bottom));max-height:calc(100dvh - 108px - env(safe-area-inset-bottom))}
+}
