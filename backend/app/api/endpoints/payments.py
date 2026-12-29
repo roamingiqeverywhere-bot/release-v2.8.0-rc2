@@ -757,6 +757,9 @@ async def create_payment_order(
     current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     """Create a Razorpay order using only the authoritative booking amount."""
+    from .paypur import web_checkout_ready
+    if settings.is_production_environment() and web_checkout_ready():
+        raise HTTPException(status_code=409, detail="PayPur is the active checkout gateway.")
     creds = gateway_credentials()
     if not checkout_active():
         raise HTTPException(status_code=410, detail="Razorpay checkout is disabled.")
@@ -817,6 +820,8 @@ async def create_payment_order(
     order_mode = "PRODUCTION" if settings.is_production_environment() else "TEST"
     notice = None
     with connect() as c:
+        if c.execute("SELECT 1 FROM payment_orders WHERE booking_id=? AND gateway='PAYPUR' AND status IN ('CREATED','PENDING','AUTHORIZED','PAID')", (booking_id,)).fetchone():
+            raise HTTPException(status_code=409, detail="An existing PayPur order requires reconciliation.")
         existing = c.execute("""
             SELECT * FROM payment_orders WHERE booking_id=? AND gateway='RAZORPAY'
             AND status='CREATED' ORDER BY created_at DESC LIMIT 1
@@ -869,7 +874,7 @@ async def create_payment_order(
         locked = c.execute(f"SELECT * FROM bookings WHERE id=?{lock_row_clause(c)}", (booking_id,)).fetchone()
         if (not locked or locked["status"] not in SETTLABLE_PAYMENT_STATES
                 or locked["amount_paid_inr"] != amount_inr or float(locked["reservation_expires_at"] or 0) <= time.time()
-                or c.execute("SELECT 1 FROM payment_orders WHERE booking_id=? AND gateway='RAZORPAY' AND status='CREATED'", (booking_id,)).fetchone()):
+                or c.execute("SELECT 1 FROM payment_orders WHERE booking_id=? AND status IN ('CREATED','PENDING','AUTHORIZED','PAID')", (booking_id,)).fetchone()):
             raise HTTPException(status_code=409, detail="Booking changed. Reload before continuing.")
         c.execute(
             """
