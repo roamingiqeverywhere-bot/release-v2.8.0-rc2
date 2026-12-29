@@ -259,6 +259,24 @@ class PayPurInitiateRequest(BaseModel):
     phone: Optional[str] = None
 
 
+def web_checkout_ready() -> bool:
+    """Explicit production release switch; never treat test keys as live."""
+    import os
+    return bool(settings.is_production_environment()
+                and settings.PAYPUR_ENABLED
+                and os.getenv("PAYPUR_WEB_CHECKOUT_VERIFIED") == "true"
+                and settings.PAYPUR_API_KEY and settings.PAYPUR_SIGNING_SECRET
+                and _effective_paypur_config()["paypur_enabled"]
+                and _effective_paypur_config()["paypur_base_url"] == "https://upi.paypur.in"
+                and _get_active_gateway_settings().get("primary_gateway") == "PAYPUR")
+
+
+async def web_checkout_status():
+    return {"gateway": "PAYPUR", "mode": "ACTIVE" if web_checkout_ready() else "STANDBY_DISABLED",
+            "merchant_configured": bool(settings.PAYPUR_API_KEY and settings.PAYPUR_SIGNING_SECRET),
+            "checkout_enabled": web_checkout_ready()}
+
+
 @router.post("/payments/paypur/initiate")
 async def initiate_paypur_payment(
     request: Request,
@@ -271,6 +289,8 @@ async def initiate_paypur_payment(
     generates HMAC-SHA256 signature, and calls PayPur POST /api/merchant/init.
     """
     effective_gateway = _effective_paypur_config()
+    if settings.is_production_environment() and not web_checkout_ready():
+        raise HTTPException(status_code=503, detail="PayPur checkout release is not enabled.")
     if not effective_gateway["paypur_enabled"]:
         raise HTTPException(
             status_code=503,
@@ -350,75 +370,54 @@ async def initiate_paypur_payment(
         "signature": signature,
     }
 
-    # Strict PayPur API Call POST /api/merchant/init (No simulated fallback)
-    try:
-        init_url = f"{base_url.rstrip('/')}/api/merchant/init"
-        req_data = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(
-            init_url,
-            data=req_data,
-            headers={
-                "X-PAYPUR-KEY": api_key,
-                "Content-Type": "application/json",
-            },
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            resp_body = resp.read().decode("utf-8")
-            init_response_json = json.loads(resp_body)
-            pay_url = init_response_json.get("pay_url", "")
-            cancel_token = init_response_json.get("token", init_response_json.get("cancel_token", ""))
-    except Exception as exc:
-        logger.error(f"PayPur API init call failed for order_id={order_id}: {exc}")
-        raise HTTPException(status_code=502, detail="PayPur payment gateway initiation failed: provider connection error or invalid API key.")
-
-    if not pay_url:
-        raise HTTPException(status_code=502, detail="Failed to obtain pay_url from PayPur payment gateway.")
-
+    # Reserve a durable order BEFORE the provider call. A timeout must not
+    # create a second payable order for the same booking.
     with connect_write_tx() as c:
-        row_id = f"pp_tx_{uuid.uuid4().hex[:12]}"
-        c.execute(
-            """
-            INSERT INTO paypur_transactions (
-                id, order_id, booking_id, user_id, amount_inr, currency,
-                product_info, firstname, email, phone, pay_url, cancel_token,
-                status, verification_status, response_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, 'INR', ?, ?, ?, ?, ?, ?, 'INITIATED', 'PENDING_VERIFICATION', ?, ?, ?)
-            """,
-            (
-                row_id,
-                order_id,
-                booking_id,
-                user_id,
-                authoritative_amount,
-                item_title,
-                payload["firstname"],
-                payload["email"],
-                payload["phone"],
-                pay_url,
-                cancel_token,
-                json.dumps(init_response_json),
-                now,
-                now,
-            ),
-        )
-        c.execute(
-            """
-            INSERT OR REPLACE INTO payment_orders (
-                order_id, booking_id, user_id, gateway, amount_inr, amount_paise,
-                currency, status, mode, created_at, paypur_order_id
-            ) VALUES (?, ?, ?, 'PAYPUR', ?, ?, 'INR', 'CREATED', 'PROD', ?, ?)
-            """,
-            (
-                f"ord_{order_id}",
-                booking_id,
-                user_id,
-                int(authoritative_amount),
-                int(authoritative_amount * 100),
-                now,
-                order_id,
-            ),
-        )
+        lock = lock_row_clause(c)
+        locked = c.execute("SELECT * FROM bookings WHERE id=?" + lock, (booking_id,)).fetchone()
+        if (not locked or locked["user_id"] != user_id
+                or locked["status"] not in SETTLABLE_PAYMENT_STATES
+                or float(locked["reservation_expires_at"] or 0) <= time.time()
+                or float(locked["amount_paid_inr"]) != authoritative_amount):
+            raise HTTPException(status_code=409, detail="Booking changed. Review before paying.")
+        existing = c.execute(
+            "SELECT * FROM paypur_transactions WHERE booking_id=? AND status IN ('INITIATED','PENDING','SUCCESS') ORDER BY created_at DESC LIMIT 1",
+            (booking_id,)).fetchone()
+        if existing:
+            if existing["status"] == "INITIATED" and existing["pay_url"] and float(existing["amount_inr"]) == authoritative_amount:
+                return {"status":"SUCCESS","order_id":existing["order_id"],"booking_id":booking_id,
+                        "pay_url":existing["pay_url"],"amount":amount_str,
+                        "amount_inr":int(authoritative_amount),"gateway":"PAYPUR"}
+            raise HTTPException(status_code=409, detail="An existing payment needs verification. Check your booking.")
+        other = c.execute("SELECT order_id FROM payment_orders WHERE booking_id=? AND status IN ('CREATED','PENDING','AUTHORIZED','PAID') LIMIT 1", (booking_id,)).fetchone()
+        if other:
+            raise HTTPException(status_code=409, detail="An existing gateway order must be reconciled.")
+        c.execute("""INSERT INTO paypur_transactions
+            (id,order_id,booking_id,user_id,amount_inr,currency,product_info,firstname,email,phone,pay_url,cancel_token,status,verification_status,response_json,created_at,updated_at)
+            VALUES (?,?,?,?,?,'INR',?,?,?,?,?,?,'INITIATED','PENDING_VERIFICATION',?,?,?)""",
+            ("pp_tx_"+uuid.uuid4().hex[:12],order_id,booking_id,user_id,authoritative_amount,item_title,
+             payload["firstname"],payload["email"],payload["phone"],"","","{}",now,now))
+        c.execute("""INSERT INTO payment_orders
+            (order_id,booking_id,user_id,gateway,amount_inr,amount_paise,currency,status,mode,created_at,paypur_order_id)
+            VALUES (?,?,?,'PAYPUR',?,?,'INR','CREATED','PROD',?,?)""",
+            ("ord_"+order_id,booking_id,user_id,int(authoritative_amount),int(authoritative_amount*100),now,order_id))
+    try:
+        req = urllib.request.Request(base_url.rstrip("/")+"/api/merchant/init",
+                data=json.dumps(payload).encode(),headers={"X-PAYPUR-KEY":api_key,"Content-Type":"application/json"},method="POST")
+        with urllib.request.urlopen(req,timeout=15) as resp:
+            provider = json.loads(resp.read().decode())
+        pay_url = str(provider.get("pay_url") or "")
+        parsed = urllib.parse.urlparse(pay_url)
+        if parsed.scheme != "https" or parsed.hostname != "upi.paypur.in" or parsed.username or parsed.password or parsed.port not in (None,443):
+            raise ValueError("Invalid PayPur checkout URL")
+        cancel_token = provider.get("token",provider.get("cancel_token",""))
+        with connect_write_tx() as c:
+            c.execute("UPDATE paypur_transactions SET pay_url=?,cancel_token=?,response_json=?,updated_at=? WHERE order_id=?",
+                (pay_url,cancel_token,json.dumps(provider),time.time(),order_id))
+    except Exception:
+        # Keep the reserved order for reconciliation, including uncertain provider timeouts.
+        logger.warning("PayPur initiation needs reconciliation: %s",order_id)
+        raise HTTPException(status_code=502, detail="Payment session could not be confirmed. Check your booking before retrying.")
 
     log_security_event(
         "PAYPUR_ORDER_INITIATED",
@@ -881,7 +880,7 @@ def _process_paypur_settlement(callback_data: Dict[str, Any]) -> Dict[str, Any]:
     received_signature = (callback_data.get("signature") or "").strip()
     supplied_event_id = str(callback_data.get("event_id") or "").strip()
     canonical_event = "|".join((order_id, txn_id, status_str, amount_str, received_signature))
-    event_id = supplied_event_id or ("paypur_cb:" + hashlib.sha256(canonical_event.encode("utf-8")).hexdigest())
+    event_id = "paypur_cb:" + hashlib.sha256(canonical_event.encode("utf-8")).hexdigest()
     now = time.time()
 
     base_url = _effective_paypur_config()["paypur_base_url"]
@@ -1227,7 +1226,7 @@ async def paypur_callback_post(request: Request):
             <h2>{"Payment Confirmed!" if is_success else "Payment Pending / Verification Required"}</h2>
             <p>{"Your PayPur UPI payment has been verified and your booking is confirmed." if is_success else safe_reason_html}</p>
             <p><strong>Order ID:</strong> {safe_order_id_html}</p>
-            <a href="roamingiq://payment_result?status={safe_status_str}&order_id={safe_order_id_url}" class="btn">Return to RoamingIQ</a>
+            <a href="https://roamingiq.in/?paypur_order={safe_order_id_url}" class="btn">Return to website</a>
         </div>
         <script>
             if (window.RoamingIQPayPurBridge) {{
@@ -1254,7 +1253,7 @@ async def paypur_callback_get(request: Request):
         content=f"<html><body style='background:#0d1b2a;color:#fff;text-align:center;padding:40px;'>"
         f"<h2>{'Payment Verified' if is_success else 'Payment Pending'}</h2>"
         f"<p>Order ID: {safe_order_id_html}</p>"
-        f"<a href='roamingiq://payment_result?status={safe_status_str}&order_id={safe_order_id_url}' style='color:#00A896;'>Return to App</a>"
+        f"<a href='https://roamingiq.in/?paypur_order={safe_order_id_url}' style='color:#00A896;'>Return to website</a>"
         f"</body></html>"
     )
 
@@ -1680,3 +1679,12 @@ async def admin_get_paypur_metrics(
         "reconciliation_required": int(reconciliation_required_count),
         "gateway": "PAYPUR",
     }
+
+
+# Mount only the reviewed customer routes, not legacy gateway configuration APIs.
+web_router = APIRouter(tags=["PayPur website checkout"])
+web_router.add_api_route("/payments/paypur/readiness", web_checkout_status, methods=["GET"])
+web_router.add_api_route("/payments/paypur/initiate", initiate_paypur_payment, methods=["POST"])
+web_router.add_api_route("/payments/paypur/status/{txn_id}", get_public_paypur_status, methods=["GET"])
+web_router.add_api_route("/payments/paypur/callback", paypur_callback_post, methods=["POST"])
+web_router.add_api_route("/payments/paypur/callback", paypur_callback_get, methods=["GET"])
