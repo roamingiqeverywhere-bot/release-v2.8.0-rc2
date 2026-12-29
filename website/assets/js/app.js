@@ -1355,7 +1355,7 @@ async function verifyFinder(preview){
  const status=$("#brandSaveStatus");
  async function read(city,filters=""){
   status.textContent=(preview?"Previewing ":"Checking live search for ")+city+"…";
-  const d=await api(endpoint+"?q="+encodeURIComponent(city)+"&limit=5"+filters,{auth:preview,cache:"no-store",timeoutMs:15000});
+  const d=await api(endpoint+"?q="+encodeURIComponent(city)+"&limit=5"+filters,{auth:true,cache:"no-store",timeoutMs:15000});
   if(!Array.isArray(d.results)||!d.results.length||d.results.some(r=>r.booking_supported!==false||r.price_inr!==null||r.available_rooms!==null||r.availability_state!=="NOT_VERIFIED"||!Number.isFinite(r.latitude)||!Number.isFinite(r.longitude)||Math.abs(r.latitude)>90||Math.abs(r.longitude)>180))throw Error("Hotel listing checks failed for "+city);
   return d.results;
  }

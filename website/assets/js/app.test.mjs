@@ -510,3 +510,17 @@ test("catalogue covers omit non-property fallbacks and reject unsafe URLs",()=>{
   for(const bad of ["",null,"http://example.test/x.jpg","javascript:alert(1)","https://images.unsplash.com/photo","https://example.test/ai-illustrations/test.jpg"])assert.equal(photo(bad),"");
   assert.equal(photo("https://example.test/cover.jpg"),"https://example.test/cover.jpg");
 });
+
+test("hotel launch preview and post-save search both use the admin session",async()=>{
+ const code=source.slice(source.indexOf("async function verifyFinder"),source.indexOf("async function saveCheckedBranding"));
+ const paths=[];
+ const verify=Function("api","$",code+";return verifyFinder")(async(path,opts)=>{
+  assert.equal(opts.auth,true);assert.equal(opts.cache,"no-store");
+  paths.push(path.split("?")[0]);
+  const id=path.includes("Marriott")?"way/211082516":path.includes("Sheraton")?"way/1211582154":path.includes("offset")?"second":"first";
+  return {results:[{booking_supported:false,price_inr:null,available_rooms:null,availability_state:"NOT_VERIFIED",latitude:18,longitude:73,planning_budget:{},website:"https://example.org",source_id:id,source:path.includes("source=osm")?"osm":"overture",photo:{image_url:"image",license_url:"license"}}]};
+ },()=>({}));
+ await verify(true);await verify(false);
+ assert.equal(paths.filter(x=>x==="/admin/accommodation-directory/preview").length,10);
+ assert.equal(paths.filter(x=>x==="/hotel-discovery").length,10);
+});
