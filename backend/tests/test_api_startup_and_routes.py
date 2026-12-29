@@ -197,12 +197,12 @@ class TestApiStartupAndRoutes(unittest.IsolatedAsyncioTestCase):
                 root_html = await main_mod.landing_page()
                 self.assertIn("RoamingIQ", root_html)
 
-            # Legacy PayPur routers are intentionally not mounted; only active API routers remain.
+            # Only the guarded customer PayPur router is mounted, not its legacy admin router.
             if shims:
-                self.assertEqual(len(main_mod.app.included_routers), 25)
+                self.assertEqual(len(main_mod.app.included_routers), 26)
                 v1_routers = [r for r, prefix in main_mod.app.included_routers if prefix == "/api/v1"]
                 api_routers = [r for r, prefix in main_mod.app.included_routers if prefix == "/api"]
-                self.assertEqual(len(v1_routers), 24)
+                self.assertEqual(len(v1_routers), 25)
                 self.assertEqual(len(api_routers), 0)
                 self.assertTrue(any(cls.__name__ == "ShimCORSMiddleware" for cls, _ in main_mod.app.middleware_calls))
                 self.assertIn(("GET", "/health"), main_mod.app.routes)
