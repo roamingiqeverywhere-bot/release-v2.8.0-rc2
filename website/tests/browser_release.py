@@ -300,6 +300,56 @@ def main():
                                 p.locator("#themeRestore").click(timeout=3000)
                                 expect(p.locator("html")).to_have_attribute("data-appearance","nature")
                             check("Theme restore",restore)
+                            keys = ("sankranti","carnival","holi","baisakhi","maharashtra","yoga",
+                                    "ratha","freedom","ganesh","diwali","pushkar","christmas")
+                            focuses = ("packages","activities","hotels","planner","passes","ads","balanced")
+                            selectors = ("#trips","#travel-services","section[data-hotel-discovery-link]",
+                                         "#ai-planner","#itinerary-plans",'[data-ad-slot="home"]',None)
+                            for i,season in enumerate(keys):
+                                focus = focuses[i % len(focuses)]
+                                def campaign():
+                                    p.locator('[data-preset="'+season+'"]').click(timeout=3500)
+                                    p.select_option("#themeFocus", focus)
+                                    frame=p.frame_locator("#appearanceStudio iframe")
+                                    expect(frame.locator("html")).to_have_attribute("data-focus",focus)
+                                    expect(frame.locator("#hotelLinkPending")).to_have_count(0)
+                                    expect(frame.locator("#home [data-hotel-discovery-link]")).to_be_visible()
+                                    p.locator("#themePublish").click(timeout=3500)
+                                    expect(p.locator("#themeFeedback")).to_contain_text("Version "+str(6+i)+".")
+                                    session=context(browser,390)
+                                    try:
+                                        page=session.new_page()
+                                        page.goto(SITE+"/")
+                                        expect(page.locator("html")).to_have_attribute("data-appearance",season)
+                                        expect(page.locator("html")).to_have_attribute("data-focus",focus)
+                                        expect(page.locator("#home .light-eyebrow svg")).to_be_visible()
+                                        expect(page.locator("#home [data-hotel-discovery-link]")).to_be_visible()
+                                        expect(page.locator("#home input[type=search]")).to_have_count(1)
+                                        expect(page.locator('[data-ad-slot]:visible')).to_have_count(0)
+                                        target=selectors[i % len(focuses)]
+                                        if target:
+                                            expect(page.locator("main>"+target+" + .trust-strip")).to_have_count(1)
+                                        for size in (320,390,430,768,1024,1440):
+                                            page.set_viewport_size({"width":size,"height":900})
+                                            width(page)
+                                            if size==390 and os.environ.get("RI_SCREENSHOT_DIR"):
+                                                page.screenshot(path=Path(os.environ["RI_SCREENSHOT_DIR"])/f"festival-{season}.png")
+                                    finally:
+                                        session.close()
+                                check(f"Festival {season} and {focus}",campaign)
+                            def off():
+                                request("PUT","/admin/branding",a,json={"website_hotel_discovery_enabled":False})
+                                p.select_option("#themeFocus","hotels")
+                                p.locator("#themePublish").click(timeout=3500)
+                                expect(p.locator("#themeFeedback")).to_contain_text("Version 18.")
+                                with context(browser,320) as visitor:
+                                    page=visitor.new_page()
+                                    page.goto(SITE+"/")
+                                    expect(page.locator("html")).to_have_attribute("data-focus","hotels")
+                                    expect(page.locator("#home [data-hotel-discovery-link]")).to_be_hidden()
+                                    expect(page.locator("section[data-hotel-discovery-link]")).to_be_hidden()
+                                    expect(page.locator('#home a[href="#trips"]')).to_be_visible()
+                            check("Hotels focus respects disabled discovery",off)
                         c.close()
                     browser.close()
             finally:

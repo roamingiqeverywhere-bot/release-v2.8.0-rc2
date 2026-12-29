@@ -1487,9 +1487,14 @@ def publish_appearance(payload: Dict[str, Any], actor=Depends(require_admin_perm
         raise HTTPException(422, "Choose publish or restore and supply the current version.")
     if action == "publish":
         preset = payload.get("preset")
-        if preset not in ("signature", "luxury", "nature", "minimal"):
+        if preset not in ("signature", "luxury", "nature", "minimal",
+                          "sankranti", "carnival", "holi", "baisakhi", "maharashtra", "yoga",
+                          "ratha", "freedom", "ganesh", "diwali", "pushkar", "christmas"):
             raise HTTPException(422, "Unknown website theme.")
-        current = {"preset": preset}
+        layout = payload.get("layout", "balanced")
+        if layout not in ("balanced", "packages", "activities", "hotels", "planner", "passes", "ads"):
+            raise HTTPException(422, "Unknown homepage focus.")
+        current = {"preset": preset, "layout": layout}
         for key in ("primary", "accent"):
             color = payload.get(key)
             if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
@@ -1519,7 +1524,8 @@ def publish_appearance(payload: Dict[str, Any], actor=Depends(require_admin_perm
                      VALUES (?,?,?,?,?,?,?)""",
                   (now, "WEBSITE_APPEARANCE", actor.get("user_id") or actor.get("sub"),
                    actor.get("role"), "website_appearance", "SUCCESS",
-                   json.dumps({"action": action, "version": new["version"], "preset": current["preset"]})))
+                   json.dumps({"action": action, "version": new["version"], "preset": current["preset"],
+                               "layout": current.get("layout", "balanced")})))
     cache.clear()
     return new
 
