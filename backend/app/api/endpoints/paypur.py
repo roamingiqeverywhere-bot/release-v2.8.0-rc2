@@ -272,9 +272,10 @@ def web_checkout_ready() -> bool:
 
 
 async def web_checkout_status():
-    return {"gateway": "PAYPUR", "mode": "ACTIVE" if web_checkout_ready() else "STANDBY_DISABLED",
+    ready = web_checkout_ready()
+    return {"gateway": "PAYPUR", "mode": "ACTIVE" if ready else "STANDBY_DISABLED",
             "merchant_configured": bool(settings.PAYPUR_API_KEY and settings.PAYPUR_SIGNING_SECRET),
-            "checkout_enabled": web_checkout_ready()}
+            "checkout_enabled": ready}
 
 
 @router.post("/payments/paypur/initiate")
@@ -1683,8 +1684,8 @@ async def admin_get_paypur_metrics(
 
 # Mount only the reviewed customer routes, not legacy gateway configuration APIs.
 web_router = APIRouter(tags=["PayPur website checkout"])
-web_router.add_api_route("/payments/paypur/readiness", web_checkout_status, methods=["GET"])
-web_router.add_api_route("/payments/paypur/initiate", initiate_paypur_payment, methods=["POST"])
-web_router.add_api_route("/payments/paypur/status/{txn_id}", get_public_paypur_status, methods=["GET"])
-web_router.add_api_route("/payments/paypur/callback", paypur_callback_post, methods=["POST"])
-web_router.add_api_route("/payments/paypur/callback", paypur_callback_get, methods=["GET"])
+web_router.get("/payments/paypur/readiness")(web_checkout_status)
+web_router.post("/payments/paypur/initiate")(initiate_paypur_payment)
+web_router.get("/payments/paypur/status/{txn_id}")(get_public_paypur_status)
+web_router.post("/payments/paypur/callback")(paypur_callback_post)
+web_router.get("/payments/paypur/callback")(paypur_callback_get)
