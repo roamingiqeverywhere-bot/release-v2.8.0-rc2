@@ -14,3 +14,12 @@ test("Season changes and explicit movable festival windows",()=>{
  assert.equal(calendar(new Date("2027-07-20T00:00:00Z")).season,"monsoon");
  assert.equal(calendar(new Date("2027-11-01T00:00:00Z"),[{preset:"diwali",start:"2027-10-30",end:"2027-11-02"}]).festival,"diwali");
 });
+test("India-time event boundaries, explicit override and season fallback",()=>{
+ for(const [instant,key] of [
+  ["2026-12-29T18:29:59Z","christmas"],["2026-12-29T18:30:00Z","newyear"],
+  ["2027-01-05T18:30:00Z","signature"],["2027-01-11T18:30:00Z","sankranti"],
+  ["2027-01-15T12:00:00Z","sankranti"],["2027-01-16T18:30:00Z","signature"],
+  ["2027-05-03T12:00:00Z","maharashtra"],["2027-05-04T12:00:00Z","signature"]
+ ]) assert.equal(calendar(new Date(instant)).festival,key,instant);
+ assert.equal(calendar(new Date("2026-12-30T09:00:00Z"),[{preset:"christmas",start:"2026-12-30",end:"2026-12-30"}]).festival,"christmas")
+});

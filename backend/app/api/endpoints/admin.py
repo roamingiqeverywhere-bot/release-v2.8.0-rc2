@@ -1504,7 +1504,7 @@ def publish_appearance(payload: Dict[str, Any], actor=Depends(require_admin_perm
         preset = payload.get("preset")
         if preset not in ("signature", "luxury", "nature", "minimal",
                           "sankranti", "carnival", "holi", "baisakhi", "maharashtra", "yoga",
-                          "ratha", "freedom", "ganesh", "diwali", "pushkar", "christmas", "newyear"):
+                          "ratha", "freedom", "ganesh", "diwali", "pushkar", "christmas", "newyear", "summer", "monsoon", "winter"):
             raise HTTPException(422, "Unknown website theme.")
         layout = payload.get("layout", "balanced")
         if layout not in ("balanced", "packages", "activities", "hotels", "planner", "passes", "ads"):

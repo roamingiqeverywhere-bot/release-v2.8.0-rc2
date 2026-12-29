@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
+ <defs>
+  <radialGradient id="light"><stop stop-color="#ffcf6d" stop-opacity=".48"/><stop offset="1" stop-color="#fb9b24" stop-opacity="0"/></radialGradient>
+  <linearGradient id="tree"><stop stop-color="#125649"/><stop offset=".52" stop-color="#218063"/><stop offset="1" stop-color="#083e38"/></linearGradient>
+  <g id="spark"><path fill="#ffe2a5" d="M0-16Q2-2 11 0Q2 2 0 16Q-2 2-11 0Q-2-2 0-16"/></g>
+  <g id="lamp"><circle r="23" fill="url(#light)"/><circle r="4.5" fill="#ffdf8c"/></g>
+  <g id="gift"><rect x="-38" y="-36" width="76" height="56" rx="4" fill="#a62840"/><rect x="-42" y="-41" width="84" height="14" rx="3" fill="#dd4e52"/><path stroke="#ffcf73" stroke-width="9" d="M0-42V20"/><path fill="none" stroke="#ffcf73" stroke-width="4" d="M0-41C-42-67-19-81 0-41C42-67 19-81 0-41"/></g>
+ </defs>
+ <circle cx="434" cy="257" r="295" fill="url(#light)"/>
+ <g transform="translate(430 90)">
+ <path fill="url(#tree)" stroke="#73b499" stroke-width="2" d="M0 0L-112 146L-66 139L-165 256L-105 246L-224 394Q0 462 224 394L105 246L165 256L66 139L112 146Z"/>
+ <path fill="none" stroke="#ffc35b" stroke-width="3" d="M-75 101Q-12 144 64 88M-134 221Q6 263 114 197M-182 345Q-13 411 166 326"/>
+ <use href="#lamp" x="-54" y="113"/><use href="#lamp" x="-8" y="120"/><use href="#lamp" x="42" y="103"/>
+ <use href="#lamp" x="-106" y="229"/><use href="#lamp" x="-40" y="236"/><use href="#lamp" x="35" y="230"/><use href="#lamp" x="93" y="209"/>
+ <use href="#lamp" x="-160" y="353"/><use href="#lamp" x="-76" y="368"/><use href="#lamp" x="14" y="369"/><use href="#lamp" x="87" y="356"/><use href="#lamp" x="146" y="335"/>
+ <g fill="#e44954" stroke="#fe988b" stroke-width="2"><circle cx="-24" cy="77" r="12"/><circle cx="29" cy="168" r="18"/><circle cx="-66" cy="189" r="13"/><circle cx="-86" cy="299" r="21"/><circle cx="76" cy="276" r="16"/><circle cx="5" cy="336" r="13"/></g>
+ <circle r="103" fill="url(#light)"/><path fill="#ffdb86" d="M0-51L12-16L50-16L20 6L31 44L0 20L-31 44L-20 6L-50-16L-12-16Z"/>
+ </g>
+ <use href="#gift" transform="translate(293 498) scale(1.22)"/><use href="#gift" transform="translate(492 524) scale(.82)"/>
+ <use href="#spark" x="266" y="148"/><use href="#spark" x="592" y="204"/><use href="#spark" x="690" y="361"/><use href="#spark" x="174" y="360"/><use href="#spark" x="622" y="63"/>
+</svg>
