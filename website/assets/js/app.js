@@ -1133,6 +1133,7 @@ async function loadAdminPayments(){
  }else{$("#adminRazorpayStatus").textContent="Razorpay status unavailable: "+(statusResult.reason?.message||"API error");$("#adminRazorpayNotice").textContent="Checkout remains disabled.";}
 
 })(),
+(async()=>{const host=$("#adminRazorpayNotice");if(!host)return;let line=$("#adminPayPurReadiness");if(!line){line=document.createElement("p");line.id="adminPayPurReadiness";line.className="small mt-2";host.after(line)}line.textContent="Checking PayPur…";try{const p=await api("/payments/paypur/readiness",{auth:false,cache:"no-store"});if(version===paymentViewVersion)line.textContent="PayPur · "+(p.checkout_enabled?"Live checkout enabled":p.merchant_configured?"Configured; checkout paused":"Credentials missing")}catch{if(version===paymentViewVersion)line.textContent="PayPur readiness unavailable"}})(),
 (async()=>{const [metricsResult]=await Promise.allSettled([api("/admin/payments/metrics")]);if(version!==paymentViewVersion)return;
  if(metricsResult.status==="fulfilled"){
   const m=metricsResult.value;
