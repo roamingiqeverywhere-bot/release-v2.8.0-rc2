@@ -60,8 +60,8 @@ android {
     }
     minSdk = 24
     targetSdk = 36
-    versionCode = 274
-    versionName = "2.8.2"
+    versionCode = 275
+    versionName = "2.8.3"
 
     fun validateBuildTimeBackendUrl(
       varName: String,
