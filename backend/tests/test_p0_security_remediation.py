@@ -189,6 +189,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                 """,
                 (now, now, now, now),
             )
+            c.execute("UPDATE bookings SET reservation_expires_at=? WHERE id='BK_A'", (time.time()+1800,))
 
     def _insert_persisted_order(
         self,
@@ -284,7 +285,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
 
         pid = "pp_txn_live_001"
         sig = calculate_paypur_callback_signature(pid, order_id, "paid", "6500.00", settings.PAYPUR_SIGNING_SECRET)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}) as mock_gw:
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid, "order_id": order_id, "amount": "6500.00"}) as mock_gw:
             res = _process_paypur_settlement({
                 "order_id": order_id,
                 "txn_id": pid,
@@ -380,7 +381,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         # Settle BK_A via PayPur with pid
         pid = "pp_txn_shared_replay_001"
         sig_a = calculate_paypur_callback_signature(pid, "pp_ord_rep_a", "paid", "6500.00", settings.PAYPUR_SIGNING_SECRET)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid, "order_id": "pp_ord_rep_a", "amount": "6500.00"}):
             res_a = _process_paypur_settlement({
                 "order_id": "pp_ord_rep_a",
                 "txn_id": pid,
@@ -393,7 +394,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
 
         # Attacker attempts to replay the same PayPur txn_id against BK_B -> REPLAY_REJECTED
         sig_b = calculate_paypur_callback_signature(pid, "pp_ord_rep_b", "paid", "12000.00", settings.PAYPUR_SIGNING_SECRET)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid, "order_id": "pp_ord_rep_b", "amount": "12000.00"}):
             res_b = _process_paypur_settlement({
                 "order_id": "pp_ord_rep_b",
                 "txn_id": pid,
@@ -558,7 +559,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                 "signature": sig,
             })
 
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid, "order_id": "pp_ord_conc_1", "amount": "4000.00"}):
             with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
                 results = list(ex.map(_invoke, range(6)))
 
@@ -568,7 +569,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(non_dup), 1)
 
         # Sequential repeat returns duplicate_prevented=True
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pid, "order_id": "pp_ord_conc_1", "amount": "4000.00"}):
             repeat_res = _process_paypur_settlement({
                 "event_id": "evt_p0_conc_repeat",
                 "order_id": "pp_ord_conc_1",
@@ -636,7 +637,7 @@ class TestP0SecurityRemediation(unittest.IsolatedAsyncioTestCase):
                 """,
                 (now, now),
             )
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_BK_UPI"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_BK_UPI", "order_id": "pp_ord_bk_upi", "amount": "5000.00"}):
             verified = await admin_reconcile_paypur_transaction(
                 "pp_ord_bk_upi",
                 authorization=f"Bearer {admin_jwt}",

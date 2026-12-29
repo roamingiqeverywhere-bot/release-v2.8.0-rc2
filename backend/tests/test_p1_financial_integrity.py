@@ -260,6 +260,12 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 (f"ord_{order_id}", booking_id, user_id, amount_inr, amount_inr * 100, now, order_id),
             )
 
+    @staticmethod
+    def _signed_event_key(callback):
+        # Delivery IDs are unsigned. Seed and inspect the actual durable replay key.
+        fields = ("order_id","txn_id","status","amount","signature")
+        return "paypur_cb:" + hashlib.sha256("|".join(callback[k] for k in fields).encode()).hexdigest()
+
     def _build_paypur_callback(self, event_id: str, order_id: str, txn_id: str, amount_inr: int) -> dict:
         from backend.app.api.endpoints.paypur import calculate_paypur_callback_signature
         amt_str = f"{float(amount_inr):.2f}"
@@ -293,14 +299,14 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         self._insert_paypur_tx("pp_ord_retry_1", "BK_WH_1", 7500)
         cb_data = self._build_paypur_callback("evt_retry_001", "pp_ord_retry_1", "pp_txn_retry_001", 7500)
 
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_retry_001"}), \
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_retry_001", "order_id": "pp_ord_retry_1", "amount": "7500.00"}), \
              patch.object(paypur_mod, "_settle_paypur_transaction_atomically", side_effect=RuntimeError("Simulated transient DB timeout")):
             with self.assertRaises(RuntimeError):
                 _process_paypur_settlement(cb_data)
 
         # Verify event is marked FAILED (NOT PROCESSED), booking still PENDING_PAYMENT, 0 credits
         with connect() as c:
-            evt = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id=?", ("evt_retry_001",)).fetchone())
+            evt = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id=?", (self._signed_event_key(cb_data),)).fetchone())
             bk = dict(c.execute("SELECT * FROM bookings WHERE id=?", ("BK_WH_1",)).fetchone())
             ledger_cnt = c.execute(
                 "SELECT COUNT(*) AS cnt FROM financial_ledger WHERE booking_id=? AND transaction_type='CREDIT'",
@@ -314,13 +320,13 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledger_cnt, 0)
 
         # Now retry the EXACT SAME event_id -> must transition FAILED -> PROCESSING -> PROCESSED
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_retry_001"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_retry_001", "order_id": "pp_ord_retry_1", "amount": "7500.00"}):
             res = _process_paypur_settlement(cb_data)
         self.assertEqual(res["status"], "SUCCESS")
         self.assertEqual(res["processing_state"], "PROCESSED")
 
         with connect() as c:
-            evt2 = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id=?", ("evt_retry_001",)).fetchone())
+            evt2 = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id=?", (self._signed_event_key(cb_data),)).fetchone())
             bk2 = dict(c.execute("SELECT * FROM bookings WHERE id=?", ("BK_WH_1",)).fetchone())
             ledger_cnt2 = c.execute(
                 "SELECT COUNT(*) AS cnt FROM financial_ledger WHERE booking_id=? AND transaction_type='CREDIT'",
@@ -345,7 +351,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
 
         self._insert_paypur_tx("pp_ord_dup_1", "BK_WH_1", 7500)
         cb = self._build_paypur_callback("evt_dup_001", "pp_ord_dup_1", "pp_txn_dup_001", 7500)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_dup_001"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_dup_001", "order_id": "pp_ord_dup_1", "amount": "7500.00"}):
             res1 = _process_paypur_settlement(cb)
             res2 = _process_paypur_settlement(cb)
 
@@ -373,7 +379,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         def _deliver(_idx: int):
             return _process_paypur_settlement(dict(cb))
 
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_conc_001"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_conc_001", "order_id": "pp_ord_conc_2", "amount": "14000.00"}):
             with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
                 results = list(pool.map(_deliver, range(6)))
 
@@ -400,6 +406,8 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         self._insert_paypur_tx("pp_ord_crash_1", "BK_WH_CRASH", 9500)
         now = time.time()
 
+        cb = self._build_paypur_callback("evt_crash_001", "pp_ord_crash_1", "pp_txn_crash_001", 9500)
+        replay_key = self._signed_event_key(cb)
         # Insert an ACTIVE (fresh) PROCESSING lease -> must NOT be stolen
         with connect() as c:
             c.execute(
@@ -407,13 +415,12 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
                 INSERT INTO idempotency_log (
                     event_id, event_type, processed_at, payload_json,
                     status, attempt_count, last_error, locked_at, updated_at
-                ) VALUES ('evt_crash_001', 'PAYPUR_CALLBACK', ?, '{}', 'PROCESSING', 1, '', ?, ?)
+                ) VALUES (?, 'PAYPUR_CALLBACK', ?, '{}', 'PROCESSING', 1, '', ?, ?)
                 """,
-                (now, now, now),
+                (replay_key, now, now, now),
             )
 
-        cb = self._build_paypur_callback("evt_crash_001", "pp_ord_crash_1", "pp_txn_crash_001", 9500)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_crash_001"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_crash_001", "order_id": "pp_ord_crash_1", "amount": "9500.00"}):
             res_fresh = _process_paypur_settlement(dict(cb))
         self.assertTrue(res_fresh.get("duplicate_skipped"))
         self.assertTrue(res_fresh.get("in_progress"))
@@ -423,24 +430,24 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         stale_ts = now - (settings.WEBHOOK_PROCESSING_TIMEOUT_SECONDS + 60)
         with connect() as c:
             c.execute(
-                "UPDATE idempotency_log SET locked_at=?, updated_at=? WHERE event_id='evt_crash_001'",
-                (stale_ts, stale_ts),
+                "UPDATE idempotency_log SET locked_at=?, updated_at=? WHERE event_id=?",
+                (stale_ts, stale_ts, replay_key),
             )
 
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_crash_001"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_crash_001", "order_id": "pp_ord_crash_1", "amount": "9500.00"}):
             res_recover = _process_paypur_settlement(dict(cb))
         self.assertEqual(res_recover["status"], "SUCCESS")
         self.assertTrue(res_recover.get("recovered_from_crash"))
         self.assertEqual(res_recover["processing_state"], "PROCESSED")
 
         with connect() as c:
-            evt = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id='evt_crash_001'").fetchone())
+            evt = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id=?", (replay_key,)).fetchone())
             bk = dict(c.execute("SELECT * FROM bookings WHERE id='BK_WH_CRASH'").fetchone())
             ledger_cnt = c.execute(
                 "SELECT COUNT(*) AS cnt FROM financial_ledger WHERE booking_id='BK_WH_CRASH' AND transaction_type='CREDIT'"
             ).fetchone()["cnt"]
             audit = c.execute(
-                "SELECT * FROM security_audit_logs WHERE event_type='PAYPUR_CALLBACK_CRASH_RECOVERY' AND target_resource_id='evt_crash_001'"
+                "SELECT * FROM security_audit_logs WHERE event_type='PAYPUR_CALLBACK_CRASH_RECOVERY' AND target_resource_id=?", (replay_key,)
             ).fetchone()
         self.assertEqual(evt["status"], "PROCESSED")
         self.assertEqual(evt["attempt_count"], 2)
@@ -534,7 +541,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
 
         self._insert_paypur_tx("pp_ord_cancelled_1", "BK_CANCELLED", 5000)
         cb_cancel = self._build_paypur_callback("evt_cancelled_001", "pp_ord_cancelled_1", "pp_txn_cancelled_1", 5000)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_cancelled_1"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_cancelled_1", "order_id": "pp_ord_cancelled_1", "amount": "5000.00"}):
             cb_res = _process_paypur_settlement(cb_cancel)
             self.assertEqual(cb_res["status"], "REJECTED")
 
@@ -546,7 +553,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any(r.get("order_id") == "pp_ord_cancelled_1" and r.get("status") == "REJECTED" for r in bg_res))
 
         with connect() as c:
-            wh_evt = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id='evt_cancelled_001'").fetchone())
+            wh_evt = dict(c.execute("SELECT * FROM idempotency_log WHERE event_id=?", (self._signed_event_key(cb_cancel),)).fetchone())
             bk = dict(c.execute("SELECT * FROM bookings WHERE id='BK_CANCELLED'").fetchone())
             credits = c.execute(
                 "SELECT COUNT(*) AS cnt FROM financial_ledger WHERE booking_id='BK_CANCELLED' AND transaction_type='CREDIT'"
@@ -606,14 +613,14 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
             pp_ord = f"pp_ord_inv_{bk_id}"
             self._insert_paypur_tx(pp_ord, bk_id, amt)
             cb_inv = self._build_paypur_callback(f"evt_pp_inv_{bk_id}", pp_ord, f"pp_txn_inv_{bk_id}", amt)
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": f"pp_txn_inv_{bk_id}"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": f"pp_txn_inv_{bk_id}", "order_id": pp_ord, "amount": amt}):
                 cb_inv_res = _process_paypur_settlement(cb_inv)
             self.assertEqual(cb_inv_res["status"], "REJECTED")
 
         # Already-PAID booking idempotent PayPur retry MUST succeed with duplicate_prevented=True and 0 extra credits
         self._insert_paypur_tx("pp_ord_paid_idem", "BK_CONC_REF", 9200)
         cb_paid = self._build_paypur_callback("evt_pp_paid_idem", "pp_ord_paid_idem", "pp_txn_paid_idem", 9200)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_paid_idem"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_paid_idem", "order_id": "pp_ord_paid_idem", "amount": "9200.00"}):
             res = _process_paypur_settlement(cb_paid)
         self.assertEqual(res["status"], "SUCCESS")
         self.assertTrue(res.get("duplicate_prevented"))
@@ -801,7 +808,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
         tx_list_ok = await admin_list_paypur_transactions(status=None, limit=50, offset=0, authorization=tok_active)
         self.assertGreaterEqual(tx_list_ok["count"], 1)
 
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_ADMIN_AUTH_1"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_ADMIN_AUTH_1", "order_id": "pp_ord_admin_auth_1", "amount": "5400.00"}):
             rec_ok = await admin_reconcile_paypur_transaction("pp_ord_admin_auth_1", authorization=tok_active)
         self.assertEqual(rec_ok["status"], "SUCCESS")
         self.assertEqual(rec_ok["booking_status"], "CONFIRMED")
@@ -843,7 +850,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
             cb = self._build_paypur_callback(f"evt_conc_verify_{idx}", "pp_ord_conc_pay_1", pay_id, 8800)
             return _process_paypur_settlement(cb)
 
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pay_id}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": pay_id, "order_id": "pp_ord_conc_pay_1", "amount": "8800.00"}):
             with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
                 results = list(pool.map(_worker, range(8)))
 
@@ -1062,7 +1069,7 @@ class TestP1FinancialIntegrityRemediation(unittest.IsolatedAsyncioTestCase):
             from backend.app.api.endpoints.paypur import _process_paypur_settlement
 
             pg_cb = self._build_paypur_callback("evt_pg_pp_001", "pp_ord_pg_1", "pp_txn_pg_001", 7000)
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_pg_001"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_txn_pg_001", "order_id": "pp_ord_pg_1", "amount": "7000.00"}):
                 wh_res = _process_paypur_settlement(pg_cb)
             self.assertEqual(wh_res["status"], "SUCCESS")
             self.assertEqual(wh_res["booking_status"], "CONFIRMED")

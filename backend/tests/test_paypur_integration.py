@@ -133,6 +133,8 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
                 """
             )
 
+            c.execute("UPDATE bookings SET reservation_expires_at=? WHERE status='PAYMENT_PENDING'", (time.time()+1800,))
+
         self.customer = {"user_id": "user_paypur_test", "email": "traveler@roamingiq.in", "role": "CUSTOMER"}
         self.other_customer = {"user_id": "user_other_test", "email": "other@roamingiq.in", "role": "CUSTOMER"}
         self.customer_bearer = f"Bearer {create_jwt_token({'sub': 'user_paypur_test', 'user_id': 'user_paypur_test', 'role': 'CUSTOMER'})}"
@@ -313,7 +315,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         # The preceding pending callback already bound this order to pp_txn_001; a different
         # provider txn_id must not be accepted as a terminal status for the same order.
         sig_failed = calculate_paypur_callback_signature("pp_txn_001", order_id, "failed", "6375.00", settings.PAYPUR_SIGNING_SECRET)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "failed", "txn_id": "pp_txn_001"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "failed", "txn_id": "pp_txn_001", "order_id": order_id, "amount": "6375.00"}):
             fail_res = _process_paypur_settlement({
                 "order_id": order_id,
                 "txn_id": "pp_txn_001",
@@ -412,6 +414,48 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         self.assertEqual(ldg_cnt, 1)
         self.assertEqual(inv_cnt, 1)
 
+        from backend.app.api.endpoints.bookings import get_booking_invoice
+        document = await get_booking_invoice("bk_paypur_goa_1", self.customer)
+        self.assertEqual(document["ticket"]["number"], "RIQ-bk_paypur_goa_1")
+        with connect_write_tx() as c:
+            c.execute("UPDATE paypur_transactions SET verification_status='PENDING' WHERE order_id=?", (order_id,))
+        self.assertNotIn("ticket", await get_booking_invoice("bk_paypur_goa_1", self.customer))
+
+    async def test_web_pass_and_activity_settlement(self):
+        for plan, amount, days in [("plan_daily",99,1), ("plan_monthly",999,30),
+                                   ("plan_six_month",4999,180), ("plan_yearly",10999,365),
+                                   ("activity",500,0)]:
+            category = "MEMBERSHIP" if days else "ACTIVITY"
+            with connect_write_tx() as c:
+                c.execute("""INSERT INTO bookings
+                    (id,user_id,operator_id,item_id,item_title,category,amount_paid_inr,status,date,
+                     reference_number,guest_name,passenger_count,created_at,payment_mode,reservation_expires_at,sub_item_id)
+                    VALUES (?,?,?,?,?,?,?,'REQUESTED','2027-01-01',?,'Tester',1,?,'UNPAID',?,?)""",
+                    (plan,self.customer["user_id"],"op_roamingiq",plan,plan,category,amount,plan,
+                     time.time(),time.time()+1800,"goa" if days==1 else ""))
+            with patch("urllib.request.urlopen",return_value=_FakeHttpResponse({"pay_url":"https://upi.paypur.in/pay/fixture"})) as provider:
+                req = PayPurInitiateRequest(booking_id=plan,amount_inr=1)
+                order = await initiate_paypur_payment(DummyRequest({}),req,self.customer)
+                self.assertEqual(order,await initiate_paypur_payment(DummyRequest({}),req,self.customer))
+                self.assertEqual(provider.call_count,1)
+            self.assertEqual(order["amount_inr"],amount)
+            evidence = dict(txn_id="txn_"+plan,order_id=order["order_id"],status="paid",amount=f"{amount}.00")
+            signature = calculate_paypur_callback_signature(evidence["txn_id"],order["order_id"],"paid",evidence["amount"],settings.PAYPUR_SIGNING_SECRET)
+            with patch.object(paypur_mod,"_verify_paypur_merchant_status",return_value=dict(evidence,ok=True)):
+                response = _process_paypur_settlement(dict(evidence,signature=signature))
+                self.assertEqual(response["status"],"SUCCESS")
+            with connect() as c:
+                self.assertEqual(c.execute("SELECT COUNT(*) AS n FROM invoices WHERE booking_id=?",(plan,)).fetchone()["n"],1)
+                if days:
+                    self.assertEqual(c.execute("SELECT COUNT(*) AS n FROM membership_entitlements WHERE booking_id=? AND status='ACTIVE'", (plan,)).fetchone()["n"],1)
+                    sub=c.execute("SELECT expires_at FROM user_subscriptions WHERE user_id=?",(self.customer["user_id"],)).fetchone()
+                    if days==1:
+                        self.assertIsNone(sub)
+                        previous=time.time()
+                    else:
+                        self.assertAlmostEqual(sub["expires_at"]-previous,days*86400,delta=10)
+                        previous=sub["expires_at"]
+
     async def test_05_backend_only_cancel_token_and_replayed_txn_id_protection(self):
         """Cancellation uses backend-stored cancel_token only, enforces ownership, and replayed txn_id across bookings is blocked."""
         # Initiate two separate orders for two bookings
@@ -451,7 +495,7 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
 
         # Settle o1 with txn_id='pp_shared_txn', then attempt replay on o2 -> REPLAY_REJECTED
         sig1 = calculate_paypur_callback_signature("pp_shared_txn", o1, "paid", "6375.00", settings.PAYPUR_SIGNING_SECRET)
-        with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "pp_shared_txn"}):
+        with patch.object(paypur_mod, "_verify_paypur_merchant_status", side_effect=[{"ok": True, "status": "paid", "txn_id": "pp_shared_txn", "order_id": oid, "amount": "6375.00"} for oid in (o1, o2)]):
             r1 = _process_paypur_settlement({"order_id": o1, "txn_id": "pp_shared_txn", "status": "paid", "amount": "6375.00", "signature": sig1})
             self.assertEqual(r1["status"], "SUCCESS")
 
@@ -567,6 +611,23 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             inv_cnt = c.execute("SELECT COUNT(*) AS n FROM invoices WHERE booking_id='bk_paypur_conc'").fetchone()["n"]
         self.assertEqual(ldg_cnt, 1)
         self.assertEqual(inv_cnt, 1)
+
+    async def test_web_return_owner_and_merchant_verification(self):
+        with patch("urllib.request.urlopen",return_value=_FakeHttpResponse({"pay_url":"https://upi.paypur.in/pay/return"})):
+            order = await initiate_paypur_payment(DummyRequest({}), PayPurInitiateRequest(booking_id="bk_paypur_delayed"), self.customer)
+        oid = order["order_id"]
+        with connect_write_tx() as c:
+            c.execute("UPDATE paypur_transactions SET updated_at=1000 WHERE order_id=?", (oid,))
+        status = dict(ok=True,status="paid",order_id=oid,txn_id="txn_return",amount="6375.00")
+        with patch.object(paypur_mod,"_verify_paypur_merchant_status",return_value=status) as provider:
+            with self.assertRaises(HTTPException) as unauthorized:
+                await paypur_mod.refresh_web_payment(oid,self.other_customer)
+            self.assertEqual(unauthorized.exception.status_code,403)
+            provider.assert_not_called()
+            for _ in range(2):
+                result=await paypur_mod.refresh_web_payment(oid,self.customer)
+                self.assertEqual(result["verification_status"],"VERIFIED")
+            self.assertEqual(provider.call_count,1)
 
     async def test_09_app_closure_delayed_reconciliation_and_admin_reconciliation_shared_atomic_service(self):
         """App closure / missed callback is recovered by background worker & admin reconcile stays idempotent with zero duplicate ledger rows."""

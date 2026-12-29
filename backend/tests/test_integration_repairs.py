@@ -386,7 +386,7 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
             ok_sig = calculate_paypur_callback_signature(
                 "PP_TXN_REPAIR_1", order1, "paid", authoritative_amt1, settings.PAYPUR_SIGNING_SECRET
             )
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1", "order_id": order1, "amount": authoritative_amt1}):
                 settled = _process_paypur_settlement({
                     "order_id": order1,
                     "txn_id": "PP_TXN_REPAIR_1",
@@ -402,7 +402,7 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(settled["membership_entitlement"]["status"], "ACTIVE")
 
             # 6. Replayed / duplicate settlement of already verified transaction -> idempotent, zero duplicate rows
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1", "order_id": order1, "amount": authoritative_amt1}):
                 replay_res = _process_paypur_settlement({
                     "order_id": order1,
                     "txn_id": "PP_TXN_REPAIR_1",
@@ -424,7 +424,7 @@ class TestIntegrationRepairs(unittest.IsolatedAsyncioTestCase):
             dup_sig = calculate_paypur_callback_signature(
                 "PP_TXN_REPAIR_1", order2, "paid", "7499.00", settings.PAYPUR_SIGNING_SECRET
             )
-            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1"}):
+            with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"ok": True, "status": "paid", "txn_id": "PP_TXN_REPAIR_1", "order_id": order2, "amount": "7499.00"}):
                 dup_res = _process_paypur_settlement({
                     "order_id": order2,
                     "txn_id": "PP_TXN_REPAIR_1",
