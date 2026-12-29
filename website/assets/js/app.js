@@ -640,7 +640,7 @@ function restoreSession(){state.token=localStorage.getItem("ri_token")||"";try{s
 function logout(){state.passOrder=null;state.pendingPassPlan=null;state.passDestination=null;state.token="";state.user=null;localStorage.removeItem("ri_token");localStorage.removeItem("ri_user");updateAccountButton();loadPublicMembershipPlans();toast("You have signed out.")}
 function updateAccountButton(){$("#accountButton").innerHTML=state.user?'<i class="bi bi-person-check me-1"></i>'+esc((state.user.full_name||"Account").split(" ")[0]):'<i class="bi bi-person-circle me-1"></i>Sign in'}
 async function showAccount(){if(!state.token||!state.user){authOpen();return}try{const session=await api("/auth/me",{customerSession:true});state.user=session.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton();modal("accountModal").show();$$("[data-customer-tab]").forEach(b=>b.classList.toggle("active",b.dataset.customerTab==="bookings"));loadCustomerPanel("bookings")}catch(error){if(error.status===401||error.status===403){logout();authOpen();toast("Please sign in again to open your customer area.","error")}else{toast("Account service temporarily unavailable. Please try again.","error")}}}
-async function loadCustomerPanel(tab){const box=$("#accountContent");if(!box)return;box.innerHTML='<div class="text-center py-5"><div class="spinner-border text-warning"></div><p class="small text-muted mt-2">Loading your '+esc(tab)+'…</p></div>';try{let d,rows=[];if(tab==="bookings"){d=await api("/bookings?limit=100",{customerSession:true});rows=Array.isArray(d)?d:(d.bookings||[]);box.innerHTML='<div class="d-flex justify-content-between align-items-center mb-3"><div><strong>'+esc(state.user.full_name||state.user.email)+'</strong><div class="small text-muted">'+esc(state.user.email)+'</div></div><button class="btn btn-sm btn-outline-secondary" id="userLogout">Sign out</button></div><h6 class="mb-3">Your bookings</h6><p class="small text-muted">Track each request, departure and payment state here.</p>'+(rows.length?'<div class="list-group">'+rows.map(b=>{const status=String(b.status||"REQUESTED").toUpperCase(),canCancel=["REQUESTED","PENDING_OPERATOR_CONFIRMATION","ACCEPTED","PAYMENT_PENDING","PENDING_PAYMENT","PAYMENT_FAILED","PAYMENT_REJECTED","AWAITING_UPI_VERIFICATION"].includes(status);return '<div class="list-group-item"><div class="d-flex justify-content-between align-items-start gap-2"><div><strong>'+esc(b.item_title||b.package_title||"Trip")+'</strong><div class="small text-muted">'+esc(b.reference_number||b.id)+' · '+esc(b.date||"Date pending")+'</div></div><span class="badge text-bg-light">'+esc(status.replaceAll("_"," "))+'</span></div><div class="row g-2 mt-2 small"><div class="col-6"><span class="text-muted d-block">Booking amount</span><strong>'+money(b.amount_paid_inr||0)+'</strong></div><div class="col-6"><span class="text-muted d-block">Travellers</span><strong>'+Number(b.passenger_count||1)+'</strong></div><div class="col-6"><span class="text-muted d-block">Category</span><strong>'+esc(b.category||"TRIP")+'</strong></div><div class="col-6"><span class="text-muted d-block">Payment mode</span><strong>'+esc(String(b.payment_mode||"UNPAID").replaceAll("_"," "))+'</strong></div></div>'+(status==="CONFIRMED"?'<div class="small text-success mt-2">Your booking is confirmed.</div>':status==="PAID"?'<div class="small text-success mt-2">Payment has been recorded.</div>':"")+((status==="PAID"||status==="CONFIRMED")?'<button class="btn btn-sm btn-outline-primary mt-3 me-2" data-customer-invoice="'+esc(b.id)+'">'+(["PACKAGE","ACTIVITY"].includes(b.category)&&b.payment_mode==="RAZORPAY"?"View invoice &amp; ticket":"View invoice")+'</button>':"")+(canCancel?'<button class="btn btn-sm btn-outline-danger mt-3" data-customer-cancel="'+esc(b.id)+'">Cancel booking</button>':'')+'</div>'}).join("")+'</div>':'<div class="customer-empty"><i class="bi bi-suitcase"></i><h6>No bookings yet</h6><p>Explore curated trips and reserve your first adventure.</p><a class="btn btn-brand rounded-pill" href="#trips" data-bs-dismiss="modal">Explore trips</a></div>')}else if(tab==="membership"){
+async function loadCustomerPanel(tab){const box=$("#accountContent");if(!box)return;box.innerHTML='<div class="text-center py-5"><div class="spinner-border text-warning"></div><p class="small text-muted mt-2">Loading your '+esc(tab)+'…</p></div>';try{let d,rows=[];if(tab==="bookings"){d=await api("/bookings?limit=100",{customerSession:true});rows=Array.isArray(d)?d:(d.bookings||[]);box.innerHTML='<div class="d-flex justify-content-between align-items-center mb-3"><div><strong>'+esc(state.user.full_name||state.user.email)+'</strong><div class="small text-muted">'+esc(state.user.email)+'</div></div><button class="btn btn-sm btn-outline-secondary" id="userLogout">Sign out</button></div><h6 class="mb-3">Your bookings</h6><p class="small text-muted">Track each request, departure and payment state here.</p>'+(rows.length?'<div class="list-group">'+rows.map(b=>{const status=String(b.status||"REQUESTED").toUpperCase(),canCancel=["REQUESTED","PENDING_OPERATOR_CONFIRMATION","ACCEPTED","PAYMENT_PENDING","PENDING_PAYMENT","PAYMENT_FAILED","PAYMENT_REJECTED","AWAITING_UPI_VERIFICATION"].includes(status);return '<div class="list-group-item"><div class="d-flex justify-content-between align-items-start gap-2"><div><strong>'+esc(b.item_title||b.package_title||"Trip")+'</strong><div class="small text-muted">'+esc(b.reference_number||b.id)+' · '+esc(b.date||"Date pending")+'</div></div><span class="badge text-bg-light">'+esc(status.replaceAll("_"," "))+'</span></div><div class="row g-2 mt-2 small"><div class="col-6"><span class="text-muted d-block">Booking amount</span><strong>'+money(b.amount_paid_inr||0)+'</strong></div><div class="col-6"><span class="text-muted d-block">Travellers</span><strong>'+Number(b.passenger_count||1)+'</strong></div><div class="col-6"><span class="text-muted d-block">Category</span><strong>'+esc(b.category||"TRIP")+'</strong></div><div class="col-6"><span class="text-muted d-block">Payment mode</span><strong>'+esc(String(b.payment_mode||"UNPAID").replaceAll("_"," "))+'</strong></div></div>'+(status==="CONFIRMED"?'<div class="small text-success mt-2">Your booking is confirmed.</div>':status==="PAID"?'<div class="small text-success mt-2">Payment has been recorded.</div>':"")+((status==="PAID"||status==="CONFIRMED")?'<button class="btn btn-sm btn-outline-primary mt-3 me-2" data-customer-invoice="'+esc(b.id)+'">'+(["PACKAGE","ACTIVITY"].includes(b.category)&&["RAZORPAY","PAYPUR_UPI"].includes(b.payment_mode)?"View invoice &amp; ticket":"View invoice")+'</button>':"")+(canCancel?'<button class="btn btn-sm btn-outline-danger mt-3" data-customer-cancel="'+esc(b.id)+'">Cancel booking</button>':'')+'</div>'}).join("")+'</div>':'<div class="customer-empty"><i class="bi bi-suitcase"></i><h6>No bookings yet</h6><p>Explore curated trips and reserve your first adventure.</p><a class="btn btn-brand rounded-pill" href="#trips" data-bs-dismiss="modal">Explore trips</a></div>')}else if(tab==="membership"){
  d=await api("/payments/memberships/me",{customerSession:true});
  const subscription=d.current_subscription,entitlements=d.active_entitlements||[],now=Date.now()/1000;
  const planData=await api("/payments/memberships/plans",{auth:false});
@@ -871,30 +871,21 @@ function requestActivityEnquiry(id){
 }
 async function loadPaymentReadiness(){
  state.paymentReady=false;
- state.paymentReadiness={gateway:"RAZORPAY",checkout_enabled:false};
+ state.paymentReadiness=null;
  if(CFG.previewMode)return false;
  try{
   const p=await api("/payments/paypur/readiness",{auth:false,cache:"no-store"});
-  if(p?.gateway==="PAYPUR"&&p.checkout_enabled===true&&p.merchant_configured===true){
-   state.paymentReadiness=p;state.paymentReady=true;return true;
-  }
- }catch(error){if(error.status!==404){state.paymentReadiness=null;return null}}
- try{
-  const r=await api("/payments/credentials-status",{auth:false,cache:"no-store"});
-  if(r?.gateway==="RAZORPAY"&&r.mode==="TEST"&&state.token&&r.merchant_configured){
-   const access=await api("/payments/test-checkout",{customerSession:true,cache:"no-store"});
-   if(access.mode==="TEST"&&access.checkout_enabled===true){
-    state.paymentReadiness={...r,checkout_enabled:true};state.paymentReady=true;return true;
-   }
-   return false;
-  }
-  if(r?.gateway==="RAZORPAY"&&r.checkout_enabled===false)return false;
-  if(r.gateway==="RAZORPAY"&&r.checkout_enabled===true&&r.merchant_configured===true){
-   state.paymentReadiness=r;state.paymentReady=true;return true;
-  }
- }catch{}
- state.paymentReadiness=null;
- return null;
+  if(p?.gateway!=="PAYPUR")return null;
+  if(p.checkout_enabled===false&&p.mode==="STANDBY_DISABLED")return false;
+  if(p.checkout_enabled!==true||p.merchant_configured!==true||p.mode!=="ACTIVE")return null;
+  state.paymentReadiness=p;
+  state.paymentReady=true;
+  return true;
+ }catch(error){
+  // Backends predating PayPur can only offer the explicit unpaid reservation flow.
+  if(error.status===404)return false;
+  return null;
+ }
 }
 let checkoutScript;
 function loadRazorpay(){
@@ -910,14 +901,15 @@ function loadRazorpay(){
 }
 const customerPost=(path,body)=>api(path,{method:"POST",customerSession:true,body:JSON.stringify(body)});
 async function checkoutBooking(id,expected){
- if(state.paymentReadiness?.gateway==="PAYPUR"){
+ if(state.paymentReadiness?.gateway==="PAYPUR"&&state.paymentReadiness.mode==="ACTIVE"&&state.paymentReadiness.checkout_enabled===true&&state.paymentReadiness.merchant_configured===true){
   const order=await customerPost("/payments/paypur/initiate",{booking_id:id});
   const url=new URL(order.pay_url);
-  if(order.gateway!=="PAYPUR"||order.booking_id!==id||!order.order_id||Number(order.amount_inr)!==expected||url.protocol!=="https:"||url.hostname!=="upi.paypur.in"||url.username||url.password||url.port)throw new Error("Payment order could not be verified.");
+  if(order.gateway!=="PAYPUR"||order.booking_id!==id||!/^pp_ord_[a-f0-9]{16}$/.test(order.order_id)||order.status!=="SUCCESS"||Number(order.amount_inr)!==expected||url.protocol!=="https:"||url.hostname!=="upi.paypur.in"||url.username||url.password||url.port)throw new Error("Payment order could not be verified.");
   window.location.assign(url.href);
   return {redirecting:true};
  }
  const testing=state.paymentReadiness?.mode==="TEST";
+ if(!testing||!CFG.isolatedTester)throw new Error("Payment order changed. Check your booking before retrying.");
  if(testing&&!window.confirm("Razorpay Test Mode · Use test payment details only. No real booking or charge."))throw new Error("Test checkout cancelled.");
  await loadRazorpay();
  const order=await customerPost("/payments/create-order",{booking_id:id,currency:"INR"});
@@ -1440,7 +1432,7 @@ async function loadAdminLaunchReadiness(){
  box.innerHTML='<div class="col-12 small text-muted">Checking activities, approved partners and payment gateway…</div>';
  const results=await Promise.allSettled([
   api("/activities?include_all_status=true&limit=300"),
-  api("/payments/credentials-status",{auth:false}),
+  api("/payments/paypur/readiness",{auth:false,cache:"no-store"}),
   api("/admin/operators")
  ]);
  const activities=results[0].status==="fulfilled"?(results[0].value.activities||results[0].value.items||[]):null;
@@ -1454,7 +1446,7 @@ async function loadAdminLaunchReadiness(){
  const ownerCheckAvailable=operators!==null;
  const unassigned=ownerCheckAvailable?published.filter(p=>!hasOwner(p)).length:null;
  const futureBookable=published.filter(p=>hasOwner(p)&&(Array.isArray(p.departures)?p.departures:[]).some(d=>String(d.departure_date||"")>=today&&String(d.status||"AVAILABLE").toUpperCase()==="AVAILABLE"&&Number(d.available_slots||0)>0));
- const paymentReady=payment?.gateway==="RAZORPAY"&&payment?.checkout_enabled===true;
+ const paymentReady=payment?.gateway==="PAYPUR"&&payment.mode==="ACTIVE"&&payment.merchant_configured===true&&payment.checkout_enabled===true;
  const cells=[
   ["Published packages",published.length+" / "+packages.length],
   ["Packages bookable by date and owner",futureBookable.length+" / "+published.length],
@@ -1471,7 +1463,7 @@ async function loadAdminLaunchReadiness(){
  if(approvedOperators!==null&&!approvedOperators.length)blockers.push("No approved operator account is available.");
  if(unassigned)blockers.push(unassigned+" published package(s) need a valid RoamingIQ Official or approved-operator owner.");
  if(missingImages)blockers.push(missingImages+" published package(s) need a cover image.");
- if(!paymentReady)blockers.push("Online payment is not active; Razorpay remains safely disabled until server credentials, webhook and backend deployment are verified.");
+ if(!paymentReady)blockers.push("Online payment is not active. Check PayPur backend deployment and merchant verification.");
  box.querySelectorAll("[data-readiness-details]").forEach(node=>node.remove());
  const notice=document.createElement("div");
  notice.className="col-12 small "+(blockers.length?"text-warning":"text-success");
@@ -1762,7 +1754,7 @@ async function loadHealth(){
  ["Support inbox","/support/threads?status_filter=ALL",list("threads"),"support"],
  ["AI configuration","/admin/ai/config",d=>d.config?"Settings accessible · generation untested":"Unavailable","ai-config"],
  ["Itinerary passes","/payments/memberships/plans",list("plans"),"subscriptions"],
- ["Razorpay","/payments/credentials-status",d=>d.gateway!=="RAZORPAY"?"Unexpected provider":(d.checkout_enabled===true?"Backend enabled · payment untested":"Checkout paused")+(d.merchant_configured?" · credentials configured":" · setup incomplete"),"payments"]
+ ["PayPur","/payments/paypur/readiness",d=>d.gateway!=="PAYPUR"?"Unexpected provider":(d.checkout_enabled===true?"Backend enabled · payment untested":"Checkout paused")+(d.merchant_configured?" · credentials configured":" · setup incomplete"),"payments"]
  ];
  host.innerHTML='<h5>Integration checks</h5><p class="small">Checks read access only. Payments, messages and bookings are never submitted.</p>'+checks.map(([label,,,tab],i)=>'<div class="ri-check"><strong>'+label+'</strong><span role="status" id="riCheck'+i+'">Checking…</span><button class="btn btn-sm btn-outline-dark" data-admin-tab-link="'+tab+'">Manage</button></div>').join("");
  async function runCheck([label,path,describe],i){
@@ -2122,8 +2114,11 @@ function init(){
   const orderId=params.get("paypur_order");
   if(/^pp_ord_[a-f0-9]{16}$/.test(orderId)){
    if(state.token&&state.user){
-    api("/payments/paypur/status/"+encodeURIComponent(orderId),{customerSession:true,cache:"no-store"}).then(p=>{
-     toast(p.status==="SUCCESS"&&p.verification_status==="VERIFIED"?"Payment verified. Check your booking and invoice.":"Payment verification pending. Check your account before paying again.");
+    customerPost("/payments/paypur/refresh/"+encodeURIComponent(orderId),{}).then(p=>{
+     if(p.order_id!==orderId)throw Error("Payment reference mismatch");
+     if(p.status==="SUCCESS"&&p.verification_status==="VERIFIED")toast("Payment verified. Check your booking and invoice.");
+     else if(["FAILED","CANCELLED"].includes(p.status))toast("Payment "+p.status.toLowerCase()+". Check your booking before retrying.","error");
+     else toast("Payment verification pending. Check your account before paying again.");
      showAccount();
     }).catch(()=>toast("Unable to verify the payment yet. Check your account before retrying.","error"));
    }else toast("Sign in to view your payment and booking status.");

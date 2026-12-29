@@ -93,9 +93,9 @@ test("website admin exposes protected Razorpay read-only transaction and subscri
 });
 
 
-test("customer package and itinerary pass checkout remain disabled until Razorpay activation", () => {
-  assert.match(source, /gateway:"RAZORPAY",checkout_enabled:false/);
-  assert.doesNotMatch(source, /\/payments\/paypur\//);
+test("customer checkout requires verified PayPur activation", () => {
+  assert.match(source, /payments\/paypur\/initiate/);
+  assert.match(source, /paymentReadiness.mode==="ACTIVE"/);
   assert.match(source, /async function startMembershipCheckout\(/);
   const page = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
   assert.match(page, /id="itinerary-plans"/);
@@ -104,7 +104,7 @@ test("customer package and itinerary pass checkout remain disabled until Razorpa
 
 test("online checkout fails closed while unpaid package requests remain available and itinerary search requires a pass", () => {
   assert.match(source, /async function loadPaymentReadiness\(/);
-  assert.match(source, /\/payments\/credentials-status/);
+  assert.match(source, /\/payments\/paypur\/readiness/);
   const start = source.indexOf("async function submitBooking(");
   const end = source.indexOf("\nasync function adminLogin", start);
   const body = source.slice(start, end);
@@ -338,14 +338,19 @@ test("cold exact city search reuses both published pages without a third query",
  assert.equal(seen.at(-1),"Goa");
 });
 
-test("only explicit Razorpay standby can offer an unpaid reservation",async()=>{
+test("only explicit PayPur standby can offer an unpaid reservation",async()=>{
  const body=source.slice(source.indexOf("async function loadPaymentReadiness("),source.indexOf("let checkoutScript;"));
  const check=api=>Function("api","CFG","state",body+";return loadPaymentReadiness()")(api,{},{});
  assert.equal(await check(async()=>{throw new Error("timeout")}),null);
  assert.equal(await check(async()=>({gateway:"UNKNOWN",checkout_enabled:false})),null);
  assert.equal(await check(async()=>({gateway:"RAZORPAY",checkout_enabled:true})),null);
- assert.equal(await check(async()=>({gateway:"RAZORPAY",checkout_enabled:false})),false);
- assert.equal(await check(async()=>({gateway:"RAZORPAY",checkout_enabled:true,merchant_configured:true})),true);
+ assert.equal(await check(async()=>({gateway:"RAZORPAY",checkout_enabled:false})),null);
+ assert.equal(await check(async()=>({gateway:"RAZORPAY",checkout_enabled:true,merchant_configured:true})),null);
+ assert.equal(await check(async()=>({gateway:"PAYPUR",mode:"STANDBY_DISABLED",checkout_enabled:false})),false);
+ const ready={gateway:"PAYPUR",mode:"ACTIVE",checkout_enabled:true,merchant_configured:true};
+ assert.equal(await check(async()=>ready),true);
+ assert.equal(await check(async()=>({...ready,merchant_configured:false})),null);
+ assert.equal(await check(async()=>({...ready,mode:"TEST"})),null);
  const submit=source.slice(source.indexOf("async function submitBooking("),source.indexOf("async function adminLogin("));
  assert.match(submit,/paymentReady===null[\s\S]*?return;[\s\S]*?!window.confirm[\s\S]*?return;[\s\S]*?customerPost\("\/bookings"/);
 });
@@ -440,7 +445,7 @@ test("pass cards follow admin visibility and pricing, including a partial catalo
 
 test("test-mode checkout rejects a live key before opening a widget",async()=>{
  const code=source.slice(source.indexOf("async function checkoutBooking"),source.indexOf("async function submitBooking"));
- const run=new Function("state","window","loadRazorpay","customerPost",code+';return checkoutBooking("booking",99)');
+ const run=new Function("state","window","loadRazorpay","customerPost","const CFG={isolatedTester:true};"+code+';return checkoutBooking("booking",99)');
  await assert.rejects(run({paymentReadiness:{mode:"TEST"}},{confirm:()=>true},async()=>{},async()=>({booking_id:"booking",key_id:"rzp_live_invalid",mode:"TEST",amount_paise:9900,order_id:"order",currency:"INR"})),/order changed/);
 });
 
@@ -509,6 +514,21 @@ test("catalogue covers omit non-property fallbacks and reject unsafe URLs",()=>{
   const photo=Function(source.slice(source.indexOf("function cataloguePhoto("),source.indexOf("function coverArt("))+";return cataloguePhoto")();
   for(const bad of ["",null,"http://example.test/x.jpg","javascript:alert(1)","https://images.unsplash.com/photo","https://example.test/ai-illustrations/test.jpg"])assert.equal(photo(bad),"");
   assert.equal(photo("https://example.test/cover.jpg"),"https://example.test/cover.jpg");
+});
+
+test("PayPur checkout redirects only to a matching verified provider order",async()=>{
+ const code=source.slice(source.indexOf("async function checkoutBooking"),source.indexOf("async function submitBooking"));
+ const go=new Function("state","window","customerPost",code+';return checkoutBooking("bk",99)');
+ const ready={paymentReadiness:{gateway:"PAYPUR",checkout_enabled:true,merchant_configured:true,mode:"ACTIVE"}};
+ const urls=[],browser={location:{assign:url=>urls.push(url)}};
+ const order={gateway:"PAYPUR",booking_id:"bk",order_id:"pp_ord_abcdef0123456789",status:"SUCCESS",amount_inr:99,pay_url:"https://upi.paypur.in/pay/example"};
+ for(const proposal of [{amount_inr:1},{booking_id:"other"},{pay_url:"https://upi.paypur.in.example.com/"},{order_id:""}])
+  await assert.rejects(go(ready,browser,async()=>({...order,...proposal})),/verified/);
+ assert.deepEqual(urls,[]);
+ await go(ready,browser,async(path,body)=>{
+  assert.equal(path,"/payments/paypur/initiate");assert.deepEqual(body,{booking_id:"bk"});return order;
+ });
+ assert.deepEqual(urls,[order.pay_url]);
 });
 
 test("hotel launch preview and post-save search both use the admin session",async()=>{
