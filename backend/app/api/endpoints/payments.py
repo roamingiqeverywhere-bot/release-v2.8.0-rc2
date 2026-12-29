@@ -228,7 +228,7 @@ def _fetch_razorpay_payment_details(payment_id: str) -> Dict[str, Any]:
         )
     safe_pid = urllib.parse.quote(payment_id.strip(), safe="")
     url = f"https://api.razorpay.com/v1/payments/{safe_pid}"
-    auth_str = f"{creds["key_id"]}:{creds["key_secret"]}"
+    auth_str = f"{creds['key_id']}:{creds['key_secret']}"
     b64_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
     req_obj = urllib.request.Request(
         url,
@@ -267,7 +267,7 @@ def _fetch_razorpay_refund_details(gateway_refund_id: str) -> Dict[str, Any]:
         )
     safe_rid = urllib.parse.quote(gateway_refund_id.strip(), safe="")
     url = f"https://api.razorpay.com/v1/refunds/{safe_rid}"
-    auth_str = f"{creds["key_id"]}:{creds["key_secret"]}"
+    auth_str = f"{creds['key_id']}:{creds['key_secret']}"
     b64_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
     req_obj = urllib.request.Request(
         url,
@@ -842,7 +842,7 @@ async def create_payment_order(
                 },
             }).encode("utf-8")
 
-            auth_str = f"{creds["key_id"]}:{creds["key_secret"]}"
+            auth_str = f"{creds['key_id']}:{creds['key_secret']}"
             b64_auth = base64.b64encode(auth_str.encode("utf-8")).decode("utf-8")
 
             request_obj = urllib.request.Request(
