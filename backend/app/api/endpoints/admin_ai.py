@@ -31,7 +31,7 @@ DEFAULTS = {
     "enabled": True,
     "primary_provider": "openai",
     "fallback_provider": "gemini",
-    "openai_model": "gpt-4.1-mini",
+    "openai_model": getattr(settings, "OPENAI_MODEL", "") or "gpt-6-luna",
     "gemini_model": "gemini-1.5-flash",
     "temperature": 0.3,
     "max_output_tokens": 1200,
