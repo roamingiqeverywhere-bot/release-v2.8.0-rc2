@@ -658,15 +658,50 @@ function updateAccountButton(){
  $("#accountButton").innerHTML=state.user?'<i class="bi bi-person-check me-1"></i>'+esc((state.user.full_name||"Account").split(" ")[0]):'<i class="bi bi-person-circle me-1"></i>Sign in'}
 async function showAccount(){if(!state.token||!state.user){authOpen();return}try{const session=await api("/auth/me",{customerSession:true});state.user=session.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton();modal("accountModal").show();$$("[data-customer-tab]").forEach(b=>b.classList.toggle("active",b.dataset.customerTab==="bookings"));loadCustomerPanel("bookings")}catch(error){if(error.status===401||error.status===403){logout();authOpen();toast("Please sign in again to open your customer area.","error")}else{toast("Account service temporarily unavailable. Please try again.","error")}}}
 function savedPaymentAction(b){
- if(!b.id||b.payment_mode!=="UNPAID"||!["PACKAGE","ACTIVITY","MEMBERSHIP"].includes(b.category)||
-    !["REQUESTED","ACCEPTED","PAYMENT_PENDING","PENDING_PAYMENT","PAYMENT_FAILED"].includes(b.status)||
-    (b.item_id==="plan_daily"&&!b.sub_item_id))return "";
+ if(!b.id||b.payment_mode!=="UNPAID"||!["PACKAGE","ACTIVITY","MEMBERSHIP"].includes(b.category))return "";
  const amount=Number(b.amount_paid_inr),expires=Number(b.reservation_expires_at)*1000;
- if(!Number.isSafeInteger(amount)||amount<=0||!Number.isFinite(expires)||expires<=0)return "";
- if(expires<=Date.now())return '<p class="small text-muted mt-2">Reservation expired. Check availability again.</p>';
- return '<div class="mt-3" data-payment-slot><button type="button" class="btn btn-brand" data-resume-payment="'+esc(b.id)+'" data-total="'+amount+'" data-until="'+expires+'" hidden>Pay '+money(amount)+' with PayPur</button><span class="small d-block" role="status">Checking payment availability…</span></div>';
+ const eligible=["REQUESTED","ACCEPTED","PAYMENT_PENDING","PENDING_PAYMENT","PAYMENT_FAILED"].includes(b.status)&&
+    !(b.item_id==="plan_daily"&&!b.sub_item_id)&&Number.isSafeInteger(amount)&&amount>0&&Number.isFinite(expires)&&expires>Date.now();
+ return '<div class="mt-3" data-payment-slot>'+(eligible?'<button type="button" class="btn btn-brand" data-resume-payment="'+esc(b.id)+'" data-total="'+amount+'" data-until="'+expires+'" hidden>Pay '+money(amount)+' with PayPur</button>':'')+
+  '<span class="small d-block" role="status">'+(eligible?'Checking payment availability…':'Reservation unavailable for a new payment.')+'</span>'+
+  '<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-check-existing-payment="'+esc(b.id)+'">Already paid? Check payment</button></div>';
+}
+async function checkSavedPayment(button){
+ if(button.disabled)return;
+ const slot=button.closest("[data-payment-slot]"),status=slot.querySelector("[role=status]"),pay=slot.querySelector("[data-resume-payment]");
+ const cancel=button.closest(".list-group-item")?.querySelector("[data-customer-cancel]");
+ button.disabled=true;
+ if(pay)pay.disabled=true;
+ if(cancel)cancel.disabled=true;
+ status.textContent="Checking the original payment with PayPur…";
+ try{
+  const result=await customerPost("/payments/paypur/booking/"+encodeURIComponent(button.dataset.checkExistingPayment)+"/refresh",{});
+  if(result.booking_id!==button.dataset.checkExistingPayment)throw Error("Payment reference mismatch.");
+  if(result.status==="SUCCESS"&&result.verification_status==="VERIFIED"){
+   toast("Payment verified. Your booking and invoice have been updated.");
+   if(button.isConnected)await loadCustomerPanel("bookings");
+   return;
+  }
+  if(result.status==="NO_ORDER"){
+   status.textContent="No PayPur order found. If money was deducted, contact support before paying.";
+  }else{
+   if(pay)pay.hidden=true;
+   if(cancel)cancel.hidden=true;
+   status.textContent="Payment not yet confirmed by PayPur. If you already paid, do not pay again. Check later or contact support.";
+  }
+ }catch(error){
+  if(pay)pay.hidden=true;
+  if(cancel)cancel.hidden=true;
+  status.textContent="Could not verify the original payment. Do not pay again if money was deducted.";
+ }finally{
+  button.disabled=false;
+  if(pay)pay.disabled=false;
+  if(cancel)cancel.disabled=false;
+ }
 }
 async function prepareSavedPayments(box){
+ const checks=[...box.querySelectorAll("[data-check-existing-payment]")];
+ for(const button of checks)button.addEventListener("click",()=>checkSavedPayment(button));
  const buttons=[...box.querySelectorAll("[data-resume-payment]")];
  if(!buttons.length)return;
  const ready=await loadPaymentReadiness();

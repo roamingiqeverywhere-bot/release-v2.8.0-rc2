@@ -467,6 +467,10 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
                     VALUES (?,?,?,?,?,?,?,'REQUESTED','2027-01-01',?,'Tester',1,?,'UNPAID',?,?)""",
                     (plan,self.customer["user_id"],"op_roamingiq",plan,plan,category,amount,plan,
                      time.time(),time.time()+1800,"goa" if days==1 else ""))
+            self.assertEqual((await paypur_mod.refresh_booking_payment(plan, self.customer))["status"], "NO_ORDER")
+            with self.assertRaises(HTTPException) as forbidden:
+                await paypur_mod.refresh_booking_payment(plan, self.other_customer)
+            self.assertEqual(forbidden.exception.status_code, 403)
             with patch("urllib.request.urlopen",return_value=_FakeHttpResponse({"pay_url":"https://upi.paypur.in/pay/fixture","txn_id":"txn_"+plan})) as provider:
                 req = PayPurInitiateRequest(booking_id=plan,amount_inr=1)
                 order = await initiate_paypur_payment(DummyRequest({}),req,self.customer)
@@ -479,12 +483,18 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
             with connect_write_tx() as c:
                 c.execute("UPDATE paypur_transactions SET updated_at=? WHERE order_id=?", (time.time()-60, order["order_id"]))
             with patch.object(paypur_mod, "_verify_paypur_merchant_status", return_value={"status":"pending"}) as lookup:
-                pending = await paypur_mod.refresh_web_payment(order["order_id"], self.customer)
+                pending = await paypur_mod.refresh_booking_payment(plan, self.customer)
                 self.assertEqual(lookup.call_args.args[0], "txn_"+plan)
                 self.assertEqual(pending["status"], "INITIATED")
             evidence = dict(txn_id="txn_"+plan,order_id=order["order_id"],status="paid",amount=f"{amount}.00")
             signature = calculate_paypur_callback_signature(evidence["txn_id"],order["order_id"],"paid",evidence["amount"],settings.PAYPUR_SIGNING_SECRET)
             with patch.object(paypur_mod,"_verify_paypur_merchant_status",return_value=dict(evidence,ok=True)):
+                if days == 1:
+                    with connect_write_tx() as c:
+                        c.execute("UPDATE paypur_transactions SET updated_at=? WHERE order_id=?", (time.time()-60, order["order_id"]))
+                    response = await paypur_mod.refresh_booking_payment(plan, self.customer)
+                    self.assertEqual(response["status"], "SUCCESS")
+                    self.assertEqual(response["verification_status"], "VERIFIED")
                 response = _process_paypur_settlement(dict(evidence,signature=signature))
                 self.assertEqual(response["status"],"SUCCESS")
             with connect() as c:
