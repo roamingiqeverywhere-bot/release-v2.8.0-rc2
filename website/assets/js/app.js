@@ -1059,7 +1059,7 @@ function showMobileUpiChoice(order,expected){
  }
  function schedule(){clearTimeout(timer);if(!finished&&attempts++<8&&dialog.isConnected&&!document.hidden)timer=setTimeout(async()=>{await check();schedule()},12000)}
  function returned(){if(!document.hidden&&dialog.isConnected&&!finished){check();schedule()}}
- pay.addEventListener("click",()=>{pay.hidden=true;qr.hidden=true;status.textContent="Return here after payment. We will check your status. Do not pay twice.";schedule()});
+ pay.addEventListener("click",()=>{pay.style.setProperty("display","none","important");qr.style.setProperty("display","none","important");status.textContent="Return here after payment. We will check your status. Do not pay twice.";schedule()});
  verify.addEventListener("click",check);
  close.addEventListener("click",()=>dialog.close());
  dialog.addEventListener("close",()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",returned);window.removeEventListener("focus",returned);dialog.remove();showAccount()},{once:true});
