@@ -134,3 +134,19 @@ def test_daily_pass_restricts_location_before_search_and_pagination(directory):
     assert not service.search("Mumbai",scoped_to=scope)["results"]
     assert service.search("Central",scoped_to=scope)["results"][0]["locality"]=="Pune"
     assert {x["source_id"] for x in service.search("Goa",scoped_to={"name":"Goa"})["results"]}=={"node/790"}
+
+
+def test_free_directory_is_public_but_guide_route_remains_protected(directory):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from backend.app.api.endpoints.accommodation_directory import public_router
+    app=FastAPI();app.include_router(public_router);client=TestClient(app)
+    service.import_osm_snapshot([osm()])
+    response=client.get('/hotel-discovery/public',params={'q':'Pune'})
+    assert response.status_code==200
+    assert response.json()['results'][0]['booking_supported'] is False
+    assert client.get('/hotel-discovery',params={'q':'Pune','destination_id':'pune'}).status_code in (401,403)
+    assert client.get('/hotel-discovery/public',params={'q':'Pune','limit':51}).status_code==422
+    assert client.post('/hotel-discovery/public',json={}).status_code==405
+    with directory() as db: db.execute("UPDATE platform_settings SET value_json='{}'")
+    assert client.get('/hotel-discovery/public',params={'q':'Pune'}).status_code==503
