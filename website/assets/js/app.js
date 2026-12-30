@@ -636,9 +636,25 @@ function modal(id){
 }
 function authOpen(mode="login"){state.authMode=mode;$$("[data-auth-tab]").forEach(b=>b.classList.toggle("active",b.dataset.authTab===mode));$("#nameField").classList.toggle("d-none",mode!=="register");$("#authSubmit").textContent=mode==="register"?"Create account":"Sign in";$("#authStatus").textContent="";modal("authModal").show()}
 async function authSubmit(e){e.preventDefault();const f=new FormData(e.currentTarget);const payload=Object.fromEntries(f.entries());try{const path=state.authMode==="register"?"/auth/register":"/auth/login";const d=await api(path,{method:"POST",auth:false,body:JSON.stringify(payload)});state.token=d.token;state.user={user_id:d.user_id,email:d.email,full_name:d.full_name,role:d.role};localStorage.setItem("ri_token",state.token);localStorage.setItem("ri_user",JSON.stringify(state.user));modal("authModal").hide();updateAccountButton();loadPublicMembershipPlans();toast("Welcome to RoamingIQ, "+(d.full_name||"traveller")+"!");if(state.pendingPassPlan){const pending=state.pendingPassPlan;state.pendingPassPlan=null;await loadPublicMembershipPlans();if(state.membershipCheckoutEnabled)await startMembershipCheckout(pending);return}if(state.pendingExperience){const a=state.pendingExperience;state.pendingExperience=null;a.enquiry?requestActivityEnquiry(a.id):startActivityBooking(a.id);return}if(state.pendingGuide){const g=state.pendingGuide;state.pendingGuide=null;openPaidDestinationGuide(g.id,g.name);return}if(state.pendingPackageBookingId){const pending=state.pendingPackageBookingId;state.pendingPackageBookingId="";await startBooking(pending);return}if(state.pendingPackageEnquiryId){const pending=state.pendingPackageEnquiryId;state.pendingPackageEnquiryId="";requestPackageEnquiry(pending);}}catch(err){$("#authStatus").textContent=err.message;$("#authStatus").className="small mt-3 text-danger"}}
-function restoreSession(){state.token=localStorage.getItem("ri_token")||"";try{state.user=JSON.parse(localStorage.getItem("ri_user")||"null")}catch{}updateAccountButton();if(state.token)api("/auth/me",{customerSession:true}).then(d=>{state.user=d.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton()}).catch(error=>{if(error.status===401||error.status===403)logout();else console.warn("Customer session verification temporarily unavailable",error.message);})}
+function restoreSession(){state.token=localStorage.getItem("ri_token")||"";const restoring=state.token;try{if(restoring)state.user=JSON.parse(localStorage.getItem("ri_user")||"null")}catch{}updateAccountButton();if(state.token)api("/auth/me",{customerSession:true}).then(d=>{if(state.token!==restoring)return;state.user=d.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton()}).catch(error=>{if(error.status===401||error.status===403)logout();else console.warn("Customer session verification temporarily unavailable",error.message);})}
 function logout(){state.passOrder=null;state.pendingPassPlan=null;state.passDestination=null;state.token="";state.user=null;localStorage.removeItem("ri_token");localStorage.removeItem("ri_user");updateAccountButton();loadPublicMembershipPlans();toast("You have signed out.")}
-function updateAccountButton(){$("#accountButton").innerHTML=state.user?'<i class="bi bi-person-check me-1"></i>'+esc((state.user.full_name||"Account").split(" ")[0]):'<i class="bi bi-person-circle me-1"></i>Sign in'}
+function bindCustomerLogout(){
+document.addEventListener("click", event => {
+  if (!event.target.closest?.("#navLogout, #userLogout")) return;
+  event.preventDefault();
+  logout();
+  // Discard private panels and outstanding requests before rendering the guest view.
+  window.location.reload();
+});
+window.addEventListener("storage", event => {
+  if (event.storageArea === localStorage && (event.key === "ri_token" || event.key === null)
+      && state.token && state.token !== localStorage.getItem("ri_token")) window.location.reload();
+});
+}
+function updateAccountButton(){
+ const exit = $("#navLogout");
+ if (exit) exit.hidden = !state.token;
+ $("#accountButton").innerHTML=state.user?'<i class="bi bi-person-check me-1"></i>'+esc((state.user.full_name||"Account").split(" ")[0]):'<i class="bi bi-person-circle me-1"></i>Sign in'}
 async function showAccount(){if(!state.token||!state.user){authOpen();return}try{const session=await api("/auth/me",{customerSession:true});state.user=session.user||state.user;localStorage.setItem("ri_user",JSON.stringify(state.user));updateAccountButton();modal("accountModal").show();$$("[data-customer-tab]").forEach(b=>b.classList.toggle("active",b.dataset.customerTab==="bookings"));loadCustomerPanel("bookings")}catch(error){if(error.status===401||error.status===403){logout();authOpen();toast("Please sign in again to open your customer area.","error")}else{toast("Account service temporarily unavailable. Please try again.","error")}}}
 function savedPaymentAction(b){
  if(!b.id||b.payment_mode!=="UNPAID"||!["PACKAGE","ACTIVITY","MEMBERSHIP"].includes(b.category)||
@@ -2151,6 +2167,7 @@ function init(){
   restoreAdminSession().then(restored=>{if(!restored)showAdmin()});
   return;
  }
+ bindCustomerLogout();
  try{restoreSession()}catch(error){state.token="";state.user=null;console.warn("Session restore unavailable; continuing as guest.",error)}
  try{state.adsAccepted=localStorage.getItem("ri_ads_consent")==="accepted"}catch{state.adsAccepted=false}
  $("#tripGrid")?.addEventListener("click",event=>{if(event.target.closest("#retryPackages")){tripCacheUntil=0;loadPackages()}});
