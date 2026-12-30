@@ -126,6 +126,7 @@
       pending?.abort();current=next;
       if($('photo-searches'))$('photo-searches').hidden=true;
       current.set('q',q);current.set('limit','25');if(scopeMatches(q))current.set('destination_id',initialScope);offset=0;cards.replaceChildren();more.textContent='Load more stays';
+      const access=$('hotel-access-label');if(access)access.textContent=current.has('destination_id')?'DESTINATION GUIDE · PASS ACCESS':'FREE HOTEL FINDER · INDIA';
       if(heading)heading.textContent=`Stays matching “${q}”`;
       const publicParams=new URLSearchParams(current);publicParams.delete('limit');if(!publicParams.get('category'))publicParams.delete('category');if(publicParams.get('source')==='all')publicParams.delete('source');
       window.history?.replaceState(null,'',`?${publicParams}`);
@@ -140,9 +141,12 @@
     try{
       if(!apiBase)throw Error('missing API');
       let token='';try{token=localStorage.getItem('ri_token')||'';}catch{}
-      if(!token){status.textContent='Sign in and unlock a destination or catalogue pass to search hotels.';const a=node('a',' Open RoamingIQ to sign in or choose a pass','primary-action');a.href=passLink(current.get('q')||'');status.append(a);return;}
-      const res=await fetch(`${apiBase.replace(/\/$/,'')}/hotel-discovery?${params}`,{signal:controller.signal,headers:{Accept:'application/json',Authorization:'Bearer '+token},cache:'no-store'});
-      if(res.status===401||res.status===402||res.status===403){status.textContent='An active pass covering this destination is required. ';const a=node('a','Choose or renew a pass','primary-action');a.href=passLink(current.get('q')||'');status.append(a);return;}
+      const scoped=current.has('destination_id');
+      if(scoped&&!token){status.textContent='Sign in and unlock a destination or catalogue pass to search hotels.';const a=node('a',' Open RoamingIQ to sign in or choose a pass','primary-action');a.href=passLink(current.get('q')||'');status.append(a);return;}
+      const endpoint=scoped?'/hotel-discovery':'/hotel-discovery/public';
+      const headers=scoped?{Accept:'application/json',Authorization:'Bearer '+token}:{Accept:'application/json'};
+      const res=await fetch(`${apiBase.replace(/\/$/,'')}${endpoint}?${params}`,{signal:controller.signal,headers,cache:'no-store',credentials:'omit'});
+      if(scoped&&(res.status===401||res.status===402||res.status===403)){status.textContent='An active pass covering this destination is required. ';const a=node('a','Choose or renew a pass','primary-action');a.href=passLink(current.get('q')||'');status.append(a);return;}
       if(!res.ok)throw Error('unavailable');
       const data=await res.json();if(request!==run)return;if(!Array.isArray(data.results))throw Error('invalid response');
       if(reset&&data.results.length&&!current.has('destination_id'))showPhotoSearches(current);
