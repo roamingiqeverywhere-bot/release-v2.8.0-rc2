@@ -183,6 +183,36 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         self.assertIn(row["name"], kwargs["system_instruction"])
         self.assertFalse(kwargs["json_mode"])
 
+    def test_openai_current_model_requests_are_bounded_and_compatible(self):
+        from backend.app.services.ai_planner_service import _call_openai_raw_sync
+        from backend.app.services.ai_service import _call_openai_grounded
+        from unittest.mock import MagicMock
+        provider_response = MagicMock()
+        provider_response.__enter__.return_value.read.return_value = json.dumps(
+            {"choices": [{"message": {"content": "A useful travel answer"}}]}
+        ).encode("utf-8")
+        cfg = {"openai_model": "gpt-6-luna", "temperature": 0.3, "max_output_tokens": 1200}
+        with patch.object(settings, "OPENAI_API_KEY", "fixture-not-a-real-key"), patch(
+            "urllib.request.urlopen", return_value=provider_response
+        ) as request:
+            reply = _call_openai_raw_sync(prompt="Plan Goa", system_instruction="Travel planner",
+                                          history=[{"role":"user", "content":"From Pune"}],
+                                          config=cfg, json_mode=True)
+            self.assertEqual(reply, "A useful travel answer")
+            self.assertEqual(_call_openai_grounded("Plan Goa", cfg)["model"], "gpt-6-luna")
+            for call in request.call_args_list:
+                payload = json.loads(call.args[0].data)
+                self.assertEqual(payload["model"], "gpt-6-luna")
+                self.assertEqual(payload["max_completion_tokens"], 1200)
+                self.assertEqual(payload["reasoning_effort"], "low")
+                self.assertFalse(payload["store"])
+                self.assertNotIn("temperature", payload)
+                self.assertNotIn("max_tokens", payload)
+                self.assertEqual(call.args[0].full_url, "https://api.openai.com/v1/chat/completions")
+            planner = json.loads(request.call_args_list[0].args[0].data)
+            self.assertEqual(planner["response_format"], {"type": "json_object"})
+            self.assertEqual(planner["messages"][-2]["content"], "From Pune")
+
     def test_daily_rate_limit_enforces_20_per_day(self):
         uid = "u_rl_daily_check"
         for i in range(20):
