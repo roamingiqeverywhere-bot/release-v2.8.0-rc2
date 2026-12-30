@@ -663,10 +663,25 @@ function savedPaymentAction(b){
     (b.item_id==="plan_daily"&&!b.sub_item_id))return "";
  const amount=Number(b.amount_paid_inr),expires=Number(b.reservation_expires_at)*1000;
  if(!Number.isSafeInteger(amount)||amount<=0||!Number.isFinite(expires)||expires<=0)return "";
- if(expires<=Date.now())return '<p class="small text-muted mt-2">Reservation expired. Check availability again.</p>';
- return '<div class="mt-3" data-payment-slot><button type="button" class="btn btn-brand" data-resume-payment="'+esc(b.id)+'" data-total="'+amount+'" data-until="'+expires+'" hidden>Pay '+money(amount)+' with PayPur</button><span class="small d-block" role="status">Checking payment availability…</span></div>';
+ if(expires<=Date.now())return '<div class="mt-2"><button type="button" class="btn btn-outline-primary btn-sm" data-verify-booking="'+esc(b.id)+'">Check payment status</button><span class="small d-block" role="status">Reservation expired. If you paid, verify before trying again.</span></div>';
+ return '<div class="mt-3" data-payment-slot><button type="button" class="btn btn-brand" data-resume-payment="'+esc(b.id)+'" data-total="'+amount+'" data-until="'+expires+'" hidden>Pay '+money(amount)+' with PayPur</button><span class="small d-block" role="status">Checking payment availability…</span><button type="button" class="btn btn-outline-primary btn-sm mt-2" data-verify-booking="'+esc(b.id)+'">Already paid? Check status</button><span class="small d-block" role="status"></span></div>';
+}
+async function verifySavedBooking(button){
+ if(button.disabled)return;
+ const status=button.nextElementSibling;
+ button.disabled=true;status.textContent="Checking payment with PayPur…";
+ try{
+  const p=await customerPost("/payments/paypur/refresh-booking/"+encodeURIComponent(button.dataset.verifyBooking),{});
+  if(p.booking_id!==button.dataset.verifyBooking)throw Error("Booking reference mismatch.");
+  if(p.status==="SUCCESS"&&p.verification_status==="VERIFIED"){
+   toast("Payment verified. Your invoice and booking are available.");await loadCustomerPanel("bookings");
+  }else if(p.status==="NO_ORDER")status.textContent="No PayPur order found for this reservation.";
+  else status.textContent="Payment verification pending. If paid, do not pay again.";
+ }catch(e){status.textContent="Unable to verify yet. If paid, contact support before retrying."}
+ finally{button.disabled=false}
 }
 async function prepareSavedPayments(box){
+ for(const button of box.querySelectorAll("[data-verify-booking]"))button.addEventListener("click",()=>verifySavedBooking(button));
  const buttons=[...box.querySelectorAll("[data-resume-payment]")];
  if(!buttons.length)return;
  const ready=await loadPaymentReadiness();
@@ -971,6 +986,13 @@ async function checkoutBooking(id,expected){
   const order=await customerPost("/payments/paypur/initiate",{booking_id:id});
   const url=new URL(order.pay_url);
   if(order.gateway!=="PAYPUR"||order.booking_id!==id||!/^pp_ord_[a-f0-9]{16}$/.test(order.order_id)||order.status!=="SUCCESS"||Number(order.amount_inr)!==expected||url.protocol!=="https:"||url.hostname!=="upi.paypur.in"||url.username||url.password||url.port)throw new Error("Payment order could not be verified.");
+  if(order.upi_intent&&typeof document!=="undefined"&&/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)){
+   const intent=new URL(order.upi_intent);
+   if(intent.protocol==="upi:"&&intent.hostname==="pay"&&!intent.username&&!intent.password&&!intent.port&&!intent.pathname&&!intent.hash&&intent.searchParams.get("tr")===order.order_id&&intent.searchParams.get("cu")==="INR"&&Number(intent.searchParams.get("am"))===expected){
+    showMobileUpiChoice(order,expected);
+    return {redirecting:true};
+   }
+  }
   window.location.assign(url.href);
   return {redirecting:true};
  }
@@ -986,6 +1008,43 @@ async function checkoutBooking(id,expected){
  });
  const result=await customerPost("/payments/verify",{booking_id:id,razorpay_order_id:response.razorpay_order_id,razorpay_payment_id:response.razorpay_payment_id,razorpay_signature:response.razorpay_signature});
  if(result.booking_id!==id||!["PAID","CONFIRMED"].includes(result.booking_status))throw new Error("Verification pending. Check your booking before retrying.");
+}
+function showMobileUpiChoice(order,expected){
+ const existing=document.getElementById("mobileUpiCheckout");
+ if(existing)existing.close();
+ const dialog=document.createElement("dialog");
+ dialog.id="mobileUpiCheckout";
+ dialog.setAttribute("aria-label","Secure UPI payment");
+ dialog.style.cssText="width:min(92vw,460px);max-height:85dvh;border:1px solid #ddd;border-radius:20px;padding:24px;box-shadow:0 16px 60px #0005";
+ const title=document.createElement("h4");title.textContent="Pay "+money(expected)+" with UPI";
+ const note=document.createElement("p");note.textContent="Choose any installed UPI app, such as Google Pay, PhonePe or Paytm. Return here after payment to verify your booking.";
+ const pay=document.createElement("a");pay.className="btn btn-brand d-block mb-2";pay.href=order.upi_intent;pay.textContent="Open UPI app";
+ const qr=document.createElement("a");qr.className="btn btn-outline-secondary d-block mb-2";qr.href=order.pay_url;qr.textContent="Use PayPur QR instead";
+ const verify=document.createElement("button");verify.type="button";verify.className="btn btn-outline-primary w-100 mb-2";verify.textContent="Check payment status";
+ const status=document.createElement("p");status.setAttribute("role","status");status.className="small mt-2";status.textContent="Do not pay again if your UPI app shows success.";
+ const close=document.createElement("button");close.type="button";close.className="btn btn-link";close.textContent="Close and view bookings";
+ let timer=0,busy=false,finished=false,attempts=0;
+ async function check(){
+  if(busy||finished||!dialog.isConnected)return;
+  busy=true;verify.disabled=true;status.textContent="Checking payment with PayPur…";
+  try{
+   const p=await customerPost("/payments/paypur/refresh/"+encodeURIComponent(order.order_id),{});
+   if(p.order_id!==order.order_id)throw Error("Payment reference mismatch.");
+   if(p.status==="SUCCESS"&&p.verification_status==="VERIFIED"){
+    finished=true;status.textContent="Payment verified. Your booking is ready.";pay.hidden=true;qr.hidden=true;verify.hidden=true;
+    close.textContent="View booking and invoice";
+   }else{status.textContent="Payment verification pending. If paid, do not pay again."}
+  }catch{status.textContent="Verification temporarily unavailable. If paid, do not pay again."}
+  finally{busy=false;verify.disabled=false}
+ }
+ function schedule(){clearTimeout(timer);if(!finished&&attempts++<8&&dialog.isConnected&&!document.hidden)timer=setTimeout(async()=>{await check();schedule()},12000)}
+ function returned(){if(!document.hidden&&dialog.isConnected&&!finished){check();schedule()}}
+ pay.addEventListener("click",()=>{status.textContent="Return here after payment. We will check your status.";schedule()});
+ verify.addEventListener("click",check);
+ close.addEventListener("click",()=>dialog.close());
+ dialog.addEventListener("close",()=>{clearTimeout(timer);document.removeEventListener("visibilitychange",returned);window.removeEventListener("focus",returned);dialog.remove();showAccount()},{once:true});
+ document.addEventListener("visibilitychange",returned);window.addEventListener("focus",returned);
+ dialog.append(title,note,pay,qr,verify,status,close);document.body.append(dialog);dialog.showModal();
 }
 async function submitBooking(e){
  e.preventDefault();
