@@ -175,6 +175,21 @@ def _sanitize_paypur_tx_for_api(tx: Dict[str, Any]) -> Dict[str, Any]:
     return sanitized
 
 
+def _provider_transaction(row):
+    """Recover old initiation IDs only from a response bound to this order."""
+    tx = dict(row)
+    if not tx.get("txn_id") and tx.get("order_id"):
+        try:
+            init = json.loads(tx.get("response_json") or "{}")
+        except (TypeError, ValueError):
+            return tx
+        if isinstance(init, dict) and init.get("order_id") == tx["order_id"]:
+            value = init.get("txn_id")
+            if isinstance(value, str) and value.strip():
+                tx["txn_id"] = value.strip()
+    return tx
+
+
 def _merchant_status_matches_tx(status_res: Dict[str, Any], tx: Dict[str, Any], expected_txn_id: Optional[str] = None) -> tuple[bool, str]:
     """
     Validates authenticated PayPur merchant-status payload against local transaction record.
@@ -407,10 +422,20 @@ async def initiate_paypur_payment(
         parsed = urllib.parse.urlparse(pay_url)
         if parsed.scheme != "https" or parsed.hostname != "upi.paypur.in" or parsed.username or parsed.password or parsed.port not in (None,443):
             raise ValueError("Invalid PayPur checkout URL")
+        if provider.get("order_id", order_id) != order_id:
+            raise ValueError("PayPur returned a different order")
+        provider_id = str(provider.get("txn_id") or "").strip()
         cancel_token = provider.get("token",provider.get("cancel_token",""))
         with connect_write_tx() as c:
-            c.execute("UPDATE paypur_transactions SET pay_url=?,cancel_token=?,response_json=?,updated_at=? WHERE order_id=?",
-                (pay_url,cancel_token,json.dumps(provider),time.time(),order_id))
+            saved = c.execute("""
+                UPDATE paypur_transactions
+                SET pay_url=?, cancel_token=?, response_json=?, updated_at=?,
+                    txn_id=COALESCE(NULLIF(txn_id,''),NULLIF(?,''))
+                WHERE order_id=? AND status IN ('INITIATED','PENDING')
+                  AND (txn_id IS NULL OR txn_id='' OR txn_id=?)
+            """, (pay_url, cancel_token, json.dumps(provider), time.time(), provider_id, order_id, provider_id))
+            if saved.rowcount != 1:
+                raise ValueError("PayPur order changed during initiation")
     except Exception:
         # Keep the reserved order for reconciliation, including uncertain provider timeouts.
         logger.warning("PayPur initiation needs reconciliation: %s",order_id)
@@ -449,7 +474,7 @@ async def get_public_paypur_status(
         row = c.execute("SELECT * FROM paypur_transactions WHERE txn_id=? OR order_id=?", (txn_id, txn_id)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Transaction not found.")
-        tx = dict(row)
+        tx = _provider_transaction(row)
 
     check_owner_or_admin(tx.get("user_id") or "", current_user)
 
@@ -536,8 +561,10 @@ def _settle_paypur_transaction_atomically(
                 "order_id": order_id,
             }
 
-        tx = dict(tx_row)
+        tx = _provider_transaction(tx_row)
         booking_id = tx.get("booking_id") or ""
+        if tx.get("txn_id") and txn_id != tx["txn_id"]:
+            return {"status": "FAILED", "reason": "Unexpected PayPur transaction", "order_id": order_id}
         resolved_txn_id = (txn_id or tx.get("txn_id") or "").strip() or f"txn_{uuid.uuid4().hex[:12]}"
 
         # 1. Idempotency check under row lock
@@ -933,7 +960,7 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                 "reason": "Transaction order_id not found in RoamingIQ database.",
                 "order_id": order_id,
             }
-        tx = dict(tx_row)
+        tx = _provider_transaction(tx_row)
         booking_id = tx.get("booking_id")
 
         if not is_sig_valid:
@@ -1056,7 +1083,11 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
         )
 
     # 4. Strict Independent Merchant Status Verification (outside DB write lock)
-    merchant_status_res = _verify_paypur_merchant_status(txn_id or tx.get("txn_id") or order_id, api_key, base_url)
+    if tx.get("txn_id") and txn_id != tx["txn_id"]:
+        # Conflicting evidence stays pending. Never replace the provider ID.
+        merchant_status_res = {"ok": False, "error": "Unexpected PayPur transaction"}
+    else:
+        merchant_status_res = _verify_paypur_merchant_status(txn_id or tx.get("txn_id") or order_id, api_key, base_url)
     is_merchant_verified, merchant_verify_reason = _merchant_status_matches_tx(merchant_status_res, tx, txn_id or tx.get("txn_id") or order_id)
     merchant_reported_status = str(merchant_status_res.get("status") or "").strip().lower() if merchant_status_res.get("ok") is True else ""
 
@@ -1149,7 +1180,7 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             c.execute(
                 """
                 UPDATE paypur_transactions
-                SET txn_id=COALESCE(NULLIF(?, ''), txn_id), status='PENDING', verification_status='PENDING_MERCHANT_VERIFICATION',
+                SET txn_id=COALESCE(NULLIF(txn_id, ''), NULLIF(?, '')), status='PENDING', verification_status='PENDING_MERCHANT_VERIFICATION',
                     callback_at=?, updated_at=?
                 WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
                 """,
@@ -1327,7 +1358,7 @@ async def cancel_paypur_payment(
         ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="PayPur transaction not found.")
-        tx = dict(row)
+        tx = _provider_transaction(row)
 
     check_owner_or_admin(tx.get("user_id") or "", current_user)
 
@@ -1419,7 +1450,7 @@ def reconcile_pending_paypur_transactions_once() -> List[Dict[str, Any]]:
         ).fetchall()
 
     for row in pending_rows:
-        tx = dict(row)
+        tx = _provider_transaction(row)
         target_txn_id = tx.get("txn_id") or tx.get("order_id")
         if not target_txn_id:
             continue
@@ -1649,7 +1680,7 @@ async def admin_reconcile_paypur_transaction(
         tx_row = c.execute("SELECT * FROM paypur_transactions WHERE txn_id=? OR order_id=?", (txn_id, txn_id)).fetchone()
         if not tx_row:
             raise HTTPException(status_code=404, detail="Transaction not found.")
-        tx = dict(tx_row)
+        tx = _provider_transaction(tx_row)
 
     target_txn_id = tx.get("txn_id") or tx.get("order_id")
     status_res = _verify_paypur_merchant_status(target_txn_id, api_key, base_url)
