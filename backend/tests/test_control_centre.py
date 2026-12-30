@@ -317,3 +317,16 @@ def test_calendar_schedule_saved_and_validated(admin_client):
     assert result.status_code==200
     assert result.json()["current"]["mode"]=="auto"
     assert result.json()["current"]["windows"]==payload["windows"]
+
+
+def test_seasonal_presets_keep_business_focus(admin_client):
+    path = "/api/v1/admin/branding/appearance"
+    version = admin_client.get(path).json()["version"]
+    for preset in ("summer", "monsoon", "winter"):
+        result = admin_client.put(path, json=dict(action="publish", version=version,
+                                  primary="#143266", accent="#015add", layout="packages", preset=preset))
+        assert result.status_code == 200
+        version = result.json()["version"]
+        brand = admin_client.get("/api/v1/admin/branding/public").json()["branding"]["website_appearance"]
+        assert (brand["preset"], brand["layout"]) == (preset, "packages")
+    assert admin_client.put(path, json={"action":"restore", "version":version}).json()["current"]["preset"] == "monsoon"

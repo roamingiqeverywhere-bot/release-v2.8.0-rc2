@@ -107,6 +107,7 @@ function applyWebsiteFeatureFlags(b){
  document.querySelectorAll("[data-hotel-discovery-link]").forEach(el=>el.classList.toggle("d-none",b.website_hotel_discovery_enabled!==true));
  window.ROAMINGIQ_FEATURES={bus:false,stays:false,train:false,flights:false,hotels:false,hostels:false};
  const hide=(selector,visible)=>{const el=$(selector);if(el)el.classList.toggle("d-none",!visible)};
+ if($("#seasonalTrips"))$("#seasonalTrips").hidden=!sectionOn("explore")||!showSearch||b.website_appearance?.seasonal===false;
  hide("#trips",showPackages);hide("#travel-services",showActivities);hide("#ai-planner",showAi);hide("#itinerary-plans",sectionOn("itinerary_plans"));hide("#tripSearchForm",showSearch);
  state.hideGroup=state.services?.group===false||!enabled("website_group_packages_enabled",true);
  state.hidePackages=!showPackages;
@@ -146,7 +147,7 @@ function shareMeta(title,kind,item){
  }
  return ()=>{detailSEO=active;document.title=previous;fields.forEach(([attr,value],el)=>el.setAttribute(attr,value))};
 }
-function setBranding(b){state.branding=b||{};applyWebsiteFeatureFlags(state.branding);const root=document.documentElement;const map={primary_color_hex:"--ri-orange",secondary_color_hex:"--ri-teal",background_color_hex:"--ri-ink",card_color_hex:"--ri-card"};Object.keys(map).forEach(k=>{if(/^#[0-9a-f]{6}$/i.test(b[k]||""))root.style.setProperty(map[k],b[k])});if(b.brand_name){$$("[data-brand-name]").forEach(el=>el.innerHTML=esc(b.brand_name).replace(/IQ$/,'<span class="brand-iq">IQ</span>')+'<small>TRAVEL, YOUR WAY</small>');if(!detailSEO)document.title=b.brand_name+" — "+(b.tagline||"Travel Smarter. Explore More.")}if(b.hero_title)$("#heroTitle").innerHTML=esc(b.hero_title).replace(/\n/g,"<br>");if(b.hero_subtitle)$("#heroSubtitle").textContent=b.hero_subtitle;if(b.hero_banner_url) $(".hero-photo").style.backgroundImage="url("+JSON.stringify(b.hero_banner_url)+")";if(b.contact_email)$("#supportEmail").textContent=b.contact_email;if(b.contact_phone)$("#supportPhone").textContent=b.contact_phone;if(!detailSEO&&b.website_meta_title)document.title=b.website_meta_title;if(!detailSEO&&b.website_meta_description){const meta=document.querySelector('meta[name="description"]');if(meta)meta.content=b.website_meta_description}if(b.main_logo_url){$$(".brand-mark").forEach(el=>{el.innerHTML='<img alt="" src="'+esc(b.main_logo_url)+'" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">';})}window.RIAppearance?.setHeroBase();window.RIAppearance?.apply(b?.website_appearance);}
+function setBranding(b){state.branding=b||{};applyWebsiteFeatureFlags(state.branding);const root=document.documentElement;const map={primary_color_hex:"--ri-orange",secondary_color_hex:"--ri-teal",background_color_hex:"--ri-ink",card_color_hex:"--ri-card"};Object.keys(map).forEach(k=>{if(/^#[0-9a-f]{6}$/i.test(b[k]||""))root.style.setProperty(map[k],b[k])});if(b.brand_name){$$("[data-brand-name]").forEach(el=>el.innerHTML=esc(b.brand_name).replace(/IQ$/,'<span class="brand-iq">IQ</span>')+'<small>TRAVEL, YOUR WAY</small>');if(!detailSEO)document.title=b.brand_name+" — "+(b.tagline||"Travel Smarter. Explore More.")}if(b.hero_title)$("#heroTitle").innerHTML=esc(b.hero_title).replace(/\n/g,"<br>");if(b.hero_subtitle)$("#heroSubtitle").textContent=b.hero_subtitle;if(b.hero_banner_url) $(".hero-photo").style.backgroundImage="url("+JSON.stringify(b.hero_banner_url)+")";if(b.contact_email)$("#supportEmail").textContent=b.contact_email;if(b.contact_phone)$("#supportPhone").textContent=b.contact_phone;if(!detailSEO&&b.website_meta_title)document.title=b.website_meta_title;if(!detailSEO&&b.website_meta_description){const meta=document.querySelector('meta[name="description"]');if(meta)meta.content=b.website_meta_description}if(b.main_logo_url){$$(".brand-mark").forEach(el=>{el.innerHTML='<img alt="" src="'+esc(b.main_logo_url)+'" style="width:100%;height:100%;object-fit:contain;border-radius:inherit">';})}window.RIAppearance?.setHeroBase(b);window.RIAppearance?.apply(b?.website_appearance);}
 let brandingVersion=0;
 async function loadBranding(){
  const version=++brandingVersion,first=window.riFirstBranding;
@@ -483,17 +484,17 @@ function matchesGuide(d,q){
  return [d.name,d.city,d.state,d.district,d.location_label,d.country].some(x=>String(x||"").toLowerCase().includes(q.toLowerCase()));
 }
 let pendingCitySearch=null;
-function warmGuides(){
+function warmGuides(seasons=false){
  if(guideRequest)return guideRequest;
  const pageSize=100, pages=new Map();
  const read=async page=>{
-  const response=await api("/destinations/catalog?page="+page+"&limit=100&view=web",{auth:false});
+  const response=await api("/destinations/catalog?page="+page+"&limit=100"+(seasons?"":"&view=web"),{auth:false});
   const rows=Array.isArray(response)?response:response.destinations||response.items;
   if(!Array.isArray(rows))throw new Error("Invalid catalogue");
   pages.set(page,rows);
   const ordered=[...pages.keys()].sort((a,b)=>a-b).flatMap(key=>pages.get(key));
   guideIndex=[...new Map(ordered.filter(d=>d.id).map(d=>[d.id,d])).values()];
-  renderExploreDestinations(guideIndex);refreshPassSelector();window.RIAppearance?.setCatalogue(guideIndex);
+  renderExploreDestinations(guideIndex);refreshPassSelector();
   pendingCitySearch?.();
   return Number(response.total||0);
  };
@@ -2212,7 +2213,9 @@ function init(){
   initEvents();openPaidDestinationGuide(params.get("guide"),params.get("place")||"Destination");return;
  }
  if(params.get("destination"))$("#aiDestination").value=params.get("destination").slice(0,120);
- const catalogueReady=warmGuides();
+ const catalogueReady=warmGuides(true);
+ const seasonFeed=()=>warmGuides(true).then(rows=>window.RISeasons?.load(rows,seasonFeed));
+ catalogueReady.then(rows=>window.RISeasons?.load(rows,seasonFeed));
  const initialPackages=loadPackages();
  if(!CFG.previewMode&&params.get("package"))initialPackages.then(()=>{
  const id=params.get("package");

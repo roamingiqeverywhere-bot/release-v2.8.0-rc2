@@ -163,4 +163,73 @@ body #cookieConsent button{min-height:44px;flex-shrink:0}
 .brand-mark{position:relative;overflow:visible!important}.festival-logo{position:absolute!important;width:65%;height:auto;right:-13%;top:-27%;pointer-events:none;z-index:3;filter:drop-shadow(0 2px 2px #0003)}.festival-emblem{display:grid;place-items:center;background:#fff3d9;color:var(--theme-brand);border-radius:50%;width:48%;aspect-ratio:1}.festival-emblem svg{width:85%;height:85%}
 .festival-snow{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}.festival-snow i{position:absolute;left:var(--x);top:-8px;width:5px;height:5px;border-radius:50%;background:#fff;opacity:.7;animation:ri-snow var(--speed) linear var(--delay) infinite}@keyframes ri-snow{to{transform:translate(20px,85vh);opacity:.15}}
 @media(prefers-reduced-motion:reduce){.festival-snow i{animation:none;display:none}}
-.seasonal-journeys{padding-block:28px;color:#172e32}.season-head{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.season-head small{font-weight:750;color:var(--theme-brand);letter-spacing:.09em}.season-tabs{display:flex;gap:6px;flex-wrap:wrap}.season-tabs button{border:1px solid #ddd;background:white;border-radius:30px;padding:9px 15px}.season-tabs button[aria-pressed=true]{background:var(--theme-brand);color:var(--theme-onbrand)}.season-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px}.season-card{display:block;border:1px solid #e4ddd2;border-radius:18px;background:#fff;overflow:hidden;text-decoration:none;color:#172e32}.season-card img{width:100%;height:120px;object-fit:cover}.season-card>div{padding:14px;display:grid;gap:4px}.season-card span{font-size:.78rem;color:var(--theme-brand)}.season-note{font-size:.85rem;margin-top:10px}.campaign-control textarea{width:100%;max-width:100%;border:1px solid #ddd;border-radius:10px;padding:8px}
+/* Festive and seasonal mastheads */
+html[data-appearance=christmas] body #home .hero-photo{background:radial-gradient(ellipse at 80% 50%,#164e47,#071e27 70%)!important}
+html[data-appearance=christmas] body #home .hero-shade{background:url(christmas.svg) right center/50% auto no-repeat!important}
+html[data-appearance=christmas] body #home .hero-content #heroTitle em{color:#ffda91!important}
+html[data-appearance=christmas] body #home .hero-content .row>div{max-width:62%}
+html[data-appearance=christmas] body #home .light-eyebrow{border-color:#ffe4ad!important;color:#ffe4ad!important;background:#8d2136!important}
+html[data-appearance=summer] body #home .hero-shade{background:linear-gradient(95deg,#552709ed,#17364188 66%,#f7ab3944)!important}
+html[data-appearance=monsoon] body #home .hero-shade{background:repeating-linear-gradient(108deg,transparent 0 26px,#dcfff812 27px,transparent 28px 46px),linear-gradient(100deg,#072c2cf7,#18474199 75%,#1b41546b)!important}
+html[data-appearance=winter] body #home .hero-shade{background:linear-gradient(112deg,#0b2448fa,#1c3a55ad 60%,#a1dcf440)!important}
+html:is([data-appearance=winter],[data-appearance=monsoon]){--hero-tone:#a4f3ea}
+#seasonalTrips{--pick:#1a4c74;--mist:#edf5fb;padding-block:clamp(24px,4vw,54px);scroll-margin-top:90px}
+#seasonalTrips[data-travel=monsoon]{--pick:#07594d;--mist:#e5f5ec}
+#seasonalTrips[data-travel=summer]{--pick:#993b14;--mist:#fff0d9}
+.weather-head,.weather-filter,.weather-filter [role=group]{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.weather-head{justify-content:space-between}
+.weather-label{color:var(--pick);font-size:.73rem;font-weight:800;letter-spacing:.15em}
+#seasonalTrips h2{font-size:clamp(1.6rem,3vw,2.5rem);margin:.35em 0;letter-spacing:-.045em}
+#seasonalTrips :is(button,select){min-height:44px;padding:9px 14px;font-weight:700;font-size:.91rem;background:var(--mist);color:var(--pick);border:1px solid transparent;border-radius:14px}
+#seasonalTrips select{background:white;border-color:#abc0c4}
+#seasonalTrips button[aria-pressed=true]{background:var(--pick)!important;color:white!important;border-color:var(--pick)!important}
+.weather-status{font-size:.9rem;color:#445566;margin:10px 0 20px}
+.weather-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.weather-card{display:flex;flex-direction:column;background:white;box-shadow:0 8px 26px #0e24340c;border:1px solid var(--edge);border-radius:18px;overflow:hidden;overflow-wrap:anywhere}
+.weather-link{display:block;color:#193447;text-decoration:none;flex:1}
+.weather-image{position:relative;display:grid;place-items:center;aspect-ratio:1.6;background:var(--mist);color:var(--pick);font-size:13px}
+.weather-image img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.weather-body{padding:15px}
+.weather-body small{color:#526372}
+#seasonalTrips h3{font-size:1.15rem;line-height:1.25;margin:5px 0 10px}
+.weather-when,.weather-action{color:var(--pick);font-size:.86rem;font-weight:700}
+.weather-action{display:block;margin-top:12px}
+.weather-credit{color:#4a6370;font-size:.78rem;padding:0 15px 10px}
+.weather-credit summary{padding-block:8px}
+.weather-credit a{color:var(--pick);text-decoration:underline}
+.weather-link:focus-visible{outline-offset:-4px!important}
+.weather-more,.weather-retry{margin-top:18px}
+@media(max-width:991px){
+ .weather-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ html[data-appearance=christmas] body #home .hero-content .row>div{max-width:100%}
+ html[data-appearance=christmas] body #home .hero-shade{background-position:right -24px top 4px!important;background-size:clamp(140px,38vw,195px) auto!important}
+ html[data-appearance=christmas] body #home .hero-content{text-align:left}
+ html[data-appearance=christmas] body #home .light-eyebrow{margin-bottom:42px}
+}
+@media(max-width:575px){
+ .weather-filter,.weather-filter [role=group]{width:100%;gap:6px}
+ #seasonalTrips .weather-filter button{flex:1;padding:6px 1px;font-size:.79rem}
+ .weather-filter i{display:block}
+ .weather-body{padding:10px}
+ .weather-credit{padding-inline:10px}
+ .weather-body small,.weather-when{font-size:.75rem}
+ #seasonalTrips h3{font-size:1rem}
+}
+/* The ornaments belong to the web brand, never the installed application. */
+html[data-appearance] :is(.hotel-head .brand,.g-brand,.brand-mark){position:relative;overflow:visible!important}
+html[data-appearance=christmas] .brand-mark .festival-logo{width:96%;right:10%;top:-34%;transform:rotate(-14deg)}
+html[data-appearance] :is(.hotel-head .brand,.g-brand) .festival-logo{width:27px;right:auto;left:-8px;top:-15px}
+html[data-appearance] .brand-mark .festival-kite{width:76%;right:-27%;top:-42%;transform:rotate(16deg)}
+html[data-appearance] .brand-mark .festival-year,html[data-appearance] :is(.hotel-head .brand,.g-brand) .festival-year{
+ display:block;background:#ffda86;color:#132541!important;padding:2px 4px;width:auto;border-radius:7px;
+ font:900 10px/1.15 system-ui;letter-spacing:.04em;right:-12%;top:-26%;transform:rotate(-7deg)
+}
+body>.festival-snow{position:fixed;z-index:1036;contain:strict;pointer-events:none;user-select:none}
+.festival-snow i{width:var(--size);height:var(--size);opacity:.82;box-shadow:0 0 4px #b9d6e3;animation-name:holiday-fall}
+@keyframes holiday-fall{0%{transform:translate(-12px,-8px)}50%{transform:translate(15px,52vh)}100%{transform:translate(-6px,106vh)}}
+body.modal-open>.festival-snow,body:has(input:focus,textarea:focus)>.festival-snow{visibility:hidden}
+@media(prefers-reduced-motion:reduce),print{.festival-snow{display:none!important}}
+html[data-appearance=newyear] body #home .hero-shade{background:radial-gradient(ellipse at top right,#94437b77,transparent 45%),linear-gradient(100deg,#081435f7,#121346aa)!important}
+html[data-appearance=newyear] body #home .hero-content #heroTitle em{color:#ffda86!important}
+html[data-appearance=sankranti] body #home .hero-shade{background:linear-gradient(115deg,#073549f5,#0f485bb8 52%,#db7a3029)!important}
+#seasonalTrips .season-plan{display:flex;align-items:center;margin:0 10px 9px;min-height:44px;justify-content:center;text-align:center;background:var(--mist);color:var(--pick);font-size:.82rem;font-weight:700;border-radius:10px}
