@@ -1,0 +1,18 @@
+name: Faster Pass Checkout Verification
+on:
+  push:
+    branches: [verify/faster-pass-checkout-f64dbb2]
+    paths: [".github/workflows/verify-faster-pass-only.yml"]
+permissions:
+  contents: read
+jobs:
+  website-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check website/assets/js/app.js
+      - run: node --test website/assets/js/*.test.mjs
