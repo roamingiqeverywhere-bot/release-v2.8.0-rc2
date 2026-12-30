@@ -1507,7 +1507,7 @@ async def run_paypur_background_reconciliation():
     while True:
         try:
             await asyncio.sleep(60)
-            reconcile_pending_paypur_transactions_once()
+            await asyncio.to_thread(reconcile_pending_paypur_transactions_once)
         except asyncio.CancelledError:
             break
         except Exception as exc:
@@ -1698,7 +1698,7 @@ async def admin_reconcile_paypur_transaction(
         tx = _provider_transaction(tx_row)
 
     target_txn_id = tx.get("txn_id") or tx.get("order_id")
-    status_res = _verify_paypur_merchant_status(target_txn_id, api_key, base_url)
+    status_res = await asyncio.to_thread(_verify_paypur_merchant_status, target_txn_id, api_key, base_url)
     is_ok, reason_msg = _merchant_status_matches_tx(status_res, tx)
 
     if is_ok:
