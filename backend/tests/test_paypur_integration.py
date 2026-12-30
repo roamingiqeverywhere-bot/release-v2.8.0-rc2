@@ -58,6 +58,40 @@ class DummyRequest:
         return self._form
 
 
+class TestPayPurCallbackParsing(unittest.IsolatedAsyncioTestCase):
+    class JSONRequest(DummyRequest):
+        async def body(self):
+            return self.raw
+
+    async def test_signed_amount_text_survives_json(self):
+        for amount in ("99", "99.00", "99.50", "99.000000000000001"):
+            sig = paypur_mod.calculate_paypur_callback_signature("t", "o", "paid", amount, "fixture")
+            req = self.JSONRequest({})
+            req.raw = ('{"order_id":"o","txn_id":"t","status":"paid","amount":'
+                       + amount + ',"signature":"' + sig + '"}').encode()
+            data = await paypur_mod._read_paypur_callback(req)
+            self.assertEqual(data["amount"], amount)
+            self.assertEqual(data["signature"], paypur_mod.calculate_paypur_callback_signature(
+                data["txn_id"], data["order_id"], data["status"], data["amount"], "fixture"))
+
+    async def test_reject_invalid_json_fields(self):
+        for raw in (b'[]', b'{', b'{"signature":"x","amount":false}',
+                    b'{"signature":"x","order_id":[]}', b'{"signature":"x","amount":NaN}'):
+            req = self.JSONRequest({})
+            req.raw = raw
+            with self.assertRaises(HTTPException) as exc:
+                await paypur_mod._read_paypur_callback(req)
+            self.assertEqual(exc.exception.status_code, 400)
+
+    async def test_existing_form_and_query(self):
+        values = {"amount": "99.00", "signature": "abc"}
+        self.assertEqual(await paypur_mod._read_paypur_callback(DummyRequest(values)), values)
+        req = self.JSONRequest({})
+        req.raw = b""
+        req.query_params = values
+        self.assertEqual(await paypur_mod._read_paypur_callback(req), values)
+
+
 class _FakeHttpResponse:
     def __init__(self, payload: dict):
         self._bytes = json.dumps(payload).encode("utf-8")

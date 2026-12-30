@@ -1,4 +1,5 @@
 import asyncio
+from decimal import Decimal, InvalidOperation
 import threading
 import hashlib
 import hmac
@@ -985,9 +986,10 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
 
         # 2. Amount Validation
         try:
-            received_amount = float(amount_str)
-            expected_amount = float(tx.get("amount_inr") or 0.0)
-            if not __import__("math").isfinite(received_amount) or not __import__("math").isfinite(expected_amount) or received_amount != expected_amount:
+            received_amount = Decimal(amount_str)
+            expected_amount = Decimal(str(tx.get("amount_inr")))
+            if (not received_amount.is_finite() or not expected_amount.is_finite()
+                    or received_amount <= 0 or received_amount != expected_amount):
                 audits.callback(log_security_event, "PAYPUR_CALLBACK_REJECTED_AMOUNT_MISMATCH", None, "PAYPUR_CALLBACK", "REJECTED",
                                    f"Rejected callback amount for order_id={order_id}", target_resource_id=order_id)
                 return {
@@ -995,7 +997,7 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                     "reason": f"Amount mismatch: expected {expected_amount}, got {received_amount}",
                     "order_id": order_id,
                 }
-        except Exception:
+        except (InvalidOperation, TypeError, ValueError):
             return {
                 "status": "AMOUNT_MISMATCH",
                 "reason": "Invalid amount format in callback payload.",
@@ -1208,17 +1210,30 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
         }
 
 
+async def _read_paypur_callback(request: Request) -> dict:
+    """Keep numeric tokens unchanged because the signature covers the amount text."""
+    data = dict(await request.form())
+    if not data:
+        raw = await request.body()
+        if raw.strip():
+            try:
+                data = json.loads(raw, parse_int=str, parse_float=str)
+            except (ValueError, RecursionError):
+                raise HTTPException(status_code=400, detail="Invalid PayPur JSON.") from None
+        else:
+            data = dict(request.query_params)
+    fields = ("order_id", "txn_id", "status", "amount", "signature", "booking_id")
+    if not isinstance(data, dict) or any(
+        data.get(k) is not None and not isinstance(data[k], str) for k in fields
+    ) or not (data.get("signature") or "").isascii():
+        raise HTTPException(status_code=400, detail="Invalid PayPur callback fields.")
+    return data
+
+
 @router.post("/payments/paypur/callback")
 async def paypur_callback_post(request: Request):
     """POST callback handler for PayPur redirects."""
-    form = await request.form()
-    data = dict(form)
-    if not data:
-        try:
-            data = await request.json()
-        except Exception:
-            data = dict(request.query_params)
-
+    data = await _read_paypur_callback(request)
     result = await asyncio.to_thread(_process_paypur_settlement, data)
     is_success = result.get("status") == "SUCCESS"
     order_id = str(result.get("order_id") or "")
