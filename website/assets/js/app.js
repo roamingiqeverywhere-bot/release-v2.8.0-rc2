@@ -809,7 +809,7 @@ async function startBooking(id){
  const itineraryBlock=itinerary.replace('<section class="package-detail-section"><h6>Day-by-day journey</h6>','<section class="package-detail-section" id="riItinerary"><h6>Day-by-day journey</h6>');
  const inclusionBlock=inclusions.replace('<section class="package-detail-section"><h6>What is included</h6>','<section class="package-detail-section" id="riInclusions"><h6>What is included</h6>');
  const policyBlock=terms.replace('<section class="package-detail-section"><h6>Important trip terms</h6>','<section class="package-detail-section" id="riPolicy"><h6>Important trip terms</h6>');
- $("#packageDetailContent").innerHTML='<div class="package-detail-hero"><div class="package-detail-cover"><img src="'+esc(p.cover_image_url||"")+'" alt="'+esc(p.title||"Package cover")+'" onerror="this.style.display=\'none\'"></div><div class="package-detail-overview"><div class="package-detail-kicker">'+esc(p.category||"CURATED JOURNEY")+' · '+esc(p.destination||"India")+'</div><h5>'+esc(p.title)+'</h5><p>'+esc(p.description||"A curated RoamingIQ travel package.")+'</p><div class="package-detail-price">'+money(price)+' <small>per traveller</small></div><div class="package-detail-facts"><span><i class="bi bi-calendar3"></i>'+esc(p.duration_days||"Flexible")+' days / '+esc(p.duration_nights??"")+' nights</span><span><i class="bi bi-people"></i>'+(Number(p.max_group_size)>1?"Up to "+Number(p.max_group_size)+" travellers":"Flexible group size")+'</span><span><i class="bi bi-calendar-check"></i>'+esc(dateLabel)+'</span></div></div></div>'+highlights+departureCards+'<div class="package-detail-columns">'+inclusionBlock+exclusions+'</div>'+itineraryBlock+packageDetailFaqs(p)+policyBlock+cancellation+'<section class="package-detail-section" id="riReviews"><h6>Traveller reviews</h6><p>Verified traveller reviews will appear here when available.</p></section><div class="package-request-note"><i class="bi bi-info-circle"></i><span>Your reservation is recorded against live package capacity and held for up to 30 minutes. It is pending RoamingIQ confirmation; online payment is currently disabled, so no payment is collected here.</span></div>'+enquiryCta;
+ $("#packageDetailContent").innerHTML='<div class="package-detail-hero"><div class="package-detail-cover"><img src="'+esc(p.cover_image_url||"")+'" alt="'+esc(p.title||"Package cover")+'" onerror="this.style.display=\'none\'"></div><div class="package-detail-overview"><div class="package-detail-kicker">'+esc(p.category||"CURATED JOURNEY")+' · '+esc(p.destination||"India")+'</div><h5>'+esc(p.title)+'</h5><p>'+esc(p.description||"A curated RoamingIQ travel package.")+'</p><div class="package-detail-price">'+money(price)+' <small>per traveller</small></div><div class="package-detail-facts"><span><i class="bi bi-calendar3"></i>'+esc(p.duration_days||"Flexible")+' days / '+esc(p.duration_nights??"")+' nights</span><span><i class="bi bi-people"></i>'+(Number(p.max_group_size)>1?"Up to "+Number(p.max_group_size)+" travellers":"Flexible group size")+'</span><span><i class="bi bi-calendar-check"></i>'+esc(dateLabel)+'</span></div></div></div>'+highlights+departureCards+'<div class="package-detail-columns">'+inclusionBlock+exclusions+'</div>'+itineraryBlock+packageDetailFaqs(p)+policyBlock+cancellation+'<section class="package-detail-section" id="riReviews"><h6>Traveller reviews</h6><p>Verified traveller reviews will appear here when available.</p></section><div class="package-request-note"><i class="bi bi-info-circle"></i><span>Your reservation is recorded against live package capacity and held for up to 30 minutes. We check payment availability before you reserve. An unpaid reservation does not confirm a ticket.</span></div>'+enquiryCta;
  syncPackageSectionLinks();
  if($("#activitySessions")){$("#activitySessions").hidden=true;$("#activitySession").disabled=true;}
  $("#bookingForm [name=package_id]").value=p.id;
@@ -961,6 +961,10 @@ function loadRazorpay(){
  return checkoutScript;
 }
 const customerPost=(path,body)=>api(path,{method:"POST",customerSession:true,body:JSON.stringify(body)});
+function checkBookingPrice(booking,expected){
+ if(!Number.isSafeInteger(expected)||expected<=0||booking.amount_paid_inr!==expected)
+  throw new Error("The price changed. Review the saved reservation in My bookings before paying.");
+}
 async function checkoutBooking(id,expected){
  if(state.paymentReadiness?.gateway==="PAYPUR"&&state.paymentReadiness.mode==="ACTIVE"&&state.paymentReadiness.checkout_enabled===true&&state.paymentReadiness.merchant_configured===true){
   const order=await customerPost("/payments/paypur/initiate",{booking_id:id});
@@ -1049,6 +1053,9 @@ async function submitBooking(e){
    bookingId=String(created.booking_id||created.id||"").trim();
    if(!bookingId)throw new Error("The booking was saved but no booking number was returned. Contact support before retrying.");
    form.dataset.bookingId=bookingId;
+   if(paymentReady){
+    form.dataset.serverAmount=String(created.amount_paid_inr);
+   }
   }
   if(!paymentReady){
    form.dataset.submitting="";form.dataset.bookingSubmitted="1";
@@ -1057,6 +1064,7 @@ async function submitBooking(e){
    $("#bookingStatus").className="small mt-3 text-success";
    return;
   }
+  checkBookingPrice({amount_paid_inr:Number(form.dataset.serverAmount)},unitPrice*count);
   if((await checkoutBooking(bookingId,unitPrice*count))?.redirecting)return;
   form.dataset.bookingSubmitted="1";
   submit.textContent="Payment verified";
@@ -1315,8 +1323,9 @@ async function startMembershipCheckout(planId){
   if(state.passOrder?.key!==key){
    const booking=await customerPost("/bookings",{category:"MEMBERSHIP",item_id:planId,sub_item_id:target?.id||"",item_title:plan.title,amount_paid_inr:plan.price_inr,guest_name:state.user.full_name||state.user.name||"Traveller",operator_id:"platform_roamingiq",date:localDateKey(),payment_mode:"UNPAID"});
    if(!booking.booking_id)throw new Error("Unable to confirm your pass order.");
-   state.passOrder={key,id:booking.booking_id};
+   state.passOrder={key,id:booking.booking_id,amount_paid_inr:booking.amount_paid_inr};
   }
+  checkBookingPrice(state.passOrder,plan.price_inr);
   if((await checkoutBooking(state.passOrder.id,plan.price_inr))?.redirecting)return;
   state.passOrder=null;status.textContent="Payment verified. View your pass in your account.";
  }catch(e){status.textContent=e.message}finally{state.buyingPass=false}

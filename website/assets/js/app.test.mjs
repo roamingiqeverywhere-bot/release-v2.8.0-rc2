@@ -566,3 +566,14 @@ test("saved payment checks readiness again and blocks double clicks without a ne
  assert.equal(calls.length,1);
  assert.match(btn.nextElementSibling.textContent,/expired/);
 });
+
+test("new reservations check the server price before opening PayPur",()=>{
+ const check=Function(source.slice(source.indexOf("function checkBookingPrice"),source.indexOf("async function checkoutBooking"))+";return checkBookingPrice")();
+ for(const price of [99,999,4999,10999,4499,500]){
+  check({amount_paid_inr:price},price);
+  for(const amount of [undefined,0,price+1,NaN])assert.throws(()=>check({amount_paid_inr:amount},price),/price changed/);
+ }
+ assert.match(source,/checkBookingPrice\(state.passOrder,plan.price_inr\);\s*if\(\(await checkoutBooking/);
+ assert.match(source,/checkBookingPrice\(.*serverAmount.*unitPrice\*count\);\s*if\(\(await checkoutBooking/);
+ assert.doesNotMatch(source,/online payment is currently disabled/);
+});
