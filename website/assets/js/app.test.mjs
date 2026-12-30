@@ -577,3 +577,18 @@ test("new reservations check the server price before opening PayPur",()=>{
  assert.match(source,/checkBookingPrice\(.*serverAmount.*unitPrice\*count\);\s*if\(\(await checkoutBooking/);
  assert.doesNotMatch(source,/online payment is currently disabled/);
 });
+
+
+test("pass checkout skips only fresh active readiness and retains price validation",async()=>{
+ const body=source.slice(source.indexOf("async function startMembershipCheckout"),source.indexOf("async function openCustomTripRequest"));
+ const run=new Function("state","$","loadPaymentReadiness","customerPost","checkBookingPrice","checkoutBooking","toast","localDateKey",body+";return startMembershipCheckout('plan_daily')");
+ const ready={gateway:"PAYPUR",mode:"ACTIVE",checkout_enabled:true,merchant_configured:true};
+ for(const [age,enabled,expectedChecks,allowed] of [[1000,true,0,true],[31000,true,1,true],[1000,false,1,false],[-1000,true,1,true]]){
+  const calls=[],status={};
+  const state={user:{user_id:"u"},token:"t",publicMembershipPlans:[{plan_id:"plan_daily",title:"Daily",price_inr:99,duration_days:1}],passDestination:{id:"goa",name:"Goa"},membershipCheckoutEnabled:enabled,paymentReady:true,paymentReadiness:ready,paymentReadyCheckedAt:Date.now()-age};
+  await run(state,()=>status,async()=>{calls.push("readiness");return allowed},async(path,payload)=>{calls.push("booking");assert.equal(payload.sub_item_id,"goa");return {booking_id:"bk",amount_paid_inr:99}},(booking,price)=>{calls.push("price");assert.equal(booking.amount_paid_inr,price)},async(id,price)=>{calls.push("checkout");assert.equal(id,"bk");assert.equal(price,99);return {redirecting:true}},()=>{},()=>"2026-12-31");
+  assert.equal(calls.filter(x=>x==="readiness").length,expectedChecks);
+  assert.deepEqual(calls.filter(x=>x!=="readiness"),allowed?["booking","price","checkout"]:[]);
+  assert.equal(state.buyingPass,false);
+ }
+});
