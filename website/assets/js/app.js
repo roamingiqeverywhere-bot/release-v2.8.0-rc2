@@ -1031,7 +1031,7 @@ function showMobileUpiChoice(order,expected){
    const p=await customerPost("/payments/paypur/refresh/"+encodeURIComponent(order.order_id),{});
    if(p.order_id!==order.order_id)throw Error("Payment reference mismatch.");
    if(p.status==="SUCCESS"&&p.verification_status==="VERIFIED"){
-    finished=true;status.textContent="Payment verified. Your booking is ready.";pay.hidden=true;qr.hidden=true;verify.hidden=true;
+    finished=true;status.textContent="Payment verified. Your booking is ready.";pay.remove();qr.remove();verify.hidden=true;
     close.textContent="View booking and invoice";
    }else{status.textContent="Payment verification pending. If paid, do not pay again."}
   }catch{status.textContent="Verification temporarily unavailable. If paid, do not pay again."}
@@ -1376,9 +1376,10 @@ async function startMembershipCheckout(planId){
  if(!state.user){state.pendingPassPlan=planId;authOpen();toast("Sign in or create an account before purchasing an itinerary pass.");return}
  if(state.buyingPass||!state.token)return;
  state.buyingPass=true;
+ status.textContent="Preparing your secure payment…";
  try{
   if(!await loadPaymentReadiness())throw new Error("Checkout is paused.");
-  if(target&&!window.confirm("Unlock "+target.name+" for "+money(plan.price_inr)+" for 24 hours?"))return;
+  if(target&&!window.confirm("Unlock "+target.name+" for "+money(plan.price_inr)+" for 24 hours?")){status.textContent="";return}
   const key=JSON.stringify([state.user.id||state.user.user_id,planId,plan.price_inr,plan.duration_days,target?.id||""]);
   if(state.passOrder?.key!==key){
    const booking=await customerPost("/bookings",{category:"MEMBERSHIP",item_id:planId,sub_item_id:target?.id||"",item_title:plan.title,amount_paid_inr:plan.price_inr,guest_name:state.user.full_name||state.user.name||"Traveller",operator_id:"platform_roamingiq",date:localDateKey(),payment_mode:"UNPAID"});
