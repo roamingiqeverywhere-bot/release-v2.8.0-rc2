@@ -44,6 +44,8 @@ def run_remote_smoke(base_url: str) -> int:
         ("GET /api/v1/activities", f"{base}/api/v1/activities", (200,)),
         ("GET /api/v1/community/posts", f"{base}/api/v1/community/posts", (200,)),
         ("GET /api/v1/payments/credentials-status", f"{base}/api/v1/payments/credentials-status", (200,)),
+        ("GET /api/v1/payments/paypur/readiness", f"{base}/api/v1/payments/paypur/readiness", (200,)),
+        ("GET /api/v1/payments/paypur/status (unauth blocked)", f"{base}/api/v1/payments/paypur/status/release-check", (401, 403)),
         ("GET /api/v1/support/threads (unauth blocked)", f"{base}/api/v1/support/threads", (401, 403)),
         ("GET /api/v1/ai/saved-trips (unauth blocked)", f"{base}/api/v1/ai/saved-trips", (401, 403)),
     ]
