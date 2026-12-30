@@ -43,7 +43,7 @@ class Settings:
         self.database_path: str = self.DATABASE_PATH
 
         self.OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "").strip()
-        self.OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-4.1-mini").strip()
+        self.OPENAI_MODEL: str = os.getenv("OPENAI_MODEL", "gpt-6-luna").strip()
 
         self.GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
         self.gemini_api_key: str = self.GEMINI_API_KEY
