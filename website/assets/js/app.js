@@ -967,6 +967,7 @@ function requestActivityEnquiry(id){
  }
 }
 async function loadPaymentReadiness(){
+ state.paymentReadyCheckedAt=0;
  state.paymentReady=false;
  state.paymentReadiness=null;
  if(CFG.previewMode)return false;
@@ -977,6 +978,7 @@ async function loadPaymentReadiness(){
   if(p.checkout_enabled!==true||p.merchant_configured!==true||p.mode!=="ACTIVE")return null;
   state.paymentReadiness=p;
   state.paymentReady=true;
+  state.paymentReadyCheckedAt=Date.now();
   return true;
  }catch(error){
   // Backends predating PayPur can only offer the explicit unpaid reservation flow.
@@ -1387,7 +1389,7 @@ async function loadPublicMembershipPlans(){
   retry.onclick=loadPublicMembershipPlans;box.append(retry);
  }
 }
-async function startMembershipCheckout(planId){
+async function startMembershipCheckout(planId,button=null){
  const plan=(state.publicMembershipPlans||[]).find(p=>String(p.plan_id)===String(planId));
  if(!plan)return;
  const status=$("#itineraryPlanStatus");
@@ -1396,20 +1398,27 @@ async function startMembershipCheckout(planId){
  if(!state.user){state.pendingPassPlan=planId;authOpen();toast("Sign in or create an account before purchasing an itinerary pass.");return}
  if(state.buyingPass||!state.token)return;
  state.buyingPass=true;
+ const originalLabel=button?.textContent;
+ if(button){button.disabled=true;button.textContent="Opening payment…";button.setAttribute("aria-busy","true");}
  status.textContent="Preparing your secure payment…";
  try{
-  if(!await loadPaymentReadiness())throw new Error("Checkout is paused.");
-  if(target&&!window.confirm("Unlock "+target.name+" for "+money(plan.price_inr)+" for 24 hours?")){status.textContent="";return;}
+  // The rendered card already states its exact price and destination. Reuse only
+  // a recent positive readiness response; initiation always revalidates server-side.
+  const checked=Number(state.paymentReadyCheckedAt||0),age=Date.now()-checked;
+  const recentlyReady=state.membershipCheckoutEnabled===true&&state.paymentReady===true&&state.paymentReadiness?.gateway==="PAYPUR"&&state.paymentReadiness.mode==="ACTIVE"&&state.paymentReadiness.checkout_enabled===true&&state.paymentReadiness.merchant_configured===true&&age>=0&&age<30000;
+  if(!recentlyReady&&!await loadPaymentReadiness())throw new Error("Checkout is paused.");
   const key=JSON.stringify([state.user.id||state.user.user_id,planId,plan.price_inr,plan.duration_days,target?.id||""]);
   if(state.passOrder?.key!==key){
+   status.textContent="Creating your reservation…";
    const booking=await customerPost("/bookings",{category:"MEMBERSHIP",item_id:planId,sub_item_id:target?.id||"",item_title:plan.title,amount_paid_inr:plan.price_inr,guest_name:state.user.full_name||state.user.name||"Traveller",operator_id:"platform_roamingiq",date:localDateKey(),payment_mode:"UNPAID"});
    if(!booking.booking_id)throw new Error("Unable to confirm your pass order.");
    state.passOrder={key,id:booking.booking_id,amount_paid_inr:booking.amount_paid_inr};
   }
+  status.textContent="Connecting to PayPur…";
   checkBookingPrice(state.passOrder,plan.price_inr);
   if((await checkoutBooking(state.passOrder.id,plan.price_inr))?.redirecting)return;
   state.passOrder=null;status.textContent="Payment verified. View your pass in your account.";
- }catch(e){status.textContent=e.message}finally{state.buyingPass=false}
+ }catch(e){status.textContent=e.message;toast(e.message||"Checkout unavailable. Check your booking before retrying.","error")}finally{state.buyingPass=false;if(button){button.disabled=state.membershipCheckoutEnabled!==true;button.textContent=originalLabel;button.removeAttribute("aria-busy");}}
 }
 async function openCustomTripRequest(){
  if(!state.user){authOpen();toast("Sign in to send a custom package request.");return}
@@ -2205,7 +2214,7 @@ function initEvents(){
  $("#membershipPlanForm")?.addEventListener("submit",saveMembershipPlan);
  $("#membershipPlanReset")?.addEventListener("click",resetMembershipPlanForm);
  $("#membershipGrantForm")?.addEventListener("submit",grantMembership);
- $("#itineraryPlanCards")?.addEventListener("click",e=>{const b=e.target.closest("[data-membership-plan]");if(b)startMembershipCheckout(b.dataset.membershipPlan)});
+ $("#itineraryPlanCards")?.addEventListener("click",e=>{const b=e.target.closest("[data-membership-plan]");if(b)startMembershipCheckout(b.dataset.membershipPlan,b)});
  document.addEventListener("click",e=>{
   
   const editPlan=e.target.closest("[data-edit-membership-plan]");if(editPlan){editMembershipPlan(editPlan.dataset.editMembershipPlan);return}
