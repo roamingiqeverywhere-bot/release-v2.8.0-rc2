@@ -14,7 +14,7 @@ logger = logging.getLogger("roamingiq.ai")
 
 AI_DEFAULTS = {
     "enabled": True, "primary_provider": "openai", "fallback_provider": "gemini",
-    "openai_model": "gpt-4.1-mini", "gemini_model": "gemini-1.5-flash",
+    "openai_model": getattr(settings, "OPENAI_MODEL", "") or "gpt-6-luna", "gemini_model": "gemini-1.5-flash",
     "temperature": 0.3, "max_output_tokens": 1200,
     "system_instructions": "You are RoamingIQ's travel assistant. Ground package names, prices, availability, and booking status in current backend data. Never invent inventory or confirm payments. Ask concise clarifying questions when essential details are missing."
 }
@@ -71,14 +71,18 @@ def _call_openai_grounded(prompt: str, config: Dict[str, Any]) -> Dict[str, Any]
     if not api_key:
         raise RuntimeError("OPENAI_API_KEY is not configured")
     body = {
-        "model": config.get("openai_model") or getattr(settings, "OPENAI_MODEL", "gpt-4.1-mini"),
+        "model": config.get("openai_model") or getattr(settings, "OPENAI_MODEL", "gpt-6-luna"),
         "messages": [
             {"role": "system", "content": str(config.get("system_instructions") or AI_DEFAULTS["system_instructions"])},
             {"role": "user", "content": prompt},
         ],
-        "temperature": float(config.get("temperature", 0.3)),
-        "max_tokens": int(config.get("max_output_tokens", 1200)),
+        "max_completion_tokens": max(128, min(8192, int(config.get("max_output_tokens", 1200)))),
+        "store": False,
     }
+    if str(body["model"]).startswith(("gpt-6", "gpt-5")):
+        body["reasoning_effort"] = "low"
+    elif not str(body["model"]).startswith(("o1", "o3", "o4")):
+        body["temperature"] = float(config.get("temperature", 0.3))
     req = urllib.request.Request(
         "https://api.openai.com/v1/chat/completions",
         data=json.dumps(body).encode("utf-8"),
