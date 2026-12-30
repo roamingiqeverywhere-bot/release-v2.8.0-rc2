@@ -158,6 +158,31 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(res["itinerary"]["days"]), 3)
         self.assertNotIn("unconfigured", str(res.get("notice") or "").lower())
 
+    async def test_conversation_preserves_followups_and_grounding(self):
+        from backend.app.services.ai_planner_service import AiChatRequest
+        from backend.app.services.destination_service import destination_service
+        from backend.app.core.db import connect
+        from unittest.mock import Mock
+        # Use a real published row from the isolated fixture catalogue.
+        seed_30_india_destinations()
+        with connect() as c:
+            row = c.execute("SELECT id,name FROM destinations WHERE status='PUBLISHED' AND is_published=1 LIMIT 1").fetchone()
+        self.assertIsNotNone(row)
+        request = AiChatRequest(message="Make it cheaper", history=[
+            {"role":"user", "content":"Plan a trip to " + row["name"]},
+            {"role":"assistant", "content":"Here is a three-day plan."},
+        ])
+        caller = Mock(return_value="Here is a revised budget itinerary.")
+        reply = await ai_planner_service.generate_chat_reply(request, user_id="chat_test", llm_caller=caller)
+        self.assertEqual(reply["source"], "ai")
+        self.assertIn("revised budget", reply["reply"])
+        kwargs = caller.call_args.kwargs
+        self.assertEqual(kwargs["prompt"], "Make it cheaper")
+        self.assertEqual(kwargs["history"][0]["role"], "user")
+        self.assertIn("Published catalogue evidence", kwargs["system_instruction"])
+        self.assertIn(row["name"], kwargs["system_instruction"])
+        self.assertFalse(kwargs["json_mode"])
+
     def test_daily_rate_limit_enforces_20_per_day(self):
         uid = "u_rl_daily_check"
         for i in range(20):
