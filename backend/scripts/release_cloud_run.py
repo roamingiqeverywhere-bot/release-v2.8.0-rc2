@@ -175,6 +175,25 @@ def verify_gateway(refs):
     return not test
 
 
+def verify_openai_access(name, version, model):
+    """Read existing secret in memory; model lookup does not generate tokens."""
+    from urllib.request import Request
+    from urllib.parse import quote
+    require(model and len(model) <= 120, "Invalid OpenAI model")
+    key = subprocess.check_output(["gcloud", "secrets", "versions", "access", version,
+                                   "--secret", name, "--project", PROJECT]).decode().strip()
+    require(bool(key), "OpenAI secret is empty")
+    request = Request("https://api.openai.com/v1/models/" + quote(model, safe=""),
+                      headers={"Authorization": "Bearer " + key})
+    try:
+        with urlopen(request, timeout=15) as response:
+            data = json.load(response)
+            require(data.get("id") == model, "Unexpected OpenAI model response")
+    except HTTPError as exc:
+        raise RuntimeError(f"OpenAI model lookup returned HTTP {exc.code}; review existing project access") from None
+    print("OpenAI model access verified:", model, "(no generated tokens)")
+
+
 def release(sha, source, bind=False, bind_paypur=False):
     # Operator attests merchant and settlement verification for this exact release.
     # Never combine activation with discovery or rotation of credentials.
@@ -248,6 +267,18 @@ def release(sha, source, bind=False, bind_paypur=False):
         options = ["--update-secrets", ",".join(f"{k}={n}:{v}" for k,(n,v) in refs.items())]
         for k,(name,version) in refs.items():
             expected[k] = {"name":k,"valueFrom":{"secretKeyRef":{"name":name,"key":version}}}
+    if os.getenv("ROAMINGIQ_REUSE_OPENAI_SECRET") == "1":
+        require(preserve_active and not bind and not bind_paypur and not approval,
+                "OpenAI secret reuse requires preserve-active mode")
+        refs = payment_bindings(env, ("OPENAI_API_KEY",))
+        name, version = refs["OPENAI_API_KEY"]
+        model_env = env.get("OPENAI_MODEL", {})
+        require("valueFrom" not in model_env, "Review secret-backed OpenAI model setting")
+        model = model_env.get("value") or "gpt-6-luna"
+        verify_openai_access(name, version, model)
+        options = ["--update-secrets", f"OPENAI_API_KEY={name}:{version}"]
+        expected["OPENAI_API_KEY"] = {"name":"OPENAI_API_KEY",
+                                     "valueFrom":{"secretKeyRef":{"name":name,"key":version}}}
     verify_source_bucket(before)
     tag = "verify-" + sha[:10] + "-" + os.urandom(3).hex()
     revision = SERVICE + "-" + tag
