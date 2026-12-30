@@ -1943,6 +1943,62 @@ async function ensureItineraryPass(){
   });
  }catch(err){console.warn("Unable to verify itinerary pass",err);return false}
 }
+let travelConversation=[],travelChatOwner="",travelChatGeneration=0,travelChatBusy=false;
+function resetTravelChat(){
+ travelChatGeneration++;travelConversation=[];travelChatOwner=state.token||"";travelChatBusy=false;
+ const messages=$("#travelChatMessages");if(messages){messages.replaceChildren();appendTravelChat("assistant","Hi! Tell me what kind of trip you want. You can give me a budget or just ask for ideas.");}
+ if($("#travelChatSend"))$("#travelChatSend").disabled=false;
+ if($("#travelChatStatus"))$("#travelChatStatus").textContent="";
+ if($("#travelChatPass"))$("#travelChatPass").hidden=true;
+ if($("#travelChatInput"))$("#travelChatInput").value="";
+}
+function appendTravelChat(role,content){
+ const log=$("#travelChatMessages");if(!log)return;
+ const entry=document.createElement("div");entry.className="rounded-3 p-3 "+(role==="user"?"border align-self-end":"bg-light align-self-start");
+ entry.style.maxWidth="100%";entry.style.whiteSpace="pre-wrap";
+ const label=document.createElement("strong");label.className="d-block mb-1 small";label.textContent=role==="user"?"You":"RoamingIQ";
+ const body=document.createElement("div");body.textContent=content;entry.append(label,body);log.append(entry);log.scrollTop=log.scrollHeight;
+}
+async function sendTravelChat(e){
+ e.preventDefault();
+ const input=$("#travelChatInput"),status=$("#travelChatStatus"),button=$("#travelChatSend"),pass=$("#travelChatPass");
+ const message=input.value.trim();
+ if(!message||travelChatBusy)return;
+ if(CFG.previewMode){status.textContent="Open the live website to chat.";return;}
+ if(!state.token||!state.user){authOpen();status.textContent="Sign in to continue your conversation.";return;}
+ if(travelChatOwner!==state.token){resetTravelChat();input.value=message;}
+ travelChatBusy=true;button.disabled=true;input.disabled=true;pass.hidden=true;status.textContent="Planning your trip…";
+ const generation=++travelChatGeneration,owner=state.token;
+ const history=travelConversation.slice(-12);
+ appendTravelChat("user",message);input.value="";
+ try{
+  const data=await api("/ai/chat",{method:"POST",customerSession:true,timeoutMs:40000,body:JSON.stringify({message,history})});
+  if(generation!==travelChatGeneration||state.token!==owner)return;
+  if(data.status!=="SUCCESS"||typeof data.reply!=="string"||!data.reply.trim())throw Error("No answer received. Please retry.");
+  appendTravelChat("assistant",data.reply);
+  travelConversation=[...history,{role:"user",content:message},{role:"assistant",content:data.reply.slice(0,4000)}].slice(-12);
+  status.textContent=data.source==="ai"?"":data.source==="ai_disabled"?"AI temporarily unavailable.":"Limited offline suggestions · live AI unavailable.";
+  if(data.source==="ai"&&Array.isArray(data.suggested_prompts)){
+   const host=$("#travelChatSuggestions");host.replaceChildren();
+   for(const suggestion of data.suggested_prompts.filter(x=>typeof x==="string"&&x.trim()).slice(0,3)){
+    const chip=document.createElement("button");chip.type="button";chip.className="btn btn-sm btn-outline-secondary";chip.dataset.travelChatPrompt=suggestion.slice(0,4000);chip.textContent=suggestion.slice(0,100);host.append(chip);
+   }
+  }
+ }catch(error){
+  if(generation!==travelChatGeneration||state.token!==owner)return;
+  input.value=message;
+  if(error.status===402){status.textContent="Conversation requires a catalogue-wide pass. Daily passes can use the detailed destination planner below.";pass.hidden=false;}
+  else if(error.status===401){status.textContent="Please sign in again.";authOpen();}
+  else status.textContent=error.message||"Unable to answer. Please retry.";
+ }finally{
+  if(generation===travelChatGeneration){travelChatBusy=false;button.disabled=false;input.disabled=false;}
+ }
+}
+function bindTravelChat(){
+ $("#travelChatForm")?.addEventListener("submit",sendTravelChat);
+ $("#travelChatReset")?.addEventListener("click",()=>{resetTravelChat();$("#travelChatInput").disabled=false;});
+ $("#travelChatSuggestions")?.addEventListener("click",e=>{const chip=e.target.closest("[data-travel-chat-prompt]");if(chip&&!travelChatBusy){$("#travelChatInput").value=chip.dataset.travelChatPrompt;$("#travelChatInput").focus();}});
+}
 async function generatePublicItinerary(e){
  e.preventDefault();if(!state.user){authOpen();toast("Sign in to create your personal itinerary.");return}
  const form=e.currentTarget,box=$("#publicAiResult"),button=$("#aiGenerateButton"),originalButton='<i class="bi bi-stars me-2"></i>Create my itinerary';
@@ -1953,7 +2009,7 @@ async function generatePublicItinerary(e){
   if(!p.destination)throw new Error("Enter a destination before creating your itinerary.");
   button.innerHTML='<span class="spinner-border spinner-border-sm me-2"></span>Creating your itinerary…';
   box.innerHTML='<div class="text-center py-5" role="status"><div class="spinner-border text-warning"></div><p class="text-muted mt-3">Building your day-by-day route and budget. This can take a little while…</p></div>';
-  const generation=api("/ai/itinerary",{method:"POST",body:JSON.stringify(p)}),timeout=new Promise((_,reject)=>setTimeout(()=>reject(new Error("Itinerary generation took too long. Please retry; the request is not confirmed as saved.")),55000));
+  const generation=api("/ai/itinerary",{method:"POST",customerSession:true,body:JSON.stringify(p)}),timeout=new Promise((_,reject)=>setTimeout(()=>reject(new Error("Itinerary generation took too long. Please retry; the request is not confirmed as saved.")),55000));
   const d=await Promise.race([generation,timeout]),it=d.itinerary||d.payload||d;state.publicItinerary=it;
   const first=f.get("start_date"),dayLabel=i=>{if(!first)return "";const dt=new Date(first+"T12:00:00");dt.setDate(dt.getDate()+i);return " · "+dt.toLocaleDateString("en-IN",{day:"numeric",month:"short"})};const days=Array.isArray(it.days)?it.days:[];
   if(!days.length)throw new Error("The itinerary service returned no day-by-day plan. Please retry.");
@@ -2163,6 +2219,7 @@ function initOperatorEvents(){
  $("#operatorLoginForm")?.addEventListener("submit",operatorLogin);$("#operatorLogout")?.addEventListener("click",()=>{state.operatorToken="";localStorage.removeItem("ri_operator_token");$("#operatorDashboard").classList.add("d-none");$("#operatorLoginView").classList.remove("d-none")});$("#operatorRefresh")?.addEventListener("click",()=>loadOperatorDashboard().catch(e=>toast(e.message,"error")));$("#operatorPackageServiceRefresh")?.addEventListener("click",()=>loadOperatorPackageServices());$("#operatorPackageServices")?.addEventListener("submit",e=>{const f=e.target.closest(".operator-package-service");if(f){e.preventDefault();saveOperatorPackageService(f,false)}});$("#operatorPackageServices")?.addEventListener("click",e=>{const b=e.target.closest("[data-confirm-package-service]");if(b){const f=b.closest(".operator-package-service");if(f)saveOperatorPackageService(f,true)}});$("#operatorBookings")?.addEventListener("click",e=>{const n=e.target.closest("[data-operator-notes]");if(n){editOperatorBookingNotes(n.dataset.operatorNotes,n.dataset.currentNotes);return}const b=e.target.closest("[data-operator-action]");if(b)operatorAction(b.dataset.bookingId,b.dataset.operatorAction)});$("#operatorInventory")?.addEventListener("click",e=>{const b=e.target.closest("[data-operator-edit]");if(b)editOperatorListing(b.dataset.operatorEdit,b.dataset.operatorId)});$("#operatorInventory")?.addEventListener("submit",saveOperatorInventory);$("#operatorInventory")?.addEventListener("submit",submitOperatorListing);$("#operatorProfile")?.addEventListener("submit",saveOperatorProfile);
 }
 function initEvents(){
+ bindTravelChat();
  bindImageUploads();
  $("#openSitePreview")?.addEventListener("click",event=>{
   const frame=$("#adminWebsiteFrame"),holder=frame.parentElement;
