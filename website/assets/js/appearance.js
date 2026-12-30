@@ -86,7 +86,7 @@ const layouts={
  balanced:["Balanced","Standard section order"],
  packages:["Packages first","Lead with tours and departures","#trips","#trips"],
  activities:["Activities first","Lead with experiences and activities","#travel-services","#travel-services"],
- hotels:["Hotels first","Highlight Hotel Finder when enabled. Pass rules still apply.","section[data-hotel-discovery-link]","/hotels/"],
+ hotels:["Hotels first","Highlight free standalone Hotel Finder when enabled.","section[data-hotel-discovery-link]","/hotels/"],
  planner:["AI Planner first","Bring the planning form forward","#ai-planner","#ai-planner"],
  passes:["Passes first","Lead with itinerary pass options","#itinerary-plans","#itinerary-plans"],
  ads:["Advertising focus","Promote the existing home, package and footer ad positions. Ads still require configuration and applicable consent."]
