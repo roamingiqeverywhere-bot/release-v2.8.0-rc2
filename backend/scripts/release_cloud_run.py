@@ -46,7 +46,7 @@ def check_directory(url, branding):
         require(exc.code in (401, 403), "Unexpected unauthenticated hotel discovery state")
 
 
-def check(url, revision, bind=False):
+def check(url, revision, bind=False, bind_paypur=False):
     def get(path):
         with urlopen(url + path, timeout=15) as response:
             return json.load(response)
@@ -62,6 +62,11 @@ def check(url, revision, bind=False):
             "Expected paused Razorpay checkout")
     if bind:
         require(status.get("merchant_configured") is True, "Missing Razorpay configuration")
+    paypur = get("/api/v1/payments/paypur/readiness")
+    require(paypur.get("gateway") == "PAYPUR" and paypur.get("checkout_enabled") is False,
+            "Expected paused PayPur checkout during guarded rollout")
+    if bind_paypur:
+        require(paypur.get("merchant_configured") is True, "Missing PayPur configuration")
     packages = get("/api/v1/packages?limit=1")["packages"]
     require(packages and packages[0].get("prorated_windows") is True, "Missing flexible dates")
 
@@ -82,12 +87,15 @@ def verify_source_bucket(service):
 PAYMENT_KEYS = ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET")
 
 
-def payment_bindings(env):
+PAYPUR_KEYS = ("PAYPUR_API_KEY", "PAYPUR_SIGNING_SECRET")
+
+
+def payment_bindings(env, keys=PAYMENT_KEYS):
     """Resolve existing references or unique matching names, without changing IAM."""
     import re
     refs = {}
     names = None
-    for key in PAYMENT_KEYS:
+    for key in keys:
         current = env.get(key, {})
         require("value" not in current, f"{key}: review existing literal binding in Cloud Run")
         ref = current.get("valueFrom", {}).get("secretKeyRef", {})
@@ -108,7 +116,7 @@ def payment_bindings(env):
         require(info["state"] == "ENABLED" and number.isdecimal(), f"{key}: version unavailable")
         refs[key] = (name, number)
         print(key, "bound" if ref else "found, pending binding", "version", number)
-    require(len({v[0] for v in refs.values()}) == 3, "Separate payment secrets required")
+    require(len({v[0] for v in refs.values()}) == len(keys), "Separate payment secrets required")
     return refs
 
 
@@ -146,7 +154,7 @@ def verify_gateway(refs):
     return not test
 
 
-def release(sha, source, bind=False):
+def release(sha, source, bind=False, bind_paypur=False):
     before = describe()
     previous = serving(before)
     require(before["status"]["latestReadyRevisionName"] == previous and
@@ -165,6 +173,9 @@ def release(sha, source, bind=False):
     for key in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"):
         print(key, "secret reference" if "valueFrom" in env.get(key, {}) else
               "present" if key in env else "absent")
+    require(not (bind and bind_paypur), "Select only one gateway to bind per release")
+    require(env.get("PAYPUR_WEB_CHECKOUT_VERIFIED", {"value":"false"}).get("value", "").lower() in ("false","0","no"),
+            "PayPur activation must be off during guarded release")
     options = []
     expected = dict(env)
     if bind:
@@ -173,6 +184,17 @@ def release(sha, source, bind=False):
                     "Checkout interlocks must be off before binding")
         refs = payment_bindings(env)
         require(verify_gateway(refs), "Test credentials cannot be bound to production")
+        options = ["--update-secrets", ",".join(f"{k}={n}:{v}" for k,(n,v) in refs.items())]
+        for k,(name,version) in refs.items():
+            expected[k] = {"name":k,"valueFrom":{"secretKeyRef":{"name":name,"key":version}}}
+    if bind_paypur:
+        refs = payment_bindings(env, PAYPUR_KEYS)
+        # Bind only existing, enabled, nonempty secrets. Presence is not
+        # merchant verification: payment activation remains disabled.
+        for key, (name, version) in refs.items():
+            value = subprocess.check_output(["gcloud", "secrets", "versions", "access", version,
+                                             "--secret", name, "--project", PROJECT])
+            require(bool(value.strip()), f"{key}: empty secret")
         options = ["--update-secrets", ",".join(f"{k}={n}:{v}" for k,(n,v) in refs.items())]
         for k,(name,version) in refs.items():
             expected[k] = {"name":k,"valueFrom":{"secretKeyRef":{"name":name,"key":version}}}
@@ -194,7 +216,7 @@ def release(sha, source, bind=False):
                 and new["containers"][0].get("volumeMounts") == template["containers"][0].get("volumeMounts"), "Service configuration changed")
         url = next(t["url"] for t in staged["status"]["traffic"]
                    if t.get("tag") == tag and t["revisionName"] == revision)
-        check(url, revision, bind)
+        check(url, revision, bind, bind_paypur)
         subprocess.run(["python3", ROOT / "backend/scripts/smoke_test.py", "--base-url", url],
                        check=True)
         require(describe()["metadata"]["generation"] == staged["metadata"]["generation"],
@@ -207,7 +229,7 @@ def release(sha, source, bind=False):
             "--remove-tags", tag)
         live = describe()
         require(serving(live) == revision, "Traffic promotion failed")
-        check(live["status"]["url"], revision, bind)
+        check(live["status"]["url"], revision, bind, bind_paypur)
     except Exception:
         if serving(describe()) == revision:
             run("services", "update-traffic", SERVICE, "--to-revisions", previous + "=100")
@@ -236,7 +258,8 @@ def main():
     with tempfile.TemporaryDirectory() as source:
         archive = subprocess.check_output(["git", "archive", sha + ":backend"], cwd=ROOT)
         subprocess.run(["tar", "-xf", "-", "-C", source], input=archive, check=True)
-        release(sha, source, bind=os.getenv("ROAMINGIQ_BIND_RAZORPAY") == "1")
+        release(sha, source, bind=os.getenv("ROAMINGIQ_BIND_RAZORPAY") == "1",
+                bind_paypur=os.getenv("ROAMINGIQ_BIND_PAYPUR") == "1")
 
 
 if __name__ == "__main__":
