@@ -12,7 +12,7 @@ Non-secret settings are stored in the existing `platform_settings` row `ai_assis
 Configure provider credentials in the backend runtime environment / Cloud Secret Manager, not in the Android app or database:
 
 - `OPENAI_API_KEY` — enables OpenAI Chat Completions.
-- `OPENAI_MODEL` — optional server default (defaults to `gpt-4.1-mini`).
+- `OPENAI_MODEL` — optional server default (defaults to `gpt-6-luna`).
 - `GEMINI_API_KEY` — enables Gemini fallback.
 - `GEMINI_MODEL` — server default when no model is saved in Admin AI Configuration.
 
@@ -38,3 +38,5 @@ The customer AI chat and itinerary endpoints use the saved primary provider, the
 4. Install the Android release containing the Admin AI Configuration screen.
 5. Open Admin Portal → AI & Platform → AI Configuration, verify provider readiness, save settings, and test a customer chat and itinerary.
 6. Confirm deterministic fallback by temporarily selecting Local or using a staging environment with provider secrets absent.
+
+OpenAI requests use bounded `max_completion_tokens`, low reasoning effort for current GPT-6 models, and `store: false`. Verify an existing project key and model entitlement before live rollout. ChatGPT subscriptions do not automatically fund API usage. No billing or paid web-search tool is provisioned by this release.
