@@ -308,3 +308,15 @@ body #accountModal .modal-header .btn-close{grid-column:2;grid-row:1;margin:0}
 body #accountModal .modal-dialog.modal-fullscreen{margin:0;max-width:100%}
 
 #journeyPage .g-upgrade{border-color:#e9c6a6;background:#fff9f1} #journeyPage .g-upgrade small{display:block;color:#634d3c}
+
+/* Conversational planner — responsive, readable, no horizontal overflow. */
+.ri-conversation{background:var(--canvas,#fff);border:1px solid var(--edge,#e4ded4);border-radius:22px;padding:clamp(14px,3vw,28px);min-width:0}
+.ri-ai-messages{display:flex;flex-direction:column;gap:12px;min-height:180px;max-height:min(58vh,580px);overflow:auto;overscroll-behavior:contain;margin:18px 0;padding:12px 4px}
+.ri-ai-message{max-width:90%;min-width:0;align-self:flex-start;border:1px solid var(--edge,#e4ded4);background:var(--tint,#fff4e7);border-radius:16px;padding:12px 15px}
+.ri-ai-message.user{align-self:flex-end;background:var(--title,#173857);color:#fff;border-color:transparent}
+.ri-ai-message span{font-size:.75rem;font-weight:700;opacity:.85}
+.ri-ai-message p{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:.98rem}
+.ri-ai-compose{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.ri-ai-compose textarea{min-width:0;resize:vertical}
+#riAiDetailedPlanner summary{cursor:pointer}
+@media(max-width:520px){.ri-ai-message{max-width:96%}.ri-ai-compose{grid-template-columns:minmax(0,1fr)}.ri-ai-compose button{width:100%}}

@@ -592,3 +592,32 @@ test("pass checkout skips only fresh active readiness and retains price validati
   assert.equal(state.buyingPass,false);
  }
 });
+
+test("conversational planner uses customer session, remembers follow-ups and labels offline responses",async()=>{
+ const body=source.slice(source.indexOf("const riChat="),source.indexOf("async function generatePublicItinerary"));
+ const calls=[],nodes={};
+ function node(){return {children:[],textContent:"",value:"",append(...items){this.children.push(...items)},replaceChildren(){this.children=[]},scrollTop:0,scrollHeight:0}}
+ const doc={createElement:node,createTextNode:value=>({textContent:value})};
+ const get=id=>nodes[id]||(nodes[id]=node());
+ const state={token:"customer1",user:{user_id:"u"}};
+ let response={source:"ai",reply:"Day 1: Explore the city."};
+ const chat=Function("$","document","state","api","authOpen",body+";return {sendAiChat,resetAiChat,riChat}")(get,doc,state,async(path,opts)=>{calls.push({path,opts,body:JSON.parse(opts.body)});return response},()=>{});
+ get("#riAiInput").value="Plan a Goa trip";
+ await chat.sendAiChat();
+ get("#riAiInput").value="Make it cheaper";
+ await chat.sendAiChat();
+ assert.equal(calls[0].path,"/ai/chat");
+ assert.equal(calls[0].opts.customerSession,true);
+ assert.equal(calls[1].body.history[0].content,"Plan a Goa trip");
+ assert.equal(calls[1].body.history[1].role,"assistant");
+ response={source:"offline_smart_planner",reply:"Offline tips"};
+ get("#riAiInput").value="Add beaches";
+ await chat.sendAiChat();
+ assert.match(get("#riAiStatus").textContent,/offline suggestions/);
+ assert.equal(chat.riChat.history.length,4);
+ state.token="customer2";
+ get("#riAiInput").value="Plan Hampi";
+ response={source:"ai",reply:"Hampi plan"};
+ await chat.sendAiChat();
+ assert.deepEqual(calls.at(-1).body.history,[]);
+});
