@@ -808,3 +808,17 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProviderUpiIntent(unittest.TestCase):
+    def test_provider_intent_bound_to_price_and_order(self):
+        order = "pp_ord_abcdef0123456789"
+        uri = "upi://pay?pa=merchant%40upi&pn=Merchant&am=99.00&cu=INR&tr=" + order
+        provider = {"order_id": order, "upi_intent": uri}
+        self.assertEqual(paypur_mod._validated_upi_intent(provider, order, 99), uri)
+        for changed in (uri.replace("99.00","1.00"), uri.replace("INR","USD"),
+                        uri.replace("upi://pay","https://pay"), uri+"&am=99",
+                        uri.replace(order,"other"), uri.replace("99.00","NaN")):
+            self.assertIsNone(paypur_mod._validated_upi_intent({**provider,"upi_intent":changed},order,99))
+        self.assertIsNone(paypur_mod._validated_upi_intent({**provider,"order_id":"other"},order,99))
+        self.assertIsNone(paypur_mod._validated_upi_intent({"order_id":order},order,99))
