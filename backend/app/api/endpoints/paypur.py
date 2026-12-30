@@ -512,6 +512,22 @@ async def refresh_web_payment(order_id: str, current_user: Dict[str, Any] = Depe
     return await get_public_paypur_status(order_id, current_user)
 
 
+async def refresh_booking_payment(booking_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    """Find the existing order, including after a customer returns without a callback."""
+    with connect() as c:
+        booking = c.execute("SELECT user_id FROM bookings WHERE id=?", (booking_id,)).fetchone()
+        if not booking:
+            raise HTTPException(status_code=404, detail="Booking not found.")
+        check_owner_or_admin(booking["user_id"], current_user)
+        row = c.execute(
+            """SELECT order_id FROM paypur_transactions WHERE booking_id=?
+               ORDER BY CASE WHEN status='SUCCESS' THEN 0 WHEN status IN ('INITIATED','PENDING') THEN 1 ELSE 2 END,
+               created_at DESC LIMIT 1""", (booking_id,)).fetchone()
+    if not row:
+        return {"booking_id": booking_id, "status": "NO_ORDER"}
+    return await refresh_web_payment(row["order_id"], current_user)
+
+
 def _settle_paypur_transaction_atomically(
     order_id: str,
     txn_id: str,
@@ -1770,6 +1786,7 @@ async def admin_get_paypur_metrics(
 web_router = APIRouter(tags=["PayPur website checkout"])
 web_router.get("/payments/paypur/readiness")(web_checkout_status)
 web_router.post("/payments/paypur/refresh/{order_id}")(refresh_web_payment)
+web_router.post("/payments/paypur/booking/{booking_id}/refresh")(refresh_booking_payment)
 web_router.post("/payments/paypur/initiate")(initiate_paypur_payment)
 web_router.get("/payments/paypur/status/{txn_id}")(get_public_paypur_status)
 web_router.post("/payments/paypur/callback")(paypur_callback_post)
