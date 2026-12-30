@@ -167,8 +167,11 @@ def release(sha, source, bind=False, bind_paypur=False):
     # Operator attests merchant and settlement verification for this exact release.
     # Never combine activation with discovery or rotation of credentials.
     approval = os.getenv("ROAMINGIQ_PAYPUR_VERIFIED_SHA", "")
-    active = bool(approval)
-    require(not active or (approval == sha and not bind and not bind_paypur),
+    preserve_active = os.getenv("ROAMINGIQ_PRESERVE_ACTIVE_PAYPUR") == "1"
+    require(not preserve_active or (not approval and not bind and not bind_paypur),
+            "Preserving active checkout cannot be combined with activation or secret binding")
+    active = bool(approval) or preserve_active
+    require(not approval or (approval == sha and not bind and not bind_paypur),
             "Activation requires the verified commit and a separate credential rollout")
     before = describe()
     previous = serving(before)
@@ -189,8 +192,14 @@ def release(sha, source, bind=False, bind_paypur=False):
         print(key, "secret reference" if "valueFrom" in env.get(key, {}) else
               "present" if key in env else "absent")
     require(not (bind and bind_paypur), "Select only one gateway to bind per release")
-    require(env.get("PAYPUR_WEB_CHECKOUT_VERIFIED", {"value":"false"}).get("value", "").lower() in ("false","0","no"),
-            "PayPur activation must be off during guarded release")
+    verified = env.get("PAYPUR_WEB_CHECKOUT_VERIFIED", {"value":"false"}).get("value", "")
+    if preserve_active:
+        require(verified == "true" and env.get("PAYPUR_ENABLED", {}).get("value", "").lower() == "true",
+                "Preserve mode requires existing active PayPur flags")
+        check(before["status"]["url"], previous, active=True)
+    else:
+        require(verified.lower() in ("false","0","no"),
+                "PayPur activation must be off during guarded release")
     options = []
     expected = dict(env)
     if active:
@@ -201,11 +210,12 @@ def release(sha, source, bind=False, bind_paypur=False):
         require(env[PAYPUR_KEYS[0]]["valueFrom"]["secretKeyRef"]["name"] !=
                 env[PAYPUR_KEYS[1]]["valueFrom"]["secretKeyRef"]["name"],
                 "Separate PayPur secrets required")
-        flags = ("PAYPUR_ENABLED", "PAYPUR_WEB_CHECKOUT_VERIFIED")
-        for key in flags:
-            require("valueFrom" not in env.get(key, {}), "Unexpected secret flag")
-            expected[key] = {"name": key, "value": "true"}
-        options = ["--update-env-vars", ",".join(k + "=true" for k in flags)]
+        if not preserve_active:
+            flags = ("PAYPUR_ENABLED", "PAYPUR_WEB_CHECKOUT_VERIFIED")
+            for key in flags:
+                require("valueFrom" not in env.get(key, {}), "Unexpected secret flag")
+                expected[key] = {"name": key, "value": "true"}
+            options = ["--update-env-vars", ",".join(k + "=true" for k in flags)]
     if bind:
         for flag in ("RAZORPAY_LIFECYCLE_VERIFIED", "RAZORPAY_CHECKOUT_ENABLED"):
             require(env.get(flag, {"value":"false"}).get("value", "").lower() in ("false","0","no"),
