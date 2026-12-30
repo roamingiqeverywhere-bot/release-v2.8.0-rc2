@@ -592,3 +592,29 @@ test("pass checkout skips only fresh active readiness and retains price validati
   assert.equal(state.buyingPass,false);
  }
 });
+
+
+test("travel chat sends contextual follow-ups through the customer-authenticated concierge API",async()=>{
+ const code=source.slice(source.indexOf("let travelConversation="),source.indexOf("async function generatePublicItinerary"));
+ const elem=()=>({textContent:"",value:"",disabled:false,hidden:false,style:{},dataset:{},append(){},replaceChildren(){},focus(){}});
+ const nodes=Object.fromEntries(["travelChatMessages","travelChatInput","travelChatStatus","travelChatSend","travelChatPass","travelChatSuggestions"].map(k=>["#"+k,elem()]));
+ const calls=[];
+ const state={token:"customer-token",user:{user_id:"user"}};
+ const run=Function("state","$","CFG","api","document","authOpen",code+";return sendTravelChat")(state,k=>nodes[k],{},async(path,opts)=>{calls.push({path,opts});return {status:"SUCCESS",source:"ai",reply:"A practical route"}},{createElement:elem},()=>{});
+ for(const question of ["Suggest a weekend trip","Make it cheaper"]){
+  nodes["#travelChatInput"].value=question;
+  await run({preventDefault(){}});
+ }
+ assert.equal(calls[0].path,"/ai/chat");
+ assert.equal(calls[0].opts.customerSession,true);
+ assert.deepEqual(JSON.parse(calls[0].opts.body).history,[]);
+ assert.deepEqual(JSON.parse(calls[1].opts.body).history,[{role:"user",content:"Suggest a weekend trip"},{role:"assistant",content:"A practical route"}]);
+ assert.equal(nodes["#travelChatSend"].disabled,false);
+});
+test("chat does not present offline fallback as live AI and preserves the detailed itinerary form",()=>{
+ const html=readFileSync(new URL("../../index.html",import.meta.url),"utf8");
+ assert.match(html,/id="travelChatForm"/);
+ assert.match(html,/id="publicAiForm"/);
+ assert.match(source,/Limited offline suggestions/);
+ assert.match(source,/error.status===402/);
+});
