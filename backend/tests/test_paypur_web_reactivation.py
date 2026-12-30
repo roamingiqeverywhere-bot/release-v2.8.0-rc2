@@ -46,3 +46,17 @@ def test_paypur_release_gate_requires_explicit_activation(monkeypatch):
     assert paypur.web_checkout_ready()
     monkeypatch.setattr(paypur.settings, "ENVIRONMENT", "preview")
     assert not paypur.web_checkout_ready()
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ('{"txn_id":"provider","order_id":"order"}', "provider"),
+    ('{"txn_id":"provider","order_id":"other"}', None),
+    ('{"txn_id":"provider"}', None),
+    ('invalid', None),
+    ('null', None),
+])
+def test_recovery_requires_order_bound_provider_response(raw, expected):
+    from backend.app.api.endpoints.paypur import _provider_transaction
+    row = dict(order_id="order", response_json=raw)
+    assert _provider_transaction(row).get("txn_id") == expected
+    assert _provider_transaction(dict(row, txn_id="stored"))["txn_id"] == "stored"
