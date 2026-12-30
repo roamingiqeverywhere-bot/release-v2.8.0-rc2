@@ -255,6 +255,33 @@ def _verify_paypur_merchant_status(txn_id: str, api_key: str, base_url: str) -> 
         return {"ok": False, "error": str(exc)}
 
 
+def _validated_upi_intent(provider, order_id, expected_amount):
+    """Use only the provider-issued UPI URI bound to this exact order and price."""
+    from decimal import Decimal, InvalidOperation
+    try:
+        uri = provider.get("upi_intent")
+        if not isinstance(uri, str) or len(uri) > 2048 or any(ord(ch) < 32 for ch in uri):
+            return None
+        parsed = urllib.parse.urlsplit(uri)
+        if parsed.scheme != "upi" or parsed.netloc != "pay" or parsed.path or parsed.fragment:
+            return None
+        params = urllib.parse.parse_qs(parsed.query, strict_parsing=True, keep_blank_values=True)
+        if any(len(v) != 1 for v in params.values()):
+            return None
+        if not all(params.get(k, [""])[0] for k in ("pa", "pn", "am", "cu", "tr")):
+            return None
+        if params["tr"][0] != order_id or params["cu"][0] != "INR":
+            return None
+        if provider.get("order_id") != order_id:
+            return None
+        amount = Decimal(params["am"][0])
+        if not amount.is_finite() or amount <= 0 or amount != Decimal(str(expected_amount)):
+            return None
+        return uri
+    except (ValueError, TypeError, InvalidOperation, AttributeError):
+        return None
+
+
 class PayPurInitiateRequest(BaseModel):
     booking_id: str
     amount_inr: Optional[float] = None
@@ -396,7 +423,12 @@ async def initiate_paypur_payment(
             (booking_id,)).fetchone()
         if existing:
             if existing["status"] == "INITIATED" and existing["pay_url"] and float(existing["amount_inr"]) == authoritative_amount:
+                try:
+                    saved_provider = json.loads(existing["response_json"] or "{}")
+                except (ValueError, TypeError):
+                    saved_provider = {}
                 return {"status":"SUCCESS","order_id":existing["order_id"],"booking_id":booking_id,
+                        "upi_intent":_validated_upi_intent(saved_provider, existing["order_id"], authoritative_amount),
                         "pay_url":existing["pay_url"],"amount":amount_str,
                         "amount_inr":int(authoritative_amount),"gateway":"PAYPUR"}
             raise HTTPException(status_code=409, detail="An existing payment needs verification. Check your booking.")
@@ -456,6 +488,7 @@ async def initiate_paypur_payment(
         "order_id": order_id,
         "booking_id": booking_id,
         "pay_url": pay_url,
+        "upi_intent": _validated_upi_intent(provider, order_id, authoritative_amount),
         "amount": amount_str,
         "amount_inr": int(round(authoritative_amount)),
         "gateway": "PAYPUR",
