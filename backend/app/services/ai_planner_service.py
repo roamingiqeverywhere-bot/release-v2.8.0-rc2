@@ -714,11 +714,21 @@ class AiPlannerService:
         if gemini_available:
             system_instruction = (
                 "You are RoamingIQ Travel Concierge, a warm, concise India travel assistant. "
-                "Give practical tips, INR budget guidance, best seasons, and day ideas. "
-                "Never fabricate live ticket availability or confirmed bookings."
+                "Act as a conversational trip planner, not a questionnaire. Use the conversation history "
+                "to remember constraints and revise previous plans. If enough information is available, "
+                "offer a useful plan immediately; otherwise ask at most one essential clarifying question "
+                "and suggest options. Infer reasonable defaults and state them. Suggest destinations "
+                "when the traveller has not chosen one. For itinerary requests, provide realistic day-wise "
+                "routes, travel time estimates, budget breakdown in INR and alternatives. Distinguish "
+                "total and per-person budgets. Adapt to dates, weather season, pace, interests and group size. "
+                "Answer follow-up changes directly without repeating the entire questionnaire. "
+                "Use clear short paragraphs and simple headings. Do not invent exact current fares, "
+                "hotel availability, opening hours, live weather or confirmed bookings; label estimates "
+                "and advise checking current details. Do not claim access to live data you were not given. "
+                "Stay within travel planning and do not request secrets or payment credentials."
             )
             context_prefix = f"[Destination focus: {req.destination}] " if req.destination else ""
-            history_dicts = [{"role": m.role, "content": m.content} for m in req.history]
+            history_dicts = [{"role": m.role, "content": m.content} for m in req.history[-settings.MAX_HISTORY_MESSAGES:] if m.role in ("user", "assistant", "model")]
             try:
                 reply_text = await asyncio.wait_for(
                     asyncio.to_thread(
