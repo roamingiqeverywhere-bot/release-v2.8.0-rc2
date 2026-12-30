@@ -167,7 +167,7 @@ logger = logging.getLogger("roamingiq.ai_planner")
 def _load_admin_ai_config() -> Dict[str, Any]:
     defaults = {
         "enabled": True, "primary_provider": "openai", "fallback_provider": "gemini",
-        "openai_model": "gpt-4.1-mini", "gemini_model": "gemini-1.5-flash",
+        "openai_model": getattr(settings, "OPENAI_MODEL", "") or "gpt-6-luna", "gemini_model": "gemini-1.5-flash",
         "temperature": 0.3, "max_output_tokens": 1200,
         "system_instructions": "You are RoamingIQ, an India-first travel assistant. Ground prices and inventory in supplied data. Never claim a booking or payment is confirmed without backend verification."
     }
@@ -193,11 +193,15 @@ def _call_openai_raw_sync(*, prompt: str, system_instruction: str, history=None,
         messages.append({"role": role, "content": str(msg.get("content", ""))})
     messages.append({"role": "user", "content": prompt})
     body = {
-        "model": cfg.get("openai_model") or getattr(settings, "OPENAI_MODEL", "gpt-4.1-mini"),
+        "model": cfg.get("openai_model") or getattr(settings, "OPENAI_MODEL", "gpt-6-luna"),
         "messages": messages,
-        "temperature": max(0.0, min(1.0, float(cfg.get("temperature", 0.3)))),
-        "max_tokens": max(128, min(8192, int(cfg.get("max_output_tokens", 1200)))),
+        "max_completion_tokens": max(128, min(8192, int(cfg.get("max_output_tokens", 1200)))),
+        "store": False,
     }
+    if str(body["model"]).startswith(("gpt-6", "gpt-5")):
+        body["reasoning_effort"] = "low"
+    elif not str(body["model"]).startswith(("o1", "o3", "o4")):
+        body["temperature"] = max(0.0, min(1.0, float(cfg.get("temperature", 0.3))))
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     request = urllib.request.Request(
