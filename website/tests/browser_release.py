@@ -151,9 +151,10 @@ def main():
                         def hotels():
                             p.goto(SITE+"/hotels/?q=Pune")
                             expect(p.locator("#hotel-sort")).to_be_visible()
-                            expect(p.locator("#hotel-status")).to_contain_text("Sign in")
+                            expect(p.locator("#hotel-access-label")).to_have_text("FREE HOTEL FINDER · INDIA")
+                            expect(p.locator("#hotel-status")).not_to_contain_text("Sign in")
                             width(p)
-                        check(f"Hotels guest gate and document width {w}",hotels)
+                        check(f"Free hotels guest access and document width {w}",hotels)
                         def partner():
                             p.goto(SITE+"/operator/")
                             expect(p.locator("#operatorLoginForm")).to_be_visible()
@@ -291,7 +292,8 @@ def main():
                                             tab(page,"budget",False)
                                             capture("budget")
                                             page.goto(SITE+"/hotels/?q=Pune")
-                                            expect(page.locator("#hotel-status")).to_contain_text("Sign in")
+                                            expect(page.locator("#hotel-access-label")).to_have_text("FREE HOTEL FINDER · INDIA")
+                                            expect(page.locator("#hotel-status")).not_to_contain_text("Sign in")
                                             capture("hotels")
                                         finally:
                                             session.close()

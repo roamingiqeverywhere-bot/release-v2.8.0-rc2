@@ -15,19 +15,19 @@ class Element {
 const tick=()=>new Promise(r=>setImmediate(r));
 const settle=async()=>{await tick();await tick();};
 const descendants=e=>[e,...e.children.flatMap(descendants)];
-function fixture(search='',media){
+function fixture(search='',media,token='test-token'){
   const ids=Object.fromEntries(['photo-searches','hotel-page-status','hotel-form','hotel-query','hotel-category','hotel-sort','hotel-source','hotel-popular','hotel-cards','hotel-status','hotel-more','hotel-retry','hotel-submit','results-heading'].map(id=>[id,new Element()]));
   ids['hotel-query'].value='Beed';ids['hotel-category'].value='hotel';ids['hotel-source'].value='all';ids['hotel-sort'].value='relevance';
   const requests=[],responses=[],history=[];
   const fetch=async(url,opts)=>{requests.push({url,opts});return responses.shift()??{ok:false};};
   const doc={getElementById:id=>ids[id],createElement:tag=>new Element(tag)};
-  vm.runInNewContext(src,{document:doc,window:{RI_PROPERTY_MEDIA:media,ROAMINGIQ_CONFIG:{apiBase:'https://example.com/api/v1'},history:{replaceState(...args){history.push(args[2]);}}},location:{search},localStorage:{getItem:()=> 'test-token'},fetch,FormData:class{[Symbol.iterator](){return [['q',ids['hotel-query'].value],['source',ids['hotel-source'].value],['category',ids['hotel-category'].value],['sort',ids['hotel-sort'].value]][Symbol.iterator]();}},URLSearchParams,URL,Intl,Number,Math,AbortController,setTimeout,clearTimeout});return {ids,requests,responses,history};
+  vm.runInNewContext(src,{document:doc,window:{RI_PROPERTY_MEDIA:media,ROAMINGIQ_CONFIG:{apiBase:'https://example.com/api/v1'},history:{replaceState(...args){history.push(args[2]);}}},location:{search},localStorage:{getItem:()=>token},fetch,FormData:class{[Symbol.iterator](){return [['q',ids['hotel-query'].value],['source',ids['hotel-source'].value],['category',ids['hotel-category'].value],['sort',ids['hotel-sort'].value]][Symbol.iterator]();}},URLSearchParams,URL,Intl,Number,Math,AbortController,setTimeout,clearTimeout});return {ids,requests,responses,history};
 }
 const row={source:'osm',name:'<img onerror=alert(1)>',category:'hotel',locality:'Beed',latitude:18.99,longitude:75.75,website:'javascript:alert(1)',phone:'abc',planning_budget:{min_inr:2000,max_inr:10000,unit:'room/night',source_url:'https://example.org'},booking_supported:false};
 const success=(rows,more=false)=>({ok:true,json:async()=>({results:rows,has_more:more})});
 test('search renders real response fields using text content, price disclaimers, safe links and pagination',async()=>{
   const {ids,requests,responses}=fixture();responses.push(success([row],true));ids['hotel-form'].listeners.submit({preventDefault(){}});await settle();
-  assert.match(requests[0].url,/q=Beed/);assert.match(requests[0].url,/source=all/);assert.match(requests[0].url,/offset=0/);assert.equal(requests[0].opts.headers.Authorization,'Bearer test-token');
+  assert.match(requests[0].url,/q=Beed/);assert.match(requests[0].url,/source=all/);assert.match(requests[0].url,/offset=0/);assert.match(requests[0].url,/\/hotel-discovery\/public\?/);assert.equal(requests[0].opts.headers.Authorization,undefined);
   const card=descendants(ids['hotel-cards'].children[0]);assert.equal(card.find(e=>e.tagName==='h3').textContent,row.name);assert.ok(card.some(e=>e.textContent.includes('not this property')));
   const links=card.filter(e=>e.tagName==='a');assert.equal(links.length,2);assert.ok(links.some(e=>e.href.includes('openstreetmap.org')));assert.ok(!links.some(e=>e.href.startsWith('javascript:')||e.href.startsWith('tel:')));
   assert.equal(ids['hotel-more'].hidden,false);responses.push(success([{...row,name:'Second'}]));ids['hotel-more'].listeners.click();await settle();
@@ -149,4 +149,11 @@ test("switching city removes the stale single-destination scope",async()=>{
  await settle();
  assert.match(requests[1].url,/q=Goa/);
  assert.doesNotMatch(requests[1].url,/destination_id=/);
+});
+
+test('guests search free standalone hotels without authentication; guide links still require a pass',async()=>{
+ const free=fixture('',undefined,'');free.responses.push(success([row]));free.ids['hotel-form'].listeners.submit({preventDefault(){}});await settle();
+ assert.match(free.requests[0].url,/hotel-discovery\/public\?/);assert.equal(free.requests[0].opts.headers.Authorization,undefined);assert.equal(free.ids['hotel-cards'].children.length,1);
+ const guide=fixture('?q=Pune&destination_id=dest_pune',undefined,'');await settle();
+ assert.equal(guide.requests.length,0);assert.match(guide.ids['hotel-status'].textContent,/Sign in/);
 });

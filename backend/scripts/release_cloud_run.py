@@ -46,7 +46,7 @@ def check_directory(url, branding):
         require(exc.code in (401, 403), "Unexpected unauthenticated hotel discovery state")
 
 
-def check(url, revision, bind=False, bind_paypur=False, active=False):
+def check(url, revision, bind=False, bind_paypur=False, active=False, free_hotels=False):
     def get(path):
         with urlopen(url + path, timeout=15) as response:
             return json.load(response)
@@ -56,7 +56,19 @@ def check(url, revision, bind=False, bind_paypur=False, active=False):
     require(health.get("revision") == revision and health["ready"] is True
             and health["environment"] == "production" and db["active_engine"] == "postgresql"
             and db["connected"] is True, "Wrong revision or database unavailable")
-    check_directory(url, get("/api/v1/admin/branding/public")["branding"])
+    branding = get("/api/v1/admin/branding/public")["branding"]
+    check_directory(url, branding)
+    if free_hotels:
+        if branding.get("website_hotel_discovery_enabled") is True:
+            directory = get("/api/v1/hotel-discovery/public?q=Pune&limit=2")
+            require(isinstance(directory.get("results"), list), "Free hotel directory unavailable")
+        else:
+            try:
+                get("/api/v1/hotel-discovery/public?q=Pune&limit=2")
+            except HTTPError as exc:
+                require(exc.code == 503, "Unexpected disabled free directory state")
+            else:
+                raise RuntimeError("Disabled free directory must not expose results")
     status = get("/api/v1/payments/credentials-status")
     require(status["gateway"] == "RAZORPAY" and status["checkout_enabled"] is False,
             "Expected paused Razorpay checkout")
@@ -254,7 +266,7 @@ def release(sha, source, bind=False, bind_paypur=False):
                 and new["containers"][0].get("volumeMounts") == template["containers"][0].get("volumeMounts"), "Service configuration changed")
         url = next(t["url"] for t in staged["status"]["traffic"]
                    if t.get("tag") == tag and t["revisionName"] == revision)
-        check(url, revision, bind, bind_paypur, active)
+        check(url, revision, bind, bind_paypur, active, free_hotels=True)
         subprocess.run(["python3", ROOT / "backend/scripts/smoke_test.py", "--base-url", url],
                        check=True)
         require(describe()["metadata"]["generation"] == staged["metadata"]["generation"],
@@ -267,7 +279,7 @@ def release(sha, source, bind=False, bind_paypur=False):
             "--remove-tags", tag)
         live = describe()
         require(serving(live) == revision, "Traffic promotion failed")
-        check(live["status"]["url"], revision, bind, bind_paypur, active)
+        check(live["status"]["url"], revision, bind, bind_paypur, active, free_hotels=True)
     except Exception:
         if serving(describe()) == revision:
             run("services", "update-traffic", SERVICE, "--to-revisions", previous + "=100")

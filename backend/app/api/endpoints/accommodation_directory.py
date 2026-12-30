@@ -48,6 +48,25 @@ def discover_hotels(q: str = Query(..., min_length=2, max_length=160),
         raise HTTPException(503, "Hotel discovery is temporarily unavailable. Please try again later.")
 
 
+@public_router.get("/public")
+def discover_free_hotels(q: str = Query(..., min_length=2, max_length=160),
+                         source: str = Query("all", pattern="^(all|osm|overture)$"),
+                         category: str = Query("", pattern="^(|hotel|hostel|resort|guest_house|other)$"),
+                         limit: int = Query(25, ge=1, le=50), offset: int = Query(0, ge=0, le=100000),
+                         sort: str = Query("relevance", pattern="^(relevance|price_asc|price_desc|popularity)$")):
+    """Free standalone directory, never a destination guide or booking API."""
+    try:
+        if not public_enabled():
+            raise HTTPException(503, "Hotel discovery is not enabled yet.")
+        return public_search(q, source=source, category=category, limit=limit, offset=offset, sort=sort)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except Exception:
+        raise HTTPException(503, "Hotel discovery is temporarily unavailable. Please try again later.")
+
+
 @router.get("/preview", dependencies=[Depends(require_admin_permission("system.settings.manage"))])
 def preview_finder(q: str = Query(..., min_length=2, max_length=160),
                    source: str = Query("all", pattern="^(all|osm|overture)$"),
