@@ -2249,7 +2249,47 @@ async function testAdminAiEngine(e){
  }catch(error){if(token===state.adminToken)status.textContent="AI test failed: "+String(error.message||"Request failed.");}
  finally{button.disabled=false;}
 }
-async function loadAdminAiEngine(){const host=$("#adminAiEngineContent");if(!host)return;host.innerHTML='<div class="col-12"><div class="admin-card">Loading live AI engine diagnostics…</div></div>';const results=await Promise.allSettled([api("/admin/usage"),api("/admin/services/public"),api("/admin/monitoring/summary")]);const labels=["AI usage","Service availability","Platform monitoring"];host.innerHTML=results.map((result,i)=>{if(result.status!=="fulfilled")return '<div class="col-12"><div class="admin-card"><h5>'+labels[i]+'</h5><p class="text-danger small mb-0">'+esc(result.reason?.message||"Unavailable")+'</p></div></div>';const d=result.value;const raw=JSON.stringify(d,null,2);return '<div class="col-12 col-xl-4"><div class="admin-card h-100"><h5>'+labels[i]+'</h5><pre class="small text-muted mb-0" style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(raw.slice(0,7000))+'</pre></div></div>'}).join("")}
+async function loadAdminAiEngine(){
+ const host=$("#adminAiEngineContent"),token=state.adminToken;
+ if(!host||!token)return;
+ const version=String(Number(host.dataset.version||0)+1);
+ host.dataset.version=version;
+ host.innerHTML='<div class="col-12" role="status">Checking monitoring and alerts…</div>';
+ const paths=["/admin/monitoring/summary","/admin/usage","/admin/services/public","/admin/alerts"];
+ const titles=["Platform monitoring","AI usage","Public services","System alerts"];
+ const reads=await Promise.allSettled(paths.map(path=>api(path,{cache:"no-store",timeoutMs:15000})));
+ if(token!==state.adminToken||version!==host.dataset.version)return;
+ const line=(label,value)=>'<div class="d-flex justify-content-between gap-2 py-2 border-bottom"><span>'+esc(label)+'</span><strong class="text-end text-break">'+esc(value??"Unavailable")+'</strong></div>';
+ const ms=n=>Number.isFinite(n)?Math.round(n)+" ms":null;
+ host.innerHTML=reads.map((r,i)=>{
+  let body="";
+  if(r.status!=="fulfilled"||!r.value)body='<p class="text-danger" role="alert">'+esc(r.reason?.message||"Unavailable. Refresh to retry.")+'</p>';
+  else{
+   const d=r.value,m=d.metrics||{};
+   if(i===0){
+    body=line("Service",d.service_status)+line("API",d.api_health)+line("Backend revision",d.revision)+line("Database",d.database_status?.connected===true?"Connected":d.database_status?.connected===false?"Disconnected":null)+line("Database check",ms(d.database_latency_ms))+line("Open alerts",m.alerts_available===false?null:m.active_system_alerts)+line("Pending payments",m.pending_payments)+line("Failed payments",m.failed_payments);
+    body+='<h6 class="mt-3">Chat over the last 24 hours</h6>';
+    body+=d.ai_chat_24h?.length?d.ai_chat_24h.map(x=>line((x.model||"Unknown")+" · "+x.status,x.requests+" requests · "+(ms(x.average_ms)||"No timing"))).join(""):"No chat measurements available.";
+   }else if(i===1){
+    body=line("Usage events",d.total_events)+line("Cache hits",d.cache_hits);
+    body+=(d.recent||[]).slice(0,5).map(x=>line(x.model||x.route,(x.status||"Unknown")+" · "+(ms(x.duration_ms)||"No timing"))).join("");
+   }else if(i===2){
+    body=Object.entries(d.services||{}).map(([name,on])=>line(name.replaceAll("_"," "),on===true?"Enabled":on===false?"Disabled":null)).join("")||"Service settings unavailable.";
+   }else{
+    const open=(d.alerts||[]).filter(a=>a.status!=="RESOLVED");
+    body=open.map(a=>'<div class="border-bottom py-2 text-break"><strong>'+esc(a.severity)+" · "+esc(a.category)+'</strong><p class="mb-2">'+esc(a.message)+'</p><button class="btn btn-outline-secondary btn-sm" data-resolve-alert="'+esc(a.id)+'">Mark resolved</button></div>').join("")||(!Array.isArray(d.alerts)?"Alert data unavailable.":"No open items in the latest "+d.alerts.length+" records.");
+   }
+  }
+  return '<div class="col-12 col-xl-6"><div class="admin-card h-100 text-break"><h5>'+titles[i]+'</h5>'+body+'</div></div>';
+ }).join("");
+ host.querySelectorAll("[data-resolve-alert]").forEach(button=>button.onclick=async()=>{
+  if(token!==state.adminToken||!confirm("Mark this alert resolved? This does not change the booking or payment."))return;
+  button.disabled=true;
+  try{await api("/admin/alerts/"+encodeURIComponent(button.dataset.resolveAlert)+"/resolve",{method:"POST"});await loadAdminAiEngine()}
+  catch(err){button.disabled=false;toast(err.message||"Could not resolve this alert.","error")}
+ });
+}
+
 function initOperatorEvents(){
  $("#operatorLoginForm")?.addEventListener("submit",operatorLogin);$("#operatorLogout")?.addEventListener("click",()=>{state.operatorToken="";localStorage.removeItem("ri_operator_token");$("#operatorDashboard").classList.add("d-none");$("#operatorLoginView").classList.remove("d-none")});$("#operatorRefresh")?.addEventListener("click",()=>loadOperatorDashboard().catch(e=>toast(e.message,"error")));$("#operatorPackageServiceRefresh")?.addEventListener("click",()=>loadOperatorPackageServices());$("#operatorPackageServices")?.addEventListener("submit",e=>{const f=e.target.closest(".operator-package-service");if(f){e.preventDefault();saveOperatorPackageService(f,false)}});$("#operatorPackageServices")?.addEventListener("click",e=>{const b=e.target.closest("[data-confirm-package-service]");if(b){const f=b.closest(".operator-package-service");if(f)saveOperatorPackageService(f,true)}});$("#operatorBookings")?.addEventListener("click",e=>{const n=e.target.closest("[data-operator-notes]");if(n){editOperatorBookingNotes(n.dataset.operatorNotes,n.dataset.currentNotes);return}const b=e.target.closest("[data-operator-action]");if(b)operatorAction(b.dataset.bookingId,b.dataset.operatorAction)});$("#operatorInventory")?.addEventListener("click",e=>{const b=e.target.closest("[data-operator-edit]");if(b)editOperatorListing(b.dataset.operatorEdit,b.dataset.operatorId)});$("#operatorInventory")?.addEventListener("submit",saveOperatorInventory);$("#operatorInventory")?.addEventListener("submit",submitOperatorListing);$("#operatorProfile")?.addEventListener("submit",saveOperatorProfile);
 }

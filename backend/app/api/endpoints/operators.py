@@ -245,10 +245,12 @@ async def get_operator_reports(current_user: Dict[str, Any] = Depends(require_op
         published_stays = c.execute("SELECT COUNT(*) FROM stays WHERE operator_id=? AND status='PUBLISHED'", (op_id,)).fetchone()[0]
         pending_stays = c.execute("SELECT COUNT(*) FROM stays WHERE operator_id=? AND status='PENDING_APPROVAL'", (op_id,)).fetchone()[0]
         total_transport = c.execute("SELECT COUNT(*) FROM private_bus_schedules WHERE operator_id=?", (op_id,)).fetchone()[0]
-        booking_rows = c.execute("SELECT status, amount_paid_inr FROM bookings WHERE operator_id=?", (op_id,)).fetchall()
+        booking_rows = c.execute("SELECT status FROM bookings WHERE operator_id=?", (op_id,)).fetchall()
+        gross_revenue = c.execute("""SELECT COALESCE(SUM(l.amount_inr),0)
+            FROM financial_ledger l JOIN bookings b ON l.booking_id=b.id
+            WHERE b.operator_id=? AND l.transaction_type='CREDIT'""",(op_id,)).fetchone()[0]
     total_bookings = len(booking_rows)
-    confirmed_bookings = sum(1 for r in booking_rows if r["status"] in ("CONFIRMED", "PAID", "ACCEPTED"))
-    gross_revenue = sum(int(r["amount_paid_inr"] or 0) for r in booking_rows if r["status"] in ("CONFIRMED", "PAID", "ACCEPTED"))
+    confirmed_bookings = sum(1 for r in booking_rows if r["status"] in ("CONFIRMED", "PAID", "COMPLETED"))
     return {
         "status": "SUCCESS",
         "operator_id": op_id,
@@ -315,13 +317,15 @@ async def process_booking_action(
 async def get_operator_settlements(current_user: Dict[str, Any] = Depends(require_operator_role)):
     op_id = current_user.get("operator_id")
     with connect() as c:
-        # Calculate real numbers from confirmed bookings
         rows = c.execute("""
-        SELECT amount_paid_inr, status, created_at FROM bookings
-        WHERE operator_id=? AND status IN ('CONFIRMED', 'PAID', 'ACCEPTED')
+            SELECT b.id, SUM(CASE WHEN l.transaction_type='CREDIT' THEN l.amount_inr
+                         WHEN l.transaction_type='DEBIT' THEN -l.amount_inr ELSE 0 END) AS collected
+            FROM bookings b JOIN financial_ledger l ON l.booking_id=b.id
+            WHERE b.operator_id=? AND b.status IN ('CONFIRMED','PAID','COMPLETED')
+            GROUP BY b.id
         """, (op_id,)).fetchall()
 
-    gross_volume = sum(r["amount_paid_inr"] for r in rows)
+    gross_volume = sum(max(0,int(r["collected"])) for r in rows)
     commission_rate = 0.10 # 10% platform fee
     platform_commission = int(gross_volume * commission_rate)
     net_payable = gross_volume - platform_commission
@@ -332,8 +336,9 @@ async def get_operator_settlements(current_user: Dict[str, Any] = Depends(requir
         "total_gross_volume_inr": gross_volume,
         "platform_commission_inr": platform_commission,
         "net_payable_inr": net_payable,
-        "settlement_status": "PAID" if net_payable > 0 else "SETTLED",
-        "next_settlement_cycle": "Weekly every Monday via NEFT"
+        "settlement_status": "UNVERIFIED",
+        "estimate_only": True,
+        "next_settlement_cycle": None
     }
 
 

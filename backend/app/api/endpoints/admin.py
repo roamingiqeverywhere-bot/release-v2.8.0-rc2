@@ -133,7 +133,7 @@ def _read_get_admin_payment_metrics():
     """Read-only aggregate metrics based on the authoritative financial ledger."""
     with connect() as c:
         ledger = c.execute("""SELECT COUNT(*) AS transaction_count, COALESCE(SUM(CASE WHEN UPPER(transaction_type)='CREDIT' THEN amount_inr ELSE 0 END), 0) AS total_collections_inr, COALESCE(SUM(CASE WHEN UPPER(transaction_type)='DEBIT' THEN amount_inr ELSE 0 END), 0) AS total_refunds_inr FROM financial_ledger""").fetchone()
-        orders = c.execute("""SELECT SUM(CASE WHEN UPPER(status) IN ('CREATED','PENDING','AUTHORIZED') THEN 1 ELSE 0 END) AS pending_payments, SUM(CASE WHEN UPPER(status) IN ('FAILED','CANCELLED') THEN 1 ELSE 0 END) AS failed_transactions, SUM(CASE WHEN UPPER(status) IN ('CAPTURED','SUCCESS','PAID','VERIFIED') THEN 1 ELSE 0 END) AS successful_transactions FROM payment_orders""").fetchone()
+        orders = c.execute("""SELECT SUM(CASE WHEN UPPER(status) IN ('CREATED','PENDING','AUTHORIZED','REVIEW') THEN 1 ELSE 0 END) AS pending_payments, SUM(CASE WHEN UPPER(status) IN ('FAILED','CANCELLED') THEN 1 ELSE 0 END) AS failed_transactions, SUM(CASE WHEN verified_at IS NOT NULL AND UPPER(status) IN ('CAPTURED','SUCCESS','PAID','VERIFIED','BANK_SETTLED') THEN 1 ELSE 0 END) AS successful_transactions FROM payment_orders""").fetchone()
     return {"total_collections_inr": int((ledger["total_collections_inr"] if ledger else 0) or 0), "total_refunds_inr": int((ledger["total_refunds_inr"] if ledger else 0) or 0), "ledger_entries": int((ledger["transaction_count"] if ledger else 0) or 0), "pending_payments": int((orders["pending_payments"] if orders else 0) or 0), "failed_transactions": int((orders["failed_transactions"] if orders else 0) or 0), "successful_transactions": int((orders["successful_transactions"] if orders else 0) or 0), "checkout_enabled": False, "read_only": True}
 
 
@@ -1010,8 +1010,8 @@ async def broadcast_admin_notification(
 @router.get("/usage", dependencies=[Depends(require_admin_permission("admin.dashboard.read"))])
 async def admin_usage():
     with connect() as c:
-        total = c.execute("SELECT COUNT(*) n FROM usage_events").fetchone()["n"]
-        hits = c.execute("SELECT COUNT(*) n FROM usage_events WHERE cache_hit=1").fetchone()["n"]
+        totals = c.execute("SELECT COUNT(*) AS events, COUNT(CASE WHEN cache_hit=1 THEN 1 END) AS hits FROM usage_events").fetchone()
+        total, hits = totals["events"], totals["hits"]
         rows = c.execute(
             "SELECT created_at, route, cache_hit, model, status, duration_ms FROM usage_events ORDER BY id DESC LIMIT 100"
         ).fetchall()
