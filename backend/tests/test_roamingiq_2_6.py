@@ -104,6 +104,12 @@ class TestRoamingIQ26(unittest.IsolatedAsyncioTestCase):
     async def test_03_business_intelligence_analytics(self):
         analytics = await admin_business_intelligence(start_date=None, end_date=None)
         self.assertEqual(analytics["status"], "SUCCESS")
+        # A status label by itself is not settlement evidence.
+        self.assertEqual(analytics["revenue_analytics"]["total_verified_revenue_inr"], 0)
+        with connect() as c:
+            c.execute("""INSERT INTO financial_ledger(id,booking_id,transaction_id,payment_method,amount_inr,transaction_type,reference_id,initiated_by,confirmed_by,created_at)
+                         VALUES ('l26','BK_26_1','tx26','PAYPUR',6400,'CREDIT','r26','user','system',?)""",(time.time(),))
+        analytics = await admin_business_intelligence(start_date=None, end_date=None)
         self.assertEqual(analytics["revenue_analytics"]["total_verified_revenue_inr"], 6400)
         self.assertEqual(analytics["booking_analytics"]["total_bookings"], 1)
         self.assertEqual(analytics["customer_analytics"]["total_registered_customers"], 1)

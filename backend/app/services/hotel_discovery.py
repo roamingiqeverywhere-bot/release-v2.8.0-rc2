@@ -158,6 +158,7 @@ def search(q, *, source="all", category="", limit=25, offset=0, sort="relevance"
         else: filters.append("category IN ("+",".join("?" for _ in group)+")")
         args.extend(group)
     where=" AND ".join(filters)
+    exact_where="active=1 AND lower(locality)=?"
     cols="source_id,name,category,locality,region,address,postcode,latitude,longitude,source_release"
     parts=[]; params=[]
     if source in ("all","overture"):
@@ -166,10 +167,10 @@ def search(q, *, source="all", category="", limit=25, offset=0, sort="relevance"
         dedup = ""
         if source == "all":
             dedup = " AND NOT EXISTS (SELECT 1 FROM india_osm_accommodation AS o WHERE o.active=1 AND lower(o.name)=lower(india_accommodation_directory.name) AND abs(o.latitude-india_accommodation_directory.latitude)<0.001 AND abs(o.longitude-india_accommodation_directory.longitude)<0.001 AND o.category=india_accommodation_directory.category AND (o.website<>'' OR india_accommodation_directory.website='') AND (o.phone<>'' OR india_accommodation_directory.phone=''))"
-        parts.append(f"SELECT {cols}, website, phone, 'overture' AS source, confidence AS quality FROM india_accommodation_directory WHERE {where}{dedup}")
+        parts.append(f"SELECT {cols}, website, phone, 'overture' AS source, confidence AS quality FROM india_accommodation_directory WHERE {{criteria}}{dedup}")
         params.extend(args)
     if source in ("all","osm"):
-        parts.append(f"SELECT {cols}, website, phone, 'osm' AS source, 0.9 AS quality FROM india_osm_accommodation WHERE {where}")
+        parts.append(f"SELECT {cols}, website, phone, 'osm' AS source, 0.9 AS quality FROM india_osm_accommodation WHERE {{criteria}}")
         params.extend(args)
     # Stable pagination; no external service invocation or persisted cross-source merge.
     relevance = "CASE WHEN lower(locality)=? THEN 0 WHEN lower(region) IN (?,?,?) THEN 1 WHEN lower(name)=? THEN 2 WHEN lower(locality)=? THEN 3 ELSE 4 END, quality DESC, name, source, source_id"
@@ -185,8 +186,15 @@ def search(q, *, source="all", category="", limit=25, offset=0, sort="relevance"
         order = popularity + " DESC, " + relevance
     sql="SELECT * FROM ("+" UNION ALL ".join(parts)+") AS results ORDER BY "+order+" LIMIT ? OFFSET ?"
 
+    ranking=(q.lower(),q.lower(),state_code or "__no_state__", "in-"+state_code if state_code else "__no_state__",q.lower(),"near "+q.lower(),limit+1,offset)
     with closing(connect()) as db:
-        rows=db.execute(sql,(*params,q.lower(),q.lower(),state_code or "__no_state__", "in-"+state_code if state_code else "__no_state__",q.lower(),"near "+q.lower(),limit+1,offset)).fetchall()
+        # Only use an exact-city page when it fills every requested position
+        # plus the lookahead row. Otherwise retain the full relevance ranking.
+        rows=[]
+        if sort=="relevance" and scoped_to is None and not category and len(q.split())==1:
+            rows=db.execute(sql.format(criteria=exact_where), (q.lower(),)*len(parts)+ranking).fetchall()
+        if len(rows)<=limit:
+            rows=db.execute(sql.format(criteria=where), (*params,*ranking)).fetchall()
     results=[]
     for item in rows[:limit]:
         row=dict(item); row.pop("quality",None)

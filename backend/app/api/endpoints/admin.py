@@ -493,8 +493,9 @@ def _read_get_admin_dashboard_summary():
                   (SELECT COUNT(*) FROM support_threads WHERE status='OPEN') AS open_threads,
                   (SELECT COUNT(*) FROM user_subscriptions WHERE status='ACTIVE' AND expires_at>?) AS active_passes,
                   (SELECT COUNT(*) FROM payment_orders WHERE status='FAILED') AS failed_orders,
-                  (SELECT COALESCE(SUM(amount_paise),0) FROM payment_orders WHERE status='CAPTURED'
-                   AND verified_at IS NOT NULL AND gateway='RAZORPAY' AND currency='INR' AND mode='PRODUCTION') AS live_paise,
+                  (SELECT COALESCE(SUM(amount_paise),0) FROM payment_orders WHERE verified_at IS NOT NULL AND currency='INR' AND
+                   ((gateway='RAZORPAY' AND mode='PRODUCTION' AND status='CAPTURED') OR
+                    (gateway='PAYPUR' AND mode='PROD' AND status IN ('PAID','BANK_SETTLED')))) AS live_paise,
                   (SELECT COALESCE(SUM(amount_inr),0) FROM financial_ledger WHERE transaction_type='CREDIT') AS credits
             """, (time.time(),)).fetchone())
         except Exception:
@@ -1665,8 +1666,8 @@ def _monitoring_snapshot():
         counts = c.execute("""
             SELECT COUNT(*) AS bookings,
                 COUNT(CASE WHEN status IN ('AWAITING_UPI_VERIFICATION','PAYMENT_PENDING','PAYMENT_FAILED') THEN 1 END) AS unverified,
-                (SELECT COUNT(*) FROM payment_orders WHERE gateway='RAZORPAY' AND status IN ('CREATED','PENDING','AUTHORIZED')) AS pending_count,
-                (SELECT COUNT(*) FROM payment_orders WHERE gateway='RAZORPAY' AND status='FAILED') AS failed_count
+                (SELECT COUNT(*) FROM payment_orders WHERE gateway IN ('PAYPUR','RAZORPAY') AND status IN ('CREATED','PENDING','AUTHORIZED','REVIEW')) AS pending_count,
+                (SELECT COUNT(*) FROM payment_orders WHERE gateway IN ('PAYPUR','RAZORPAY') AND status='FAILED') AS failed_count
             FROM bookings
         """).fetchone()
         engine = getattr(c, "dialect", "sqlite")
@@ -1675,6 +1676,10 @@ def _monitoring_snapshot():
         else:
             alerts_available = bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='system_alerts'").fetchone())
         active_alerts = c.execute("SELECT COUNT(*) FROM system_alerts WHERE UPPER(status)!='RESOLVED'").fetchone()[0] if alerts_available else None
+        ai_stats = [dict(r) for r in c.execute("""SELECT model,status,COUNT(*) AS requests,
+            AVG(duration_ms) AS average_ms, MAX(created_at) AS latest
+            FROM usage_events WHERE route='/ai/chat' AND created_at>=? GROUP BY model,status
+            ORDER BY latest DESC LIMIT 25""",(time.time()-86400,)).fetchall()]
         db_status = {"active_engine":engine,"connected":True,"ready":True}
     latency_ms = round((time.monotonic()-start_t)*1000,2)
     db_ready = True
@@ -1687,6 +1692,8 @@ def _monitoring_snapshot():
         "service_status": "OPERATIONAL" if db_ready and alerts_available else "DEGRADED",
         "api_health": "HEALTHY",
         "database_status": db_status,
+        "ai_chat_24h": ai_stats or None,
+        "revision": __import__("os").getenv("K_REVISION"),
         "database_latency_ms": latency_ms,
         "application_version": "2.8.1",
         "metrics": {
@@ -1716,17 +1723,22 @@ async def admin_business_intelligence(
             "SELECT amount_paid_inr, status, created_at, category, item_title FROM bookings WHERE created_at BETWEEN ? AND ?",
             (s_date, e_date),
         ).fetchall()
-        total_verified_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"))
-        day_start = now - 86400
+        credits = c.execute("""
+            SELECT l.amount_inr, l.created_at, b.item_title
+            FROM financial_ledger l LEFT JOIN bookings b ON b.id=l.booking_id
+            WHERE l.transaction_type='CREDIT' AND l.created_at BETWEEN ? AND ?
+        """,(s_date,e_date)).fetchall()
+        def collected(since):
+            return sum(int(r["amount_inr"] or 0) for r in credits if r["created_at"] >= since)
         week_start = now - 7 * 86400
-        month_start = now - 30 * 86400
-        today_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if r["created_at"] >= day_start and str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"))
-        week_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if r["created_at"] >= week_start and str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"))
-        month_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if r["created_at"] >= month_start and str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"))
+        total_verified_rev = collected(s_date)
+        today_rev = collected(now-86400)
+        week_rev = collected(week_start)
+        month_rev = collected(now-30*86400)
         pending_rev = sum(int(r["amount_paid_inr"] or 0) for r in rev_rows if str(r["status"]).upper() in ("PAYMENT_PENDING", "AWAITING_UPI_VERIFICATION", "REFUND_PENDING"))
 
         total_bks = len(rev_rows)
-        confirmed_bks = sum(1 for r in rev_rows if str(r["status"]).upper() in ("CONFIRMED", "PAID", "ACCEPTED", "COMPLETED"))
+        confirmed_bks = sum(1 for r in rev_rows if str(r["status"]).upper() in ("CONFIRMED", "PAID", "COMPLETED"))
         pending_bks = sum(1 for r in rev_rows if str(r["status"]).upper() in ("PAYMENT_PENDING", "AWAITING_UPI_VERIFICATION", "REFUND_PENDING"))
         cancelled_bks = sum(1 for r in rev_rows if str(r["status"]).upper() == "CANCELLED")
         conversion_rate = round((confirmed_bks / total_bks * 100), 2) if total_bks > 0 else 0.0
@@ -1737,25 +1749,24 @@ async def admin_business_intelligence(
 
         op_rows = c.execute("SELECT id, business_name, status FROM operators").fetchall()
         operators_summary = []
+        grouped = {r["operator_id"]: r for r in c.execute("""
+            SELECT operator_id,COUNT(*) AS total,
+            SUM(CASE WHEN status IN ('CONFIRMED','PAID','COMPLETED') THEN 1 ELSE 0 END) AS confirmed
+            FROM bookings WHERE created_at BETWEEN ? AND ? GROUP BY operator_id
+        """,(s_date,e_date)).fetchall()}
         for op in op_rows:
-            op_id = op["id"]
-            op_bks = c.execute("SELECT status, amount_paid_inr FROM bookings WHERE operator_id=?", (op_id,)).fetchall()
-            operators_summary.append({
-                "operator_id": op_id,
-                "business_name": op["business_name"],
-                "status": op["status"],
-                "total_bookings": len(op_bks),
-                "confirmed_bookings": sum(1 for b in op_bks if str(b["status"]).upper() in ("CONFIRMED", "PAID", "ACCEPTED", "COMPLETED")),
-            })
-
-        package_rev: Dict[str, int] = {}
-        package_counts: Dict[str, int] = {}
+            stats = grouped.get(op["id"])
+            operators_summary.append({"operator_id":op["id"],"business_name":op["business_name"],
+                "status":op["status"],"total_bookings":stats["total"] if stats else 0,
+                "confirmed_bookings":stats["confirmed"] if stats else 0})
+        package_rev,package_counts = {},{}
+        for r in credits:
+            title=r["item_title"] or "General Service"
+            package_rev[title]=package_rev.get(title,0)+int(r["amount_inr"] or 0)
+            package_counts.setdefault(title,0)
         for r in rev_rows:
-            title = r["item_title"] or "General Service"
-            amt = int(r["amount_paid_inr"] or 0)
-            if str(r["status"]).upper() in ("PAID", "CONFIRMED", "ACCEPTED", "COMPLETED"):
-                package_rev[title] = package_rev.get(title, 0) + amt
-            package_counts[title] = package_counts.get(title, 0) + 1
+            title=r["item_title"] or "General Service"
+            package_counts[title]=package_counts.get(title,0)+1
         top_packages = sorted(
             [{"package_title": k, "bookings_count": v, "revenue_inr": package_rev.get(k, 0)} for k, v in package_counts.items()],
             key=lambda x: x["revenue_inr"],

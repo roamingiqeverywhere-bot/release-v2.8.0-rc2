@@ -183,6 +183,38 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
         self.assertIn(row["name"], kwargs["system_instruction"])
         self.assertFalse(kwargs["json_mode"])
 
+    async def test_daily_chat_uses_only_granted_guide_and_retains_followup(self):
+        from backend.app.api.endpoints import ai
+        from backend.app.services.ai_planner_service import AiChatRequest
+        from unittest.mock import Mock
+        from backend.app.core.db import connect
+        import time
+        seed_30_india_destinations()
+        with connect() as c:
+            row = c.execute("SELECT id,name FROM destinations WHERE status='PUBLISHED' AND is_published=1 LIMIT 1").fetchone()
+            c.execute("""INSERT INTO bookings(id,user_id,operator_id,item_id,sub_item_id,item_title,category,amount_paid_inr,status,date,reference_number,guest_name,created_at)
+                      VALUES ('daily_chat','daily_user','op','plan_daily',?,'Daily','MEMBERSHIP',99,'CONFIRMED','2026-12-31','daily_ref','test',?)""",(row["id"],time.time()))
+            c.execute("""INSERT INTO membership_entitlements(id,user_id,plan_id,booking_id,status,granted_by,granted_at)
+                      VALUES ('ent_daily_chat','daily_user','plan_daily','daily_chat','ACTIVE','system',?)""",(time.time(),))
+        user={"role":"CUSTOMER","user_id":"daily_user"}
+        scope=ai._chat_scope(user,"daily_user",None)
+        self.assertEqual(scope["id"],row["id"])
+        with self.assertRaises(ai.HTTPException) as rejected:
+            ai._chat_scope(user,"daily_user","uncovered_destination")
+        self.assertEqual(rejected.exception.status_code,402)
+        req=AiChatRequest(message="खर्च कमी कर",destination=row["name"],history=[{"role":"user","content":"Plan two days"}])
+        caller=Mock(return_value="दोन दिवसांचा प्रवास")
+        with patch.object(ai_planner_service,"_chat_destination_context",side_effect=AssertionError("No global retrieval")):
+            data=await ai_planner_service.generate_chat_reply(req,user_id="daily_user",llm_caller=caller,scope=scope)
+        self.assertEqual(data["source"],"ai")
+        self.assertIn(row["name"],caller.call_args.kwargs["system_instruction"])
+        self.assertEqual(caller.call_args.kwargs["history"][0]["content"],"Plan two days")
+        with connect() as c:
+            c.execute("UPDATE membership_entitlements SET granted_at=1 WHERE id='ent_daily_chat'")
+        with self.assertRaises(ai.HTTPException):
+            ai._chat_scope(user,"daily_user",row["name"])
+        self.assertIsNone(ai._chat_scope({"role":"ADMIN"},"admin",None))
+
     def test_openai_current_model_requests_are_bounded_and_compatible(self):
         from backend.app.services.ai_planner_service import _call_openai_raw_sync
         from backend.app.services.ai_service import _call_openai_grounded
