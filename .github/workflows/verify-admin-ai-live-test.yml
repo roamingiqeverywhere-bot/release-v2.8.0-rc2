@@ -1,0 +1,18 @@
+name: Admin AI Diagnostic Regression Verification
+on:
+  push:
+    branches: [verify/admin-ai-live-test-9e15807]
+    paths: [".github/workflows/verify-admin-ai-live-test.yml"]
+permissions:
+  contents: read
+jobs:
+  website-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check website/assets/js/app.js
+      - run: node --test website/assets/js/*.test.mjs
