@@ -1,6 +1,7 @@
 import asyncio
 from decimal import Decimal, InvalidOperation
 import threading
+import re
 import hashlib
 import hmac
 import html
@@ -419,7 +420,7 @@ async def initiate_paypur_payment(
                 or float(locked["amount_paid_inr"]) != authoritative_amount):
             raise HTTPException(status_code=409, detail="Booking changed. Review before paying.")
         existing = c.execute(
-            "SELECT * FROM paypur_transactions WHERE booking_id=? AND status IN ('INITIATED','PENDING','SUCCESS') ORDER BY created_at DESC LIMIT 1",
+            "SELECT * FROM paypur_transactions WHERE booking_id=? AND status IN ('INITIATED','PENDING','SUCCESS','EXPIRED') ORDER BY created_at DESC LIMIT 1",
             (booking_id,)).fetchone()
         if existing:
             if existing["status"] == "INITIATED" and existing["pay_url"] and float(existing["amount_inr"]) == authoritative_amount:
@@ -514,6 +515,7 @@ async def get_public_paypur_status(
 
     return {
         "status": tx.get("status"),
+        "bank_settled": tx.get("verification_status") == "BANK_VERIFIED",
         "verification_status": tx.get("verification_status"),
         "order_id": tx.get("order_id"),
         "txn_id": tx.get("txn_id"),
@@ -525,14 +527,14 @@ async def get_public_paypur_status(
 async def refresh_web_payment(order_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
     """Recover a missed return callback, using only authenticated merchant evidence."""
     snapshot = await get_public_paypur_status(order_id, current_user)
-    if (snapshot["order_id"] != order_id or snapshot["status"] not in ("PENDING", "INITIATED")
+    if (snapshot["order_id"] != order_id or snapshot.get("bank_settled") or snapshot["status"] not in ("PENDING", "INITIATED", "EXPIRED")
             or not settings.PAYPUR_API_KEY or not settings.PAYPUR_SIGNING_SECRET):
         return snapshot
     # Limit repeat lookups across instances. The network call runs outside the lock.
     now = time.time()
     with connect_write_tx() as c:
         claimed = c.execute("""UPDATE paypur_transactions SET updated_at=?
-            WHERE order_id=? AND status IN ('INITIATED','PENDING') AND updated_at<=?""",
+            WHERE order_id=? AND status IN ('INITIATED','PENDING','EXPIRED') AND verification_status!='BANK_VERIFIED' AND updated_at<=?""",
             (now, order_id, now-10))
         if claimed.rowcount != 1:
             return snapshot
@@ -542,6 +544,8 @@ async def refresh_web_payment(order_id: str, current_user: Dict[str, Any] = Depe
     if isinstance(evidence, dict) and _merchant_status_matches_tx(evidence, snapshot)[0]:
         await asyncio.to_thread(_settle_paypur_transaction_atomically, order_id, evidence["txn_id"],
                                 source="WEB_RETURN", confirmed_by="PAYPUR_MERCHANT_STATUS")
+    elif isinstance(evidence,dict) and str(evidence.get("status","")).lower()=="expired" and _merchant_terminal_status_matches_tx(evidence,snapshot):
+        await asyncio.to_thread(_flag_expiry,order_id)
     return await get_public_paypur_status(order_id, current_user)
 
 
@@ -612,6 +616,8 @@ def _settle_paypur_transaction_atomically(
             }
 
         tx = _provider_transaction(tx_row)
+        if tx.get("verification_status") == "BANK_VERIFIED":
+            return {"status":"BANK_SETTLED","duplicate_prevented":True,"order_id":order_id}
         booking_id = tx.get("booking_id") or ""
         if tx.get("txn_id") and txn_id != tx["txn_id"]:
             return {"status": "FAILED", "reason": "Unexpected PayPur transaction", "order_id": order_id}
@@ -645,7 +651,7 @@ def _settle_paypur_transaction_atomically(
             replay_row = c.execute(
                 """
                 SELECT order_id, booking_id FROM paypur_transactions
-                WHERE txn_id=? AND order_id != ? AND status='SUCCESS'
+                WHERE txn_id=? AND order_id != ? AND (status='SUCCESS' OR verification_status='BANK_VERIFIED')
                 LIMIT 1
                 """,
                 (txn_id, order_id),
@@ -1177,7 +1183,7 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                 UPDATE paypur_transactions
                 SET txn_id=COALESCE(NULLIF(?, ''), txn_id), status='CANCELLED', verification_status='CANCELLED',
                     callback_at=?, updated_at=?
-                WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
+                WHERE order_id=? AND verification_status!='BANK_VERIFIED' AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
                 """,
                 (txn_id, now, now, order_id),
             )
@@ -1198,14 +1204,17 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
             "order_id": order_id,
             "booking_id": booking_id,
         }
-    elif merchant_reported_status in ("failed", "failure", "expired") and _merchant_terminal_status_matches_tx(merchant_status_res, {**tx, "txn_id": txn_id or tx.get("txn_id")}):
+    elif merchant_reported_status == "expired" and _merchant_terminal_status_matches_tx(merchant_status_res, {**tx, "txn_id": txn_id or tx.get("txn_id")}):
+        _flag_expiry(order_id)
+        return {"status":"PENDING","order_id":order_id,"booking_id":booking_id,"reason":"Provider order expired. If debited, do not pay again. Contact support for bank review."}
+    elif merchant_reported_status in ("failed", "failure") and _merchant_terminal_status_matches_tx(merchant_status_res, {**tx, "txn_id": txn_id or tx.get("txn_id")}):
         with connect_write_tx() as c:
             c.execute(
                 """
                 UPDATE paypur_transactions
                 SET txn_id=COALESCE(NULLIF(?, ''), txn_id), status='FAILED', verification_status='FAILED',
                     callback_at=?, updated_at=?
-                WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
+                WHERE order_id=? AND verification_status!='BANK_VERIFIED' AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
                 """,
                 (txn_id, now, now, order_id),
             )
@@ -1233,7 +1242,7 @@ def _process_serial_callback(callback_data: Dict[str, Any]) -> Dict[str, Any]:
                 UPDATE paypur_transactions
                 SET txn_id=COALESCE(NULLIF(txn_id, ''), NULLIF(?, '')), status='PENDING', verification_status='PENDING_MERCHANT_VERIFICATION',
                     callback_at=?, updated_at=?
-                WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
+                WHERE order_id=? AND verification_status!='BANK_VERIFIED' AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
                 """,
                 (txn_id, now, now, order_id),
             )
@@ -1468,7 +1477,7 @@ async def cancel_paypur_payment(
                 """
                 UPDATE paypur_transactions
                 SET status='CANCELLED', verification_status='CANCELLED', updated_at=?
-                WHERE order_id=? AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
+                WHERE order_id=? AND verification_status!='BANK_VERIFIED' AND NOT (status='SUCCESS' AND verification_status='VERIFIED')
                 """,
                 (time.time(), tx["order_id"]),
             )
@@ -1510,22 +1519,31 @@ def reconcile_pending_paypur_transactions_once() -> List[Dict[str, Any]]:
 
     with connect() as c:
         pending_rows = c.execute(
-            "SELECT * FROM paypur_transactions WHERE status IN ('INITIATED', 'PENDING') ORDER BY updated_at ASC, created_at ASC LIMIT 25"
+            "SELECT * FROM paypur_transactions WHERE status IN ('INITIATED', 'PENDING','EXPIRED') AND verification_status!='BANK_VERIFIED' AND (status!='EXPIRED' OR created_at>=?) ORDER BY CASE WHEN verification_status='BOOKING_NOT_PAYABLE' THEN 1 ELSE 0 END,updated_at ASC, created_at ASC LIMIT 25", (time.time()-7*86400,)
         ).fetchall()
 
     for row in pending_rows:
         tx = _provider_transaction(row)
+        if tx.get("verification_status")=="BOOKING_NOT_PAYABLE":
+            settled_results.append({"order_id":tx["order_id"],"status":"REJECTED","reason":"Booking is not payable."})
+            continue
         target_txn_id = tx.get("txn_id") or tx.get("order_id")
         if not target_txn_id:
             continue
         with connect_write_tx() as c:
-            c.execute("UPDATE paypur_transactions SET updated_at=? WHERE order_id=? AND status IN ('INITIATED', 'PENDING')",
-                      (time.time(), tx["order_id"]))
+            claim = c.execute("""UPDATE paypur_transactions SET updated_at=?
+                WHERE order_id=? AND status IN ('INITIATED','PENDING','EXPIRED')
+                AND verification_status!='BANK_VERIFIED' AND updated_at=? AND updated_at<=?""",
+                (time.time(), tx["order_id"], tx["updated_at"],time.time()-(900 if tx["status"]=="EXPIRED" else 30)))
+            if claim.rowcount != 1:
+                continue
         status_res = _verify_paypur_merchant_status(target_txn_id, api_key, base_url)
         # An order_id fallback is a lookup key, not an expected provider transaction ID.
         # Only compare txn_id when RoamingIQ already has a provider txn_id stored.
         expected_txn_id = tx.get("txn_id") or None
         is_ok, _ = _merchant_status_matches_tx(status_res, tx, expected_txn_id)
+        if not is_ok and isinstance(status_res,dict) and str(status_res.get("status","")).lower()=="expired" and _merchant_terminal_status_matches_tx(status_res,tx):
+            _flag_expiry(tx["order_id"])
         if is_ok:
             resolved_txn = (status_res.get("txn_id") or target_txn_id).strip()
             res = _settle_paypur_transaction_atomically(
@@ -1560,7 +1578,7 @@ async def run_paypur_background_reconciliation():
         except asyncio.CancelledError:
             break
         except Exception as exc:
-            logger.error(f"PayPur background reconciliation worker error: {exc}")
+            logger.error("PayPur worker error: %s",type(exc).__name__)
             await asyncio.sleep(10)
 
 
@@ -1824,3 +1842,76 @@ web_router.post("/payments/paypur/initiate")(initiate_paypur_payment)
 web_router.get("/payments/paypur/status/{txn_id}")(get_public_paypur_status)
 web_router.post("/payments/paypur/callback")(paypur_callback_post)
 web_router.get("/payments/paypur/callback")(paypur_callback_get)
+
+
+def _flag_expiry(order_id):
+    with connect_write_tx() as c:
+        changed = c.execute("""UPDATE paypur_transactions SET status='EXPIRED',verification_status='REVIEW',updated_at=?
+            WHERE order_id=? AND status IN ('INITIATED','PENDING') AND verified_at IS NULL""",(time.time(),order_id))
+        if changed.rowcount:
+            c.execute("""UPDATE payment_orders SET status='REVIEW'
+                WHERE paypur_order_id=? AND gateway='PAYPUR' AND verified_at IS NULL AND status IN ('CREATED','PENDING')""",(order_id,))
+            c.execute("""INSERT OR IGNORE INTO system_alerts(id,category,severity,message,details_json,status,created_at)
+                VALUES (?,'PAYMENT','WARNING','PayPur order expired. Check bank settlement before retry.',?,'UNREAD',?)""",
+                ("expiry_"+order_id,json.dumps({"order_id":order_id}),time.time()))
+
+
+def _apply_bank_credit(order_id, actor):
+    """Only pre-matched cleared bank evidence can deliver a held destination pass."""
+    with connect_write_tx() as c:
+        lock = lock_row_clause(c)
+        def one(sql, key):
+            row = c.execute(sql+lock,(key,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=409,detail="No matching cleared bank review or original order.")
+            return dict(row)
+        tx = one("SELECT * FROM paypur_transactions WHERE order_id=?",order_id)
+        review = one("SELECT * FROM bank_credit_reviews WHERE order_id=?",order_id)
+        if review["state"]=="APPLIED" and tx["verification_status"]=="BANK_VERIFIED":
+            return {"status":"BANK_SETTLED","duplicate_prevented":True}
+        b = one("SELECT * FROM bookings WHERE id=?",tx["booking_id"])
+        po = one("SELECT * FROM payment_orders WHERE paypur_order_id=?",order_id)
+        now=time.time()
+        provider=json.loads(tx["response_json"] or "{}")
+        uri=_validated_upi_intent(provider,order_id,tx["amount_inr"])
+        payee=urllib.parse.parse_qs(urllib.parse.urlsplit(uri or "").query).get("pa",[""])[0].strip().lower()
+        utr=review["utr"]
+        if not (tx["status"]=="EXPIRED" and tx["verification_status"]=="REVIEW"
+                and po["status"]=="REVIEW" and po["gateway"]=="PAYPUR" and po["mode"]=="PROD"
+                and po["currency"]==tx["currency"]==review["currency"]=="INR"
+                and po["booking_id"]==b["id"]==review["booking_id"]
+                and tx["user_id"]==b["user_id"]==po["user_id"]
+                and review["txn_id"]==tx["txn_id"]==provider.get("txn_id") and tx["txn_id"]
+                and b["category"]=="MEMBERSHIP" and b["item_id"]=="plan_daily" and b["sub_item_id"]
+                and b["status"]=="ACCEPTED" and review["state"]=="CLEARED"
+                and review["reviewed_by"] and review["reviewed_by"]!=actor
+                and tx["created_at"]<=review["credited_at"]<=review["reviewed_at"]<=now
+                and re.fullmatch(r"[0-9]{12}",utr) and re.fullmatch(r"[0-9a-f]{64}",review["statement_sha256"])
+                and payee and hashlib.sha256(payee.encode()).hexdigest()==review["payee_sha256"]
+                and not po["verified_at"] and not tx["verified_at"]
+                and review["amount_paise"]==po["amount_paise"]==100*po["amount_inr"]==100*b["amount_paid_inr"]==100*tx["amount_inr"]):
+            raise HTTPException(status_code=409,detail="Bank evidence mismatch or order is not eligible.")
+        if (c.execute("SELECT 1 FROM financial_ledger WHERE booking_id=? OR reference_id IN (?,?)",(b["id"],utr,tx["txn_id"])).fetchone()
+                or c.execute("SELECT 1 FROM direct_upi_transactions WHERE utr_number=? OR bank_reference=?",(utr,utr)).fetchone()
+                or c.execute("SELECT 1 FROM membership_entitlements WHERE booking_id=?",(b["id"],)).fetchone()
+                or c.execute("SELECT 1 FROM invoices WHERE booking_id=?",(b["id"],)).fetchone()
+                or c.execute("SELECT 1 FROM payment_orders WHERE booking_id=? AND order_id<>?",(b["id"],po["order_id"])).fetchone()):
+            raise HTTPException(status_code=409,detail="Possible duplicate. Manual investigation required.")
+        c.execute("UPDATE bookings SET status='CONFIRMED',payment_mode='BANK_UPI',payment_gateway='BANK',updated_at=? WHERE id=?",(now,b["id"]))
+        c.execute("UPDATE payment_orders SET status='BANK_SETTLED',verified_at=? WHERE order_id=?",(now,po["order_id"]))
+        c.execute("UPDATE paypur_transactions SET verification_status='BANK_VERIFIED',updated_at=? WHERE order_id=?",(now,order_id))
+        _record_paid_settlement_in_tx(c,b,"bank_"+order_id,"BANK_UPI",utr,review["reviewed_by"],actor)
+        c.execute("UPDATE bank_credit_reviews SET state='APPLIED',applied_by=?,applied_at=? WHERE order_id=?",(actor,now,order_id))
+        c.execute("""INSERT INTO payment_audit_logs(id,payment_id,booking_id,actor_id,actor_role,event_type,previous_status,new_status,details_json,created_at)
+            VALUES (?,?,?,?,'SUPERADMIN','CLEARED_BANK_CREDIT','REVIEW','BANK_SETTLED',?,?)""",
+            ("bank_"+order_id,order_id,b["id"],actor,json.dumps({"provider_status":"EXPIRED","reviewer":review["reviewed_by"],"statement_sha256":review["statement_sha256"]}),now))
+        c.execute("UPDATE system_alerts SET status='RESOLVED',resolved_at=?,resolved_by=? WHERE id=?",(now,actor,"expiry_"+order_id))
+    return {"status":"BANK_SETTLED","provider_status":"EXPIRED"}
+
+
+@web_router.post("/admin/payments/bank-review/{order_id}")
+async def apply_bank_credit(order_id:str,authorization:Optional[str]=Header(default=None)):
+    admin=await _require_verified_admin_jwt(authorization,require_db_user=True)
+    if admin["role"]!="SUPERADMIN":
+        raise HTTPException(status_code=403,detail="Superadmin required.")
+    return await asyncio.to_thread(_apply_bank_credit,order_id,admin["user_id"])

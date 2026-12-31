@@ -154,14 +154,20 @@ async def search_destination_places(
     if len(query) < 2:
         return {"status": "SUCCESS", "query": query, "results": [], "total": 0}
     safe_limit = max(1, min(int(getattr(limit, "default", limit) or 50), 100))
+    query = {"बीड":"Beed","पुणे":"Pune","पूना":"Pune","मुंबई":"Mumbai","गोवा":"Goa","बम्बई":"Mumbai","bombay":"Mumbai","poona":"Pune"}.get(query.casefold(),query)
     destinations, _ = await asyncio.to_thread(destination_service.list_destinations,
         include_drafts=False, include_guide=True, prefer_exact_place=True, search=query, limit=safe_limit, offset=0
     )
     results = []
     needle = query.casefold()
+    seen = set()
     for full in destinations:
+        key = tuple(str(full.get(k) or "").strip().casefold() for k in ("name","state","country"))
+        duplicate = key in seen
+        seen.add(key)
         guide = full.get("guide") if isinstance(full.get("guide"), dict) else {}
-        results.append({
+        if not duplicate:
+            results.append({
             "type": "destination", "id": full.get("id"), "name": full.get("name"),
             "state": full.get("state"), "country": full.get("country"),
             "latitude": full.get("latitude"), "longitude": full.get("longitude"),

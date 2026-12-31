@@ -186,6 +186,37 @@ class TestPayPurCriticalCorrectionsAndRegression(unittest.IsolatedAsyncioTestCas
         settings.JWT_SECRET_KEY = self._orig_jwt
         self._tmp_dir.cleanup()
 
+    async def test_cleared_bank_credit_requires_match_and_delivers_once(self):
+        from pathlib import Path
+        with connect() as c:
+            c.execute((Path(__file__).parents[1]/"database/migrations/028_bank_credit_reviews.sql").read_text())
+            c.execute("""UPDATE bookings SET category='MEMBERSHIP',item_id='plan_daily',sub_item_id='dest_goa',
+                         amount_paid_inr=99,status='ACCEPTED' WHERE id='bk_paypur_delayed'""")
+            provider={"txn_id":"provider_test","order_id":"test_order","upi_intent":"upi://pay?pa=test%40bank&pn=Fixture&am=99&tr=test_order&cu=INR"}
+            c.execute("""INSERT INTO paypur_transactions(id,order_id,txn_id,booking_id,user_id,amount_inr,product_info,response_json,created_at,updated_at)
+                         VALUES ('test_id','test_order','provider_test','bk_paypur_delayed','user_paypur_test',99,'pass',?,1,2)""",(json.dumps(provider),))
+            c.execute("""INSERT INTO payment_orders(order_id,paypur_order_id,booking_id,user_id,gateway,amount_inr,amount_paise,mode,created_at)
+                         VALUES ('ord_test','test_order','bk_paypur_delayed','user_paypur_test','PAYPUR',99,9900,'PROD',1)""")
+        paypur_mod._flag_expiry("test_order")
+        with self.assertRaises(HTTPException):
+            await paypur_mod.apply_bank_credit("test_order",self.admin_bearer)
+        with self.assertRaises(HTTPException):
+            await paypur_mod.apply_bank_credit("test_order",self.superadmin_bearer)
+        with connect() as c:
+            c.execute("""INSERT INTO bank_credit_reviews VALUES ('test_order','provider_test','bk_paypur_delayed','123456789012',?,?,9800,'INR',3,'reviewer',4,'CLEARED',NULL,NULL)""",(hashlib.sha256(b"test@bank").hexdigest(),"a"*64))
+        with self.assertRaises(HTTPException):
+            await paypur_mod.apply_bank_credit("test_order",self.superadmin_bearer)
+        with connect() as c:
+            c.execute("UPDATE bank_credit_reviews SET amount_paise=9900")
+        self.assertEqual((await paypur_mod.apply_bank_credit("test_order",self.superadmin_bearer))["status"],"BANK_SETTLED")
+        self.assertTrue((await paypur_mod.apply_bank_credit("test_order",self.superadmin_bearer))["duplicate_prevented"])
+        with connect() as c:
+            for table in ("financial_ledger","invoices","membership_entitlements","payment_audit_logs"):
+                self.assertEqual(c.execute(f"SELECT COUNT(*) FROM {table} WHERE booking_id='bk_paypur_delayed'").fetchone()[0],1)
+            self.assertEqual(c.execute("SELECT status FROM paypur_transactions WHERE order_id='test_order'").fetchone()[0],"EXPIRED")
+        self.assertTrue(payments_mod.has_destination_itinerary_access("user_paypur_test","dest_goa"))
+        self.assertFalse(payments_mod.has_destination_itinerary_access("user_paypur_test","dest_pune"))
+
     async def test_01_all_legacy_payment_processing_endpoints_return_410_without_mutation(self):
         """All retired Razorpay, PayU, Direct UPI, Google Pay UPI, UTR, Observer, and Admin UPI config endpoints return HTTP 410."""
         legacy_calls = [

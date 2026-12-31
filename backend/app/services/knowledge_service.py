@@ -930,7 +930,7 @@ class KnowledgeService:
                     (
                         f"rag_{uuid.uuid4().hex[:10]}",
                         user_id or "anon",
-                        (query or "")[:500],
+                        "[redacted]",
                         destination or "",
                         json.dumps([d["id"] for d in docs]),
                         json.dumps(catalog_summary),
@@ -940,7 +940,7 @@ class KnowledgeService:
                     ),
                 )
             except Exception as exc:
-                logger.warning("Failed to persist ai_retrieval_logs entry: %s", exc)
+                logger.warning("Failed to persist ai_retrieval_logs entry: %s", type(exc).__name__)
                 retrieval_errors.append({"source": "ai_retrieval_logs", "error": str(exc)})
 
         return {

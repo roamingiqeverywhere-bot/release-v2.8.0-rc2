@@ -117,9 +117,15 @@ async def lifespan(app_instance: FastAPI):
             logger.exception("Android destination catalogue sync failed; API startup will continue")
 
     reservation_expiry_task = asyncio.create_task(run_package_reservation_expiry_worker())
-    yield
-    reservation_expiry_task.cancel()
-    await asyncio.gather(reservation_expiry_task, return_exceptions=True)
+    tasks = [reservation_expiry_task]
+    if settings.PAYPUR_API_KEY and settings.PAYPUR_SIGNING_SECRET and await asyncio.to_thread(paypur.web_checkout_ready):
+        tasks.append(asyncio.create_task(paypur.run_paypur_background_reconciliation()))
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 app = FastAPI(
     title="RoamingIQ Backend API",
