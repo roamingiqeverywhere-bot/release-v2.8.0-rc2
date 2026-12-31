@@ -118,7 +118,7 @@ async def lifespan(app_instance: FastAPI):
 
     reservation_expiry_task = asyncio.create_task(run_package_reservation_expiry_worker())
     tasks = [reservation_expiry_task]
-    if settings.PAYPUR_API_KEY and settings.PAYPUR_SIGNING_SECRET and await asyncio.to_thread(paypur.web_checkout_ready):
+    if await asyncio.to_thread(paypur.reconciliation_ready):
         tasks.append(asyncio.create_task(paypur.run_paypur_background_reconciliation()))
     try:
         yield
