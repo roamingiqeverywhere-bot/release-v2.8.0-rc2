@@ -1,0 +1,170 @@
+/* RoamingIQ sales desk. Conversations remain the system of record. */
+(function (root) {
+"use strict";
+const marker="RIQ-SALES/1 ";
+const stages=["New","Contacted","Requirements collected","Quote shared","Negotiation","Follow-up","Payment pending","Booked","Travelling","Completed","Cancelled","Lost","Repeat customer"];
+const closed=s=>["Completed","Cancelled","Lost"].includes(s);
+const win=s=>["Booked","Travelling","Completed"].includes(s);
+const today=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
+const money=n=>"₹"+Number(n).toLocaleString("en-IN",{maximumFractionDigits:2});
+function cost(data){
+ const total=["stay","transport","extras","fees","reserve"].reduce((s,k)=>s+Number(data[k]||0),0);
+ const margin=Number(data.margin),people=Number(data.people);
+ if(["stay","transport","extras","fees","reserve"].some(k=>Number(data[k])<0)||!Number.isFinite(total)||total<=0||!(margin>=0&&margin<100)||!Number.isInteger(people)||people<1)throw Error("Check costs, margin and group size.");
+ const price=Math.ceil(total*100/(100-margin));
+ return {total,price,payable:price*people,contribution:(price-total)*people};
+}
+function latest(messages){
+ for(const msg of [...messages].reverse()){
+  const s=msg.message_text||msg.body||"";
+  if(!msg.is_internal_note||!["ADMIN","SUPERADMIN"].includes(msg.sender_role)||!s.startsWith(marker))continue;
+  try{const d=JSON.parse(s.slice(marker.length));if(stages.includes(d.stage))return d}catch{}
+ }
+ return null;
+}
+function quote(d){
+ const x=cost(d);
+ if(!d.verified||!d.valid||d.valid<today())throw Error("Verify availability and quotation validity first.");
+ return ["RoamingIQ • "+d.tier+" quotation",d.route,d.people+" travellers × "+money(x.price)+" per person","Total payable "+money(x.payable),"Includes: "+d.includes,"Excludes: "+d.excludes,"Cancellation and refunds: "+d.terms,"Valid through "+d.valid+" IST, subject to availability.","Reply here to proceed or request changes. This quote does not reserve seats or confirm payment."].join("\n");
+}
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const options=(items,value)=>items.map(t=>'<option '+(value===t?'selected':'')+'>'+esc(t)+'</option>').join("");
+const field=(label,name,value="",type="text",attrs="")=>'<label class="col-sm-6 small fw-semibold">'+label+(Array.isArray(type)?'<select class="form-select" name="'+name+'">'+options(type,value)+'</select>':'<input class="form-control" type="'+type+'" name="'+name+'" value="'+esc(value)+'" '+attrs+'>')+'</label>';
+const group=html=>'<div class="row g-2 mb-3">'+html+'</div>';
+const kinds=["Custom holiday","Join a group","Solo trip","Couple","Family","Friends","Corporate outing","College group","Pilgrimage","Stay only","Activity or rental"];
+function intake(form,place,kind){
+ const f=form.elements;
+
+ f.subject.value="Custom trip";
+ form.previousElementSibling.textContent="Your trip, your budget";
+ f.message.required=false;
+ f.message.placeholder="Activities, accessibility, meals or anything else we should know (optional)";
+ for(const key of ["subject","category"])f[key].parentElement.hidden=true;
+ f.message.parentElement.insertAdjacentHTML("beforebegin",group(
+  field("Trip type","kind",kind,kinds)+field("Leaving from","origin","","text","required maxlength=60 pattern='.*[^ ].*'")+
+  field("Destination","place",place,"text","required maxlength=60 pattern='.*[^ ].*'")+field("Travellers","people",1,"number","min=1 max=1000 required")+
+  field("Start date","start","","date","required min="+today())+field("End date","end","","date","required min="+today())+
+  field("Budget per person (₹)","budget","","number","min=1 max=10000000 required")+field("Stay","stay","",["Flexible","Hostel dorm","Private room","Hotel","Villa or resort","No stay"])+
+  field("Transport","transport","",["Flexible","Bus","Train","Private vehicle","Self-arranged"])+field("Budget covers","basis","",["Whole trip","Stay and transport","Stay only","Activities only"])+
+  field("How did you find us?","source","",["Website","Instagram","WhatsApp","YouTube","Search","Referral","Other"])
+ )+'<p class="small text-muted">Free enquiry. We’ll reply in Messages with availability and pricing. No booking or payment is made.</p>');
+ const channel=new URLSearchParams(location.search).get("utm_source")?.toLowerCase();
+ const option=Array.from(f.source.options).find(o=>o.value.toLowerCase()===channel);
+ if(option)f.source.value=option.value;
+ f.start.oninput=()=>f.end.min=f.start.value||today();
+ form.querySelector('[type=submit]').textContent="Request a quote";
+}
+function enquiry(fd){
+ const a=Object.fromEntries(fd);
+ if(!a.kind)return {subject:a.subject,category:a.category,message:a.message};
+ return {subject:a.kind+" • "+a.origin.trim()+" → "+a.place.trim(),category:"CUSTOM_TRIP",message:[
+ "Trip: "+a.kind,"From: "+a.origin.trim(),"Destination: "+a.place.trim(),"Dates: "+a.start+" to "+a.end,"Travellers: "+a.people,"Budget per person: "+money(a.budget)+" • "+a.basis,"Stay: "+a.stay,"Transport: "+a.transport,"Source: "+a.source,a.message.trim()].join("\n")};
+}
+function costing(d={}){
+ return group(field("Travellers","people",d.people||1,"number","min=1 max=1000 required")+field("Target margin (%)","margin",d.margin??20,"number","min=0 max=99 step=0.01 required")+
+ ["stay","transport","extras","fees","reserve"].map((k,i)=>field(["Stay","Transport","Activities","Fees and taxes","Contingency"][i]+" (₹ per person)",k,d[k]||0,"number","min=0 max=10000000 step=0.01 required")).join(""))+'<p class="alert alert-light border small" data-estimate aria-live="polite"></p>';
+}
+function calculator(form){
+ const update=()=>{
+  const out=form.querySelector("[data-estimate]");
+  try{const x=cost(Object.fromEntries(new FormData(form)));
+   out.textContent="Cost "+money(x.total)+" · Sell at "+money(x.price)+" per person · Group total "+money(x.payable)+" · Estimated contribution "+money(x.contribution);
+  }catch(e){out.textContent="Enter costs to see a selling price and estimated contribution."}
+ };
+ form.addEventListener("input",update);update();
+}
+function desk(detail,t,messages,save){
+ const reply=detail.querySelector("#adminSupportReplyForm");
+ const d=latest(messages)||{},brief=messages[0]?.message_text||messages[0]?.body||"";
+ const pick=label=>brief.split("\n").find(x=>x.startsWith(label+": "))?.slice(label.length+2)||"";
+ const source=d.source||pick("Source")||"Website";
+ const html='<details class="border rounded-3 p-3 my-3"><summary class="fw-bold">Sales & follow-up · '+esc(d.stage||"New")+'</summary>'+
+ '<form class="mt-3" data-sales>'+group(field("Stage","stage",d.stage,stages)+field("Internal owner","owner",d.owner,"text","required maxlength=80")+field("Next action (IST)","due",d.due||today(),"date")+field("Channel","source",source,["Website","Instagram","WhatsApp","YouTube","Search","Referral","Other"])+field("Priority","priority",d.priority||(t.category==="PAYMENT"?"Urgent":"Normal"),["Normal","Urgent","Escalated"])+field("Booking reference","reference",d.reference,"text","maxlength=80"))+
+ '<label class="w-100 small">Private notes or reason lost<textarea name="notes" class="form-control" maxlength="800">'+esc(d.notes)+'</textarea></label><label class="d-block my-2"><input type="checkbox" name="stop" '+(d.stop?"checked":"")+'> Stop sales reminders</label><button class="btn btn-brand" type="submit">Save privately</button> <span role="status"></span></form>'+
+ '<form class="mt-4" data-quote><h6>Build a quotation</h6>'+group(field("Option","tier",d.tier,["Budget","Standard","Premium"])+field("Valid through","valid",d.valid,"date","required min="+today()))+
+ '<label class="w-100 mb-2 small">Route and travel dates<input name="route" class="form-control" required maxlength="220" value="'+esc(d.route||[pick("From"),pick("Destination"),pick("Dates")].filter(Boolean).join(" · "))+'"></label>'+
+ costing({...d,people:d.people||Number(pick("Travellers"))||1})+
+ ["includes","excludes","terms"].map((k,i)=>'<label class="w-100 small mb-2">'+["Includes","Excludes","Cancellation and refunds"][i]+'<textarea name="'+k+'" maxlength="600" class="form-control" required>'+esc(d[k])+'</textarea></label>').join("")+
+ '<label class="d-block small mb-2"><input name="verified" type="checkbox" required> I checked supplier terms, rates and availability.</label><button class="btn btn-outline-dark">Prepare reply for review</button><div role="status"></div></form></details>';
+ reply.insertAdjacentHTML("beforebegin",html);
+ const sales=detail.querySelector("[data-sales]"),q=detail.querySelector("[data-quote]");
+ calculator(q);
+ sales.onsubmit=async e=>{
+  e.preventDefault();
+  const data=Object.fromEntries(new FormData(sales)),status=sales.querySelector("span"),btn=sales.querySelector("button");
+  if(!data.owner.trim()||(!data.due&&!closed(data.stage)&&!data.stop))return status.textContent="Enter an owner and next action.";
+  if(win(data.stage)&&!data.reference.trim())return status.textContent="Enter the verified booking reference.";
+  if(data.stage==="Lost"&&!data.notes.trim())return status.textContent="Record the reason in notes.";
+  btn.disabled=true;
+  try{
+   const values=Object.fromEntries(new FormData(q));delete values.verified;
+   await save(marker+JSON.stringify({...values,...data}));
+   status.textContent="Saved privately.";
+   sales.parentElement.querySelector("summary").textContent="Sales & follow-up · "+data.stage;
+  }catch(err){status.textContent=err.message}finally{btn.disabled=false}
+ };
+ function draft(text){
+  if(reply.elements.message_text.value&&!root.confirm("Replace the unsent reply?"))return;
+  reply.elements.message_text.value=text;reply.elements.is_internal_note.checked=false;reply.elements.new_status.value="WAITING_FOR_CUSTOMER";reply.elements.message_text.focus();
+ }
+ q.onsubmit=e=>{e.preventDefault();try{draft(quote(Object.fromEntries(new FormData(q))))}catch(err){q.querySelector("[role=status]").textContent=err.message}};
+ reply.insertAdjacentHTML("beforebegin",'<div class="d-flex flex-wrap gap-2 mb-2" data-templates></div>');
+ for(const [label,text] of Object.entries({"Follow up":"Have you had a chance to review your trip options? We can adjust dates, accommodation or budget.","Payment help":"Please share your order reference and payment time. We’ll check the existing payment. Please don’t pay again or share a PIN or OTP.","Complaint":"We’ve recorded your concern under "+t.id+". Please share the booking reference so we can investigate.","Before departure":"Please check the travel dates, meeting point and stay on your voucher. Let us know if you need help.","Feedback":"How was your trip? We’d appreciate your honest feedback. If a friend is planning a trip, you can share https://roamingiq.in/."})){
+  const button=document.createElement("button");button.className="btn btn-sm btn-outline-secondary";button.textContent=label;
+  button.onclick=()=>{if(sales.elements.stop.checked&&["Follow up","Feedback"].includes(label))return;draft(text)};
+  detail.querySelector("[data-templates]").append(button);
+ }
+}
+function pipeline(host,threads,open,read){
+ const rows=threads.map(t=>({...t,record:t.sales_note?latest([t.sales_note]):null,known:"sales_note" in t}));
+ host.innerHTML='<div class="mb-3"><div class="d-flex gap-2 align-items-center flex-wrap"><h5 class="me-auto mb-0">Enquiries & follow-ups</h5><button class="btn btn-sm btn-outline-dark" data-sync>Load private stages</button></div><p class="small text-muted my-2">Latest '+rows.length+' conversations in this inbox filter. Sales stages are staff records. Use Bookings and Payments for verified totals.</p><div class="row g-2 mb-3">'+field("Search customer, owner or channel","query")+field("View","view","",["All","Due","Urgent","Sales","Stopped",...stages])+'</div><div data-totals role="status"></div><div data-queue style="max-height:23rem;overflow:auto"></div></div>';
+ const find=s=>host.querySelector(s);
+ function render(){
+  const query=find("[name=query]").value.trim().toLowerCase(),view=find("[name=view]").value;
+  const all=rows.map(t=>{
+   const d=t.record||{},stage=d.stage||(t.known?"New":"Unloaded"),urgent=["Urgent","Escalated"].includes(d.priority)||t.category==="PAYMENT";
+   const active=!["CLOSED","RESOLVED"].includes(t.status)&&!closed(stage);
+   const due=active&&!d.stop&&(t.status==="OPEN"&&!d.due||d.due&&d.due<=today());
+   return {...t,d,stage,urgent:urgent&&active,due,sale:["CUSTOM_TRIP","PACKAGE"].includes(t.category)};
+  });
+  const leads=all.filter(x=>x.sale),won=leads.filter(x=>win(x.stage)).length;
+  const unknown=all.filter(x=>!x.known).length;
+  find("[data-totals]").textContent=all.filter(x=>x.due).length+" due · "+all.filter(x=>x.urgent).length+" urgent · "+leads.length+" sales enquiries · "+won+" booked or completed"+(unknown?" · "+unknown+" private stages not loaded. Counts are provisional.":leads.length?" · "+Math.round(100*won/leads.length)+"% conversion":"");
+  const matches=all.filter(x=>(view==="All"||view===x.stage||view==="Due"&&x.due||view==="Urgent"&&x.urgent||view==="Sales"&&x.sale||view==="Stopped"&&x.d.stop)&&[x.id,x.subject,x.user_name,x.user_email,x.d.owner,x.d.source,x.d.reference].join(" ").toLowerCase().includes(query)).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(!!b.due)-Number(!!a.due)||String(a.d.due||"").localeCompare(b.d.due||""));
+  find("[data-queue]").innerHTML=matches.map(x=>'<button class="btn w-100 text-start border mt-2" style="overflow-wrap:anywhere" data-ticket="'+esc(x.id)+'"><strong>'+esc(x.user_name)+' · '+esc(x.subject)+'</strong><small class="d-block">'+(x.urgent?"Urgent · ":"")+(x.due?"Due · ":"")+esc([x.stage,x.id,x.status,x.d.owner,x.d.source,x.d.stop?"Stopped":x.d.due].filter(Boolean).join(" · "))+'</small></button>').join("")||'<p class="mt-2">No matching conversations.</p>';
+ }
+ find("[data-queue]").onclick=e=>{const b=e.target.closest("[data-ticket]");if(b)open(b.dataset.ticket)};
+ host.oninput=render;
+ const sync=find("[data-sync]");
+ sync.hidden=rows.every(x=>x.known);
+ sync.onclick=async()=>{
+  sync.disabled=true;
+  for(const t of rows.filter(x=>!x.known).slice(0,10)){
+   if(!host.contains(sync))return;
+   try{t.record=latest((await read(t.id)).messages);t.known=true}catch{break}
+  }
+  if(!host.contains(sync))return;
+  sync.disabled=false;sync.hidden=rows.every(x=>x.known);sync.textContent="Load next stages (up to 10)";render();
+ };
+ render();
+}
+function workshop(host,packages){
+ if(!host)return;
+ host.innerHTML='<details class="admin-card mb-3"><summary class="fw-bold">Package costing & campaign drafts</summary><form class="mt-3">'+costing()+'<button class="btn btn-outline-dark" type="reset">Clear costs</button></form><hr><h6>Marketing calendar · IST</h6><p class="small">Drafts only. Confirm departure dates, rates, rights to photos and availability before posting.</p><div class="row g-2">'+field("Campaign date","day",today(),"date","required")+field("Audience","audience","",kinds)+'<label class="col-sm-6 small fw-semibold">Published trip<select class="form-select" name="trip"><option value="">General enquiry</option></select></label>'+field("Channel","channel","",["Instagram","WhatsApp","YouTube","Email"])+'</div><textarea class="form-control my-2" rows="8" aria-label="Editable campaign drafts"></textarea><button type="button" class="btn btn-brand">Copy drafts</button> <span role="status"></span></details>';
+ const form=host.querySelector("form"),get=k=>host.querySelector('[name="'+k+'"]'),out=host.querySelector("textarea"),status=host.querySelector("span");
+ calculator(form);
+ form.onreset=()=>setTimeout(()=>form.dispatchEvent(new Event("input")),0);
+ for(const p of packages.filter(p=>p.status==="PUBLISHED"&&p.title))get("trip").add(new Option(p.title,p.title));
+ function generate(){
+  status.textContent="";
+  const date=new Date(get("day").value+"T00:00Z");if(isNaN(date)){out.value="";return}
+  const n=date.getUTCMonth()+1,season=n>=6&&n<=9?"monsoon":n>=3&&n<=5?"summer":"winter";
+  const idea=["packing tips","budget breakdown","stay comparison","a solo travel tip","a weekend route","a local experience","an itinerary"][date.getUTCDay()];
+  const subject=get("trip").value||get("audience").value;
+  out.value=get("day").value+" · "+get("channel").value+" · "+get("audience").value+"\n09:00 • "+subject+"\nPlanning a "+season+" escape? Before you book, compare the full cost of travel, stays and local transport. What would you spend per person?\n\n19:00 • Reel idea — show "+idea+" for "+subject+".\nCaption: "+subject+" on your mind? Share your dates, departure city, group size and budget for a personalised quote. Availability is checked before booking.\nhttps://roamingiq.in/?utm_source="+get("channel").value.toLowerCase()+"&utm_campaign="+get("day").value+"#trips";
+ }
+ host.querySelectorAll("select,[type=date]").forEach(el=>el.onchange=generate);generate();
+ host.querySelector('[type=button]').onclick=async()=>{try{await navigator.clipboard.writeText(out.value);status.textContent="Copied."}catch{out.select();status.textContent="Select Copy on your device."}};
+}
+root.RiqBusiness={intake,enquiry,desk,pipeline,workshop,cost,quote,latest};
+})(globalThis);

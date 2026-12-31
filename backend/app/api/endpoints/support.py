@@ -108,6 +108,8 @@ def _ensure_support_tables(c) -> None:
             sender_name TEXT DEFAULT '',
             sender_role TEXT DEFAULT 'CUSTOMER',
             body TEXT NOT NULL DEFAULT '',
+            message_text TEXT NOT NULL DEFAULT '',
+            attachment_url TEXT NOT NULL DEFAULT '',
             is_internal_note INTEGER DEFAULT 0,
             created_at REAL
         )
@@ -150,11 +152,30 @@ async def list_support_threads(status_filter: Optional[str] = None, current_user
         query += " ORDER BY st.updated_at DESC LIMIT 100"
         rows = c.execute(query, params).fetchall()
 
+        # A single bounded query for the latest private sales entry per visible
+        # thread. Never include internal messages in customer or operator lists.
+        sales = {}
+        if is_admin and rows:
+            ids = [r["id"] for r in rows]
+            placeholders = ",".join("?" for _ in ids)
+            notes = c.execute(f"""
+                SELECT thread_id, message_text, sender_role, is_internal_note
+                FROM (
+                    SELECT thread_id, message_text, sender_role, is_internal_note,
+                           ROW_NUMBER() OVER (PARTITION BY thread_id ORDER BY created_at DESC, id DESC) AS rn
+                    FROM support_messages
+                    WHERE thread_id IN ({placeholders}) AND is_internal_note = 1
+                      AND sender_role IN ('ADMIN', 'SUPERADMIN') AND message_text LIKE ?
+                ) ranked WHERE rn = 1
+            """, (*ids, "RIQ-SALES/1 %")).fetchall()
+            sales = {r["thread_id"]: dict(r) for r in notes}
+
         threads = []
         for r in rows:
             d = dict(r)
             threads.append({
                 "id": d["id"],
+                **({"sales_note": sales.get(d["id"])} if is_admin else {}),
                 "user_id": d["user_id"],
                 "user_name": d.get("user_name") or "",
                 "customer_name": d.get("user_name") or "",
@@ -224,6 +245,7 @@ async def create_support_thread(req: SupportThreadCreateRequest, current_user: d
     now = time.time()
 
     with connect() as c:
+        _ensure_support_tables(c)
         sender_name, sender_email = _resolve_user_identity(
             c,
             caller_uid,
@@ -286,6 +308,10 @@ async def reply_support_thread(thread_id: str, req: SupportReplyRequest, current
     uid = current_user.get("user_id")
     role = str(current_user.get("role") or "CUSTOMER").upper()
     is_admin = role in ("ADMIN", "SUPERADMIN")
+    if req.is_internal_note and not is_admin:
+        raise HTTPException(status_code=403, detail="Administrator permission required")
+    if message_clean.startswith("RIQ-SALES/1 ") and not req.is_internal_note:
+        raise HTTPException(status_code=400, detail="Sales records must remain private")
     is_internal = bool(req.is_internal_note and is_admin)
     safe_attachment = (req.attachment_url or "").strip() if is_admin else ""
 
@@ -311,7 +337,7 @@ async def reply_support_thread(thread_id: str, req: SupportReplyRequest, current
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (msg_id, thread_id, role, uid, uname, message_clean, safe_attachment, int(is_internal), now))
 
-        new_status = req.new_status
+        new_status = req.new_status if is_admin else None
         if not new_status:
             if is_admin and is_internal:
                 new_status = th["status"]
