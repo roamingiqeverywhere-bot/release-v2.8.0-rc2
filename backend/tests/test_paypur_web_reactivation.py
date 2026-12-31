@@ -60,3 +60,25 @@ def test_recovery_requires_order_bound_provider_response(raw, expected):
     row = dict(order_id="order", response_json=raw)
     assert _provider_transaction(row).get("txn_id") == expected
     assert _provider_transaction(dict(row, txn_id="stored"))["txn_id"] == "stored"
+
+
+def test_reconciliation_remains_available_when_checkout_is_paused(monkeypatch):
+    from backend.app.api.endpoints import paypur
+    monkeypatch.setattr(paypur.settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(paypur.settings, "PAYPUR_ENABLED", False)
+    monkeypatch.setattr(paypur.settings, "PAYPUR_API_KEY", "fixture")
+    monkeypatch.setattr(paypur.settings, "PAYPUR_SIGNING_SECRET", "fixture")
+    monkeypatch.delenv("PAYPUR_WEB_CHECKOUT_VERIFIED", raising=False)
+    config = {"paypur_enabled": False, "paypur_base_url": "https://upi.paypur.in"}
+    monkeypatch.setattr(paypur, "_effective_paypur_config", lambda: config)
+    assert not paypur.web_checkout_ready()
+    assert paypur.reconciliation_ready()
+    config["paypur_base_url"] = "https://unapproved.example"
+    assert not paypur.reconciliation_ready()
+    assert paypur.reconcile_pending_paypur_transactions_once() == []
+    config["paypur_base_url"] = "https://upi.paypur.in"
+    monkeypatch.setattr(paypur.settings, "PAYPUR_SIGNING_SECRET", "")
+    assert not paypur.reconciliation_ready()
+    monkeypatch.setattr(paypur.settings, "PAYPUR_SIGNING_SECRET", "fixture")
+    monkeypatch.setattr(paypur.settings, "ENVIRONMENT", "preview")
+    assert not paypur.reconciliation_ready()
