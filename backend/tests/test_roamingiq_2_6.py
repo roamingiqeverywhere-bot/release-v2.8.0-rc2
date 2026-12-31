@@ -90,6 +90,17 @@ class TestRoamingIQ26(unittest.IsolatedAsyncioTestCase):
         self.assertIn("metrics", summary)
         self.assertEqual(summary["metrics"]["total_bookings"], 1)
 
+    async def test_monitoring_missing_alert_table_reports_degraded(self):
+        # Isolated temporary SQLite fixture, never the production database.
+        with connect() as c:
+            c.execute("DROP TABLE system_alerts")
+        summary = await admin_monitoring_summary()
+        self.assertEqual(summary["status"], "SUCCESS")
+        self.assertEqual(summary["service_status"], "DEGRADED")
+        self.assertIsNone(summary["metrics"]["active_system_alerts"])
+        self.assertFalse(summary["metrics"]["alerts_available"])
+        self.assertEqual(summary["metrics"]["total_bookings"], 1)
+
     async def test_03_business_intelligence_analytics(self):
         analytics = await admin_business_intelligence(start_date=None, end_date=None)
         self.assertEqual(analytics["status"], "SUCCESS")
