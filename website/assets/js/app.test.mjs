@@ -613,7 +613,12 @@ test("conversational planner uses customer session, remembers follow-ups and lab
  response={source:"offline_smart_planner",reply:"Offline tips"};
  get("#riAiInput").value="Add beaches";
  await chat.sendAiChat();
- assert.match(get("#riAiStatus").textContent,/offline suggestions/);
+ assert.match(get("#riAiStatus").textContent,/Send to retry/);
+ assert.equal(get("#riAiInput").value,"Add beaches");
+ assert.doesNotMatch(JSON.stringify(get("#riAiMessages")),/Offline tips/);
+ get("#riAiInput").value="मला बीडची ट्रिप करून दे";
+ await chat.sendAiChat();
+ assert.match(get("#riAiStatus").textContent,/पुन्हा पाठवा/);
  assert.equal(chat.riChat.history.length,4);
  state.token="customer2";
  get("#riAiInput").value="Plan Hampi";
@@ -660,6 +665,7 @@ test("admin AI test requires an admin session and distinguishes fallback from li
  cfg.previewMode=false;
  await run(event);
  assert.match(status.textContent,/Live AI not confirmed/);
+ assert.doesNotMatch(status.textContent,/Offline plan/);
  assert.equal(calls[1].path,"/ai/chat");
  assert.equal(JSON.parse(calls[1].options.body).message,"Plan Beed");
  assert.equal(button.disabled,false);
@@ -682,4 +688,23 @@ test("AI monitoring presents partial outages without raw JSON or false healthy c
  assert.match(host.innerHTML,/Open alerts<\/span><strong[^>]*>Unavailable/);
  assert.match(host.innerHTML,/Missing permission/);
  assert.doesNotMatch(host.innerHTML,/<pre|alerts_available/);
+});
+
+test("legacy monitoring uses all orders or shows unavailable without payment access",async()=>{
+ const host={dataset:{},querySelectorAll:()=>[]};
+ let allowed=true;
+ const body=source.slice(source.indexOf("async function loadAdminAiEngine()"),source.indexOf("function initOperatorEvents()"));
+ const run=Function("$","state","api","esc",body+";return loadAdminAiEngine")(()=>host,{adminToken:"fixture"},async path=>{
+  if(path.endsWith("/summary"))return {metrics:{pending_payments:0,failed_payments:0}};
+  if(path.endsWith("/payments/metrics")){
+   if(!allowed)throw Error("Forbidden");
+   return {pending_payments:13,failed_transactions:2};
+  }
+  return {alerts:[],services:{},total_events:0,cache_hits:0};
+ },String);
+ await run();
+ assert.match(host.innerHTML,/Pending payments<\/span><strong[^>]*>13/);
+ allowed=false;
+ await run();
+ assert.match(host.innerHTML,/Pending payments<\/span><strong[^>]*>Unavailable/);
 });
