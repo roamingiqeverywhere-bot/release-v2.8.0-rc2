@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 from urllib.request import urlopen
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
+import time
 
 PROJECT = "gen-lang-client-0216358619"
 SERVICE = "roamingiq-backend"
@@ -46,12 +47,28 @@ def check_directory(url, branding):
         require(exc.code in (401, 403), "Unexpected unauthenticated hotel discovery state")
 
 
+def read_health(url):
+    """Retry only transient transport failures; never accept an unhealthy response."""
+    for attempt in range(3):
+        try:
+            with urlopen(url.rstrip("/") + "/health", timeout=30) as response:
+                return json.load(response)
+        except HTTPError as exc:
+            if exc.code not in (502, 503, 504) or attempt == 2:
+                raise
+        except (TimeoutError, URLError, ConnectionError):
+            if attempt == 2:
+                raise
+        print("Health request temporarily unavailable; retrying", flush=True)
+        time.sleep(2 * (attempt + 1))
+
+
 def check(url, revision, bind=False, bind_paypur=False, active=False, free_hotels=False):
     def get(path):
         with urlopen(url + path, timeout=15) as response:
             return json.load(response)
 
-    health = get("/health")
+    health = read_health(url)
     db = health["database"]
     require(health.get("revision") == revision and health["ready"] is True
             and health["environment"] == "production" and db["active_engine"] == "postgresql"
