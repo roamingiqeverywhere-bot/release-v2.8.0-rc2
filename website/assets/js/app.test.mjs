@@ -643,3 +643,28 @@ test("AI chat shows pending state and pass rejection inside conversation",async(
  assert.equal(get("#riAiSend").disabled,false);
  assert.equal(chat.riChat.history.length,0);
 });
+
+test("admin AI test requires an admin session and distinguishes fallback from live response",async()=>{
+ const body=source.slice(source.indexOf("async function testAdminAiEngine"),source.indexOf("async function loadAdminAiEngine"));
+ const state={adminToken:""},cfg={previewMode:false},button={disabled:false},status={textContent:""},calls=[];
+ const get=id=>id==="#adminAiTestButton"?button:status;
+ let response={source:"offline_smart_planner",reply:"Offline plan"};
+ const run=Function("$","state","CFG","api",body+";return testAdminAiEngine")(get,state,cfg,async(path,options)=>{calls.push({path,options});return path==="/admin/ai/config"?{config:{primary_provider:"openai",openai_model:"gpt-6-luna"}}:response});
+ const event={preventDefault(){},currentTarget:{elements:{message:{value:"Plan Beed"}}}};
+ await run(event);
+ assert.equal(calls.length,0);
+ state.adminToken="admin-fixture";
+ cfg.previewMode=true;
+ await run(event);
+ assert.equal(calls.length,0);
+ cfg.previewMode=false;
+ await run(event);
+ assert.match(status.textContent,/Live AI not confirmed/);
+ assert.equal(calls[1].path,"/ai/chat");
+ assert.equal(JSON.parse(calls[1].options.body).message,"Plan Beed");
+ assert.equal(button.disabled,false);
+ response={source:"ai",reply:"A two-day itinerary"};
+ await run(event);
+ assert.match(status.textContent,/Live AI response received/);
+ assert.match(status.textContent,/Actual serving provider is not reported/);
+});
