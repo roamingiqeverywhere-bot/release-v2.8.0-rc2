@@ -213,6 +213,20 @@ class TestAiPlannerAndDestinations(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(planner["response_format"], {"type": "json_object"})
             self.assertEqual(planner["messages"][-2]["content"], "From Pune")
 
+    async def test_chat_failure_uses_local_only_fallback(self):
+        from backend.app.services.ai_planner_service import AiChatRequest, ai_service
+        from unittest.mock import Mock, AsyncMock
+        caller = Mock(side_effect=RuntimeError("provider unavailable"))
+        with patch.object(ai_service, "generate_chat_response", return_value={"text":"Local suggestion"}) as local, \
+                patch.object(ai_service, "generate_chat_response_async", new_callable=AsyncMock) as external:
+            reply = await ai_planner_service.generate_chat_reply(
+                AiChatRequest(message="Plan a trip to Beed"), user_id="chat_fixture", llm_caller=caller)
+            self.assertEqual(reply["source"], "offline_smart_planner")
+            self.assertEqual(reply["reply"], "Local suggestion")
+            caller.assert_called_once()
+            local.assert_called_once()
+            external.assert_not_awaited()
+
     def test_daily_rate_limit_enforces_20_per_day(self):
         uid = "u_rl_daily_check"
         for i in range(20):
