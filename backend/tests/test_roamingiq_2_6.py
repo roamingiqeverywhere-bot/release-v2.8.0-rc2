@@ -114,6 +114,24 @@ class TestRoamingIQ26(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(analytics["booking_analytics"]["total_bookings"], 1)
         self.assertEqual(analytics["customer_analytics"]["total_registered_customers"], 1)
 
+    async def test_operator_reports_require_verified_money(self):
+        from backend.app.api.endpoints.operators import get_operator_reports,get_operator_settlements
+        actor={"operator_id":"op_beachhouse","role":"OPERATOR"}
+        with connect() as c:
+            c.execute("UPDATE bookings SET status='ACCEPTED' WHERE id='BK_26_1'")
+        self.assertEqual((await get_operator_reports(actor))["gross_revenue_inr"],0)
+        self.assertEqual((await get_operator_settlements(actor))["net_payable_inr"],0)
+        with connect() as c:
+            c.execute("UPDATE bookings SET status='CONFIRMED' WHERE id='BK_26_1'")
+            for key,kind,amount in [('test_credit','CREDIT',6400),('test_refund','DEBIT',400)]:
+                c.execute("""INSERT INTO financial_ledger(id,booking_id,transaction_id,payment_method,amount_inr,transaction_type,reference_id,created_at)
+                             VALUES (?,'BK_26_1',?,'PAYPUR',?,?,?,?)""",(key,key,amount,kind,key,time.time()))
+        self.assertEqual((await get_operator_reports(actor))["gross_revenue_inr"],6400)
+        estimate=await get_operator_settlements(actor)
+        self.assertEqual(estimate["total_gross_volume_inr"],6000)
+        self.assertEqual(estimate["settlement_status"],"UNVERIFIED")
+        self.assertEqual((await get_operator_settlements({"operator_id":"different"}))["net_payable_inr"],0)
+
     async def test_04_system_alerts_lifecycle(self):
         alerts = await list_system_alerts(status="UNREAD")
         self.assertEqual(len(alerts["alerts"]), 1)

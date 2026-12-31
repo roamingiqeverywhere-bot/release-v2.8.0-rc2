@@ -668,3 +668,18 @@ test("admin AI test requires an admin session and distinguishes fallback from li
  assert.match(status.textContent,/Live AI response received/);
  assert.match(status.textContent,/Actual serving provider is not reported/);
 });
+
+test("AI monitoring presents partial outages without raw JSON or false healthy counts",async()=>{
+ const host={dataset:{},querySelectorAll:()=>[]};
+ const body=source.slice(source.indexOf("async function loadAdminAiEngine()"),source.indexOf("function initOperatorEvents()"));
+ const run=Function("$","state","api","esc",body+";return loadAdminAiEngine")(()=>host,{adminToken:"fixture"},async path=>{
+  if(path.endsWith("/alerts"))throw Error("Missing permission");
+  if(path.endsWith("/summary"))return {service_status:"DEGRADED",metrics:{active_system_alerts:null,alerts_available:false,pending_payments:3}};
+  return {services:{packages:true},total_events:0,cache_hits:0};
+ },String);
+ await run();
+ assert.match(host.innerHTML,/DEGRADED/);
+ assert.match(host.innerHTML,/Open alerts<\/span><strong[^>]*>Unavailable/);
+ assert.match(host.innerHTML,/Missing permission/);
+ assert.doesNotMatch(host.innerHTML,/<pre|alerts_available/);
+});
