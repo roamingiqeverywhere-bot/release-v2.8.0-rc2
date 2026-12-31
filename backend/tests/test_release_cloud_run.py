@@ -195,3 +195,21 @@ def test_openai_secret_binding_preserves_paypur(monkeypatch):
         assert "--no-traffic" in args
         assert args[args.index("--update-secrets")+1] == "OPENAI_API_KEY=OPENAI_API_KEY:2"
         assert "--update-env-vars" not in args
+
+
+def test_health_retry_handles_cold_start_without_weakening_checks():
+    import io
+    from urllib.error import HTTPError
+    response = io.BytesIO(b'{"ready":true}')
+    with patch.object(deploy,"urlopen",side_effect=[TimeoutError(),HTTPError("https://tag",503,"",{},None),response]) as request, patch.object(deploy.time,"sleep") as sleep:
+        assert deploy.read_health("https://tag") == {"ready":True}
+        assert request.call_count == 3
+        assert sleep.call_count == 2
+
+
+def test_health_retry_does_not_hide_authentication_errors():
+    from urllib.error import HTTPError
+    with patch.object(deploy,"urlopen",side_effect=HTTPError("https://tag",403,"",{},None)) as request:
+        with pytest.raises(HTTPError):
+            deploy.read_health("https://tag")
+        request.assert_called_once()
