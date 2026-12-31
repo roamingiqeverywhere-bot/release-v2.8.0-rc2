@@ -621,3 +621,25 @@ test("conversational planner uses customer session, remembers follow-ups and lab
  await chat.sendAiChat();
  assert.deepEqual(calls.at(-1).body.history,[]);
 });
+
+test("AI chat shows pending state and pass rejection inside conversation",async()=>{
+ const body=source.slice(source.indexOf("const riChat="),source.indexOf("async function generatePublicItinerary"));
+ const nodes={};
+ function node(){return {children:[],textContent:"",value:"",append(...items){this.children.push(...items)},replaceChildren(){this.children=[]},scrollTop:0,scrollHeight:0}}
+ const doc={createElement:node,createTextNode:value=>({textContent:value})};
+ const get=id=>nodes[id]||(nodes[id]=node());
+ const state={token:"customer1",user:{user_id:"u"}};
+ let reject;
+ const chat=Function("$","document","state","api","authOpen",body+";return {sendAiChat,riChat}")(get,doc,state,()=>new Promise((_,r)=>{reject=r}),()=>{});
+ get("#riAiInput").value="Plan Beed";
+ const request=chat.sendAiChat();
+ const pending=get("#riAiMessages").children.at(-1);
+ assert.equal(pending.children[1].textContent,"Planning your reply…");
+ reject(Object.assign(new Error("Pass required"),{status:402}));
+ await request;
+ assert.match(pending.children[1].textContent,/does not currently have an active/);
+ assert.equal(pending.children[2].href,"#itinerary-plans");
+ assert.equal(get("#riAiInput").value,"Plan Beed");
+ assert.equal(get("#riAiSend").disabled,false);
+ assert.equal(chat.riChat.history.length,0);
+});

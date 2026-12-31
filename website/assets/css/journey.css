@@ -320,3 +320,10 @@ body #accountModal .modal-dialog.modal-fullscreen{margin:0;max-width:100%}
 .ri-ai-compose textarea{min-width:0;resize:vertical}
 #riAiDetailedPlanner summary{cursor:pointer}
 @media(max-width:520px){.ri-ai-message{max-width:96%}.ri-ai-compose{grid-template-columns:minmax(0,1fr)}.ri-ai-compose button{width:100%}}
+
+/* Chat text must remain readable across all seasonal and appearance themes. */
+html body #ai-planner .ri-ai-message.user{background:#173857!important;color:#fff!important}
+html body #ai-planner .ri-ai-message.user :is(p,span){color:#fff!important;opacity:1}
+html body #ai-planner .ri-ai-message.assistant{background:#fff7ec!important;color:#172b3b!important}
+html body #ai-planner .ri-ai-message.assistant :is(p,span){color:#172b3b!important;opacity:1}
+html body #ai-planner .ri-ai-message a{white-space:normal;overflow-wrap:anywhere}
