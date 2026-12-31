@@ -1902,3 +1902,14 @@ async def export_csv_report(
 
 
 
+
+
+@router.get("/payments/settlement-review", dependencies=[
+    Depends(require_admin_permission("payments.read")),
+    Depends(require_admin_permission("bookings.read")),
+])
+def payment_settlement_review():
+    """Check ledger, payment, invoice and pass evidence without mutating orders."""
+    from ...services.settlement_review import review
+    with connect() as connection:
+        return review(connection)

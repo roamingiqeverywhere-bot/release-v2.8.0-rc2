@@ -37,3 +37,28 @@ test("AI prompt uses fixed choices and never reads thread or quote fields",async
  assert.match(fn,/details.querySelectorAll\("select"\)/);
  assert.doesNotMatch(fn,/messages|FormData|customer_name|message_text|\.notes/);
 });
+test("group matches require dates, budget, capacity and an active offer",()=>{
+ const {candidates}=globalThis.RiqBusiness;
+ const query={place:"Goa",people:3,budget:4500,start:"2099-01-10",end:"2099-01-14",kind:"Join a group"};
+ const trip={title:"Coast",destination:"North Goa",duration_days:5,max_group_size:10,price_inr:4499,booking_window:{status:"AVAILABLE",window_start_date:"2099-01-10",window_end_date:"2099-01-14",available_slots:3}};
+ assert.equal(candidates([trip],query)[0].rate,4499);
+ for(const patch of [{people:4},{budget:4000},{place:"Beed"},{start:"2099-01-11"},{end:"2099-01-15"}])
+  assert.deepEqual(candidates([trip],{...query,...patch}),[]);
+ assert.deepEqual(candidates([{...trip,is_group_booking:false}],query),[]);
+ assert.deepEqual(candidates([{...trip,booking_window:null}],query),[]);
+});
+test("financial reporting never assumes missing costs or unknown refunds are zero",()=>{
+ const {marginReport}=globalThis.RiqBusiness;
+ const m={total_collections_inr:1100,total_refunds_inr:100};
+ assert.deepEqual(marginReport(m,["600","100","100","0"]),{net:1000,result:200,margin:20});
+ assert.throws(()=>marginReport(m,["",0]));
+ assert.throws(()=>marginReport({total_collections_inr:100},[1]));
+ assert.equal(marginReport({...m,total_collections_inr:100},[10]).margin,null);
+});
+test("partner worksheet deducts previous settlements and signals overpayment",()=>{
+ const {partnerShare}=globalThis.RiqBusiness;
+ assert.equal(partnerShare(1000,"Commission %",15,250),600);
+ assert.equal(partnerShare(1000,"Agreed supplier total (₹)",750,800),-50);
+ assert.throws(()=>partnerShare(1000,"Commission %",110,0));
+ assert.throws(()=>partnerShare(1000,"Commission %","",0));
+});
