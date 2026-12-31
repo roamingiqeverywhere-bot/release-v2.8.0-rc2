@@ -73,7 +73,36 @@ function calculator(form){
  };
  form.addEventListener("input",update);update();
 }
-function desk(detail,t,messages,save){
+const cache=new Map();
+function cacheStage(id,record){
+ const {stage,source,priority,stop,due,reference,owner}=record||{};
+ cache.set(id,{record:{stage,source,priority,stop,due,reference,owner},time:Date.now()});
+}
+function remember(id,text){
+ cacheStage(id,latest([{message_text:text,is_internal_note:true,sender_role:"ADMIN"}]));
+}
+function operations(rows){
+ const date=today(),tomorrow=new Date(Date.parse(date)+86400000).toISOString().slice(0,10);
+ const trips=rows.filter(x=>["CONFIRMED","PAID"].includes(x.status)&&!["MEMBERSHIP","SUBSCRIPTION","ITINERARY_PASS"].includes(x.booking_category||x.category));
+ return "On this page · Starts today "+trips.filter(x=>x.date===date).length+" · Tomorrow "+trips.filter(x=>x.date===tomorrow).length+" · In progress "+trips.filter(x=>x.date<date&&x.checkout_date>=date).length+" · Refund pending "+rows.filter(x=>x.status==="REFUND_PENDING").length;
+}
+function draftAssistant(host,ask,topic){
+ if(!ask)return;
+ const details=document.createElement("details");
+ details.className="my-3 border rounded p-3";
+ details.innerHTML='<summary>AI writing assistant</summary><p class="small mt-2">Generate a draft for review using the configured travel AI. Only the selected task and language are sent. Check all facts before sharing.</p>'+group(field("Task","purpose","",topic)+field("Language","language","",["English","Hindi","Marathi","Hinglish"]))+'<button type="button" class="btn btn-outline-dark">Generate draft</button><span role="status" class="small ms-2"></span><textarea rows="5" class="form-control mt-2" aria-label="AI draft for manual review" hidden></textarea>';
+ host.append(details);
+ const btn=details.querySelector("button"),status=details.querySelector("span"),out=details.querySelector("textarea");
+ btn.onclick=async()=>{
+  btn.disabled=true;status.textContent="Writing…";out.hidden=true;
+  const [task,lang]=Array.from(details.querySelectorAll("select"),s=>s.value);
+  try{
+   out.value=await ask("Write a short "+lang+" travel message for RoamingIQ. Task: "+task+". Avoid promises, invented prices, dates, availability or booking confirmations. Use placeholders where details are missing. Output draft only.");
+   out.hidden=false;status.textContent="Review before use.";
+  }catch(e){status.textContent=e.message}finally{btn.disabled=false}
+ };
+}
+function desk(detail,t,messages,save,ask){
  const reply=detail.querySelector("#adminSupportReplyForm");
  const d=latest(messages)||{},brief=messages[0]?.message_text||messages[0]?.body||"";
  const pick=label=>brief.split("\n").find(x=>x.startsWith(label+": "))?.slice(label.length+2)||"";
@@ -89,6 +118,15 @@ function desk(detail,t,messages,save){
  reply.insertAdjacentHTML("beforebegin",html);
  const sales=detail.querySelector("[data-sales]"),q=detail.querySelector("[data-quote]");
  calculator(q);
+ draftAssistant(detail,ask,["Ask for trip requirements","Explain dorms versus private rooms","Handle a discount request","Respond to a complaint","Request honest feedback"]);
+ const shortcuts=document.createElement("div");
+ shortcuts.className="d-flex flex-wrap gap-2 mb-2";
+ for(const days of [1,3,7]){
+  const b=document.createElement("button");b.type="button";b.className="btn btn-sm btn-outline-secondary";b.textContent="Follow up in "+days+(days===1?" day":" days");
+  b.onclick=()=>{sales.elements.due.value=new Date(Date.parse(today())+days*86400000).toISOString().slice(0,10)};
+  shortcuts.append(b);
+ }
+ sales.querySelector(".row").after(shortcuts);
  sales.onsubmit=async e=>{
   e.preventDefault();
   const data=Object.fromEntries(new FormData(sales)),status=sales.querySelector("span"),btn=sales.querySelector("button");
@@ -116,8 +154,9 @@ function desk(detail,t,messages,save){
  }
 }
 function pipeline(host,threads,open,read){
- const rows=threads.map(t=>({...t,record:t.sales_note?latest([t.sales_note]):null,known:"sales_note" in t}));
- host.innerHTML='<div class="mb-3"><div class="d-flex gap-2 align-items-center flex-wrap"><h5 class="me-auto mb-0">Enquiries & follow-ups</h5><button class="btn btn-sm btn-outline-dark" data-sync>Load private stages</button></div><p class="small text-muted my-2">Latest '+rows.length+' conversations in this inbox filter. Sales stages are staff records. Use Bookings and Payments for verified totals.</p><div class="row g-2 mb-3">'+field("Search customer, owner or channel","query")+field("View","view","",["All","Due","Urgent","Sales","Stopped",...stages])+'</div><div data-totals role="status"></div><div data-queue style="max-height:23rem;overflow:auto"></div></div>';
+ for(const [key,value] of cache)if(Date.now()-value.time>60000)cache.delete(key);
+ const rows=threads.map(t=>({...t,record:"sales_note" in t?(t.sales_note?latest([t.sales_note]):null):cache.get(t.id)?.record,known:"sales_note" in t||cache.has(t.id)}));
+ host.innerHTML='<div class="mb-3"><div class="d-flex gap-2 align-items-center flex-wrap"><h5 class="me-auto mb-0">Enquiries & follow-ups</h5><button class="btn btn-sm btn-outline-dark" data-sync>Load private stages</button></div><p class="small text-muted my-2">Latest '+rows.length+' conversations in this inbox filter. Sales stages are staff records. Use Bookings and Payments for verified totals.</p><div class="row g-2 mb-3">'+field("Search customer, owner or channel","query")+field("View","view","",["All","Due","Urgent","Sales","Stopped",...stages])+'</div><div data-totals role="status"></div><div data-breakdown class="small text-muted my-2"></div><div data-queue style="max-height:23rem;overflow:auto"></div></div>';
  const find=s=>host.querySelector(s);
  function render(){
   const query=find("[name=query]").value.trim().toLowerCase(),view=find("[name=view]").value;
@@ -130,6 +169,12 @@ function pipeline(host,threads,open,read){
   const leads=all.filter(x=>x.sale),won=leads.filter(x=>win(x.stage)).length;
   const unknown=all.filter(x=>!x.known).length;
   find("[data-totals]").textContent=all.filter(x=>x.due).length+" due · "+all.filter(x=>x.urgent).length+" urgent · "+leads.length+" sales enquiries · "+won+" booked or completed"+(unknown?" · "+unknown+" private stages not loaded. Counts are provisional.":leads.length?" · "+Math.round(100*won/leads.length)+"% conversion":"");
+  const channels=new Map();
+  for(const x of leads){
+   const key=x.d.source||"Unassigned",v=channels.get(key)||[0,0];
+   v[0]++;if(win(x.stage))v[1]++;channels.set(key,v);
+  }
+  find("[data-breakdown]").textContent=Array.from(channels,([key,[count,wins]])=>key+" · "+wins+"/"+count+" converted").join(" | ");
   const matches=all.filter(x=>(view==="All"||view===x.stage||view==="Due"&&x.due||view==="Urgent"&&x.urgent||view==="Sales"&&x.sale||view==="Stopped"&&x.d.stop)&&[x.id,x.subject,x.user_name,x.user_email,x.d.owner,x.d.source,x.d.reference].join(" ").toLowerCase().includes(query)).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(!!b.due)-Number(!!a.due)||String(a.d.due||"").localeCompare(b.d.due||""));
   find("[data-queue]").innerHTML=matches.map(x=>'<button class="btn w-100 text-start border mt-2" style="overflow-wrap:anywhere" data-ticket="'+esc(x.id)+'"><strong>'+esc(x.user_name)+' · '+esc(x.subject)+'</strong><small class="d-block">'+(x.urgent?"Urgent · ":"")+(x.due?"Due · ":"")+esc([x.stage,x.id,x.status,x.d.owner,x.d.source,x.d.stop?"Stopped":x.d.due].filter(Boolean).join(" · "))+'</small></button>').join("")||'<p class="mt-2">No matching conversations.</p>';
  }
@@ -137,22 +182,35 @@ function pipeline(host,threads,open,read){
  host.oninput=render;
  const sync=find("[data-sync]");
  sync.hidden=rows.every(x=>x.known);
- sync.onclick=async()=>{
+ async function loadStages(limit){
   sync.disabled=true;
-  for(const t of rows.filter(x=>!x.known).slice(0,10)){
-   if(!host.contains(sync))return;
-   try{t.record=latest((await read(t.id)).messages);t.known=true}catch{break}
+  const pending=rows.filter(x=>!x.known).slice(0,limit);
+  let failed=false;
+  async function load(){
+   while(pending.length&&!failed&&host.contains(sync)){
+    const t=pending.shift();
+    try{
+     const messages=(await read(t.id)).messages;
+     if(!host.contains(sync))return;
+     t.record=latest(messages);t.known=true;cacheStage(t.id,t.record);
+     render();
+    }catch{failed=true}
+   }
   }
+  await Promise.all([load(),load()]);
   if(!host.contains(sync))return;
-  sync.disabled=false;sync.hidden=rows.every(x=>x.known);sync.textContent="Load next stages (up to 10)";render();
- };
+  sync.disabled=false;sync.hidden=rows.every(x=>x.known);sync.textContent=failed?"Retry private stages":"Load remaining stages";render();
+ }
+ sync.onclick=()=>loadStages(100);
  render();
+ if(!sync.hidden)loadStages(10);
 }
-function workshop(host,packages){
+function workshop(host,packages,ask){
  if(!host)return;
  host.innerHTML='<details class="admin-card mb-3"><summary class="fw-bold">Package costing & campaign drafts</summary><form class="mt-3">'+costing()+'<button class="btn btn-outline-dark" type="reset">Clear costs</button></form><hr><h6>Marketing calendar · IST</h6><p class="small">Drafts only. Confirm departure dates, rates, rights to photos and availability before posting.</p><div class="row g-2">'+field("Campaign date","day",today(),"date","required")+field("Audience","audience","",kinds)+'<label class="col-sm-6 small fw-semibold">Published trip<select class="form-select" name="trip"><option value="">General enquiry</option></select></label>'+field("Channel","channel","",["Instagram","WhatsApp","YouTube","Email"])+'</div><textarea class="form-control my-2" rows="8" aria-label="Editable campaign drafts"></textarea><button type="button" class="btn btn-brand">Copy drafts</button> <span role="status"></span></details>';
  const form=host.querySelector("form"),get=k=>host.querySelector('[name="'+k+'"]'),out=host.querySelector("textarea"),status=host.querySelector("span");
  calculator(form);
+ draftAssistant(host.querySelector("details"),ask,["Instagram reel for a budget trip from Pune","Corporate travel proposal introduction","College group invitation","Travel partner outreach","Solo group trip promotion"]);
  form.onreset=()=>setTimeout(()=>form.dispatchEvent(new Event("input")),0);
  for(const p of packages.filter(p=>p.status==="PUBLISHED"&&p.title))get("trip").add(new Option(p.title,p.title));
  function generate(){
@@ -166,5 +224,5 @@ function workshop(host,packages){
  host.querySelectorAll("select,[type=date]").forEach(el=>el.onchange=generate);generate();
  host.querySelector('[type=button]').onclick=async()=>{try{await navigator.clipboard.writeText(out.value);status.textContent="Copied."}catch{out.select();status.textContent="Select Copy on your device."}};
 }
-root.RiqBusiness={intake,enquiry,desk,pipeline,workshop,cost,quote,latest};
+root.RiqBusiness={remember,clear:()=>cache.clear(),operations,intake,enquiry,desk,pipeline,workshop,cost,quote,latest};
 })(globalThis);
