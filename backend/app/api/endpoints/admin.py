@@ -1666,20 +1666,25 @@ def _monitoring_snapshot():
             SELECT COUNT(*) AS bookings,
                 COUNT(CASE WHEN status IN ('AWAITING_UPI_VERIFICATION','PAYMENT_PENDING','PAYMENT_FAILED') THEN 1 END) AS unverified,
                 (SELECT COUNT(*) FROM payment_orders WHERE gateway='RAZORPAY' AND status IN ('CREATED','PENDING','AUTHORIZED')) AS pending_count,
-                (SELECT COUNT(*) FROM payment_orders WHERE gateway='RAZORPAY' AND status='FAILED') AS failed_count,
-                (SELECT COUNT(*) FROM system_alerts WHERE UPPER(status)!='RESOLVED') AS alerts
+                (SELECT COUNT(*) FROM payment_orders WHERE gateway='RAZORPAY' AND status='FAILED') AS failed_count
             FROM bookings
         """).fetchone()
-        db_status = {"active_engine":getattr(c,"dialect","sqlite"),"connected":True,"ready":True}
+        engine = getattr(c, "dialect", "sqlite")
+        if engine == "postgresql":
+            alerts_available = bool(c.execute("SELECT to_regclass('public.system_alerts') IS NOT NULL").fetchone()[0])
+        else:
+            alerts_available = bool(c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='system_alerts'").fetchone())
+        active_alerts = c.execute("SELECT COUNT(*) FROM system_alerts WHERE UPPER(status)!='RESOLVED'").fetchone()[0] if alerts_available else None
+        db_status = {"active_engine":engine,"connected":True,"ready":True}
     latency_ms = round((time.monotonic()-start_t)*1000,2)
     db_ready = True
     now = time.time()
-    total_bookings, pending_payments, failed_payments, unverified_bookings, active_alerts = (
-        counts[k] for k in ("bookings","pending_count","failed_count","unverified","alerts")
+    total_bookings, pending_payments, failed_payments, unverified_bookings = (
+        counts[k] for k in ("bookings","pending_count","failed_count","unverified")
     )
     return {
         "status": "SUCCESS",
-        "service_status": "OPERATIONAL" if db_ready else "DEGRADED",
+        "service_status": "OPERATIONAL" if db_ready and alerts_available else "DEGRADED",
         "api_health": "HEALTHY",
         "database_status": db_status,
         "database_latency_ms": latency_ms,
@@ -1689,7 +1694,8 @@ def _monitoring_snapshot():
             "pending_payments": int(pending_payments),
             "failed_payments": int(failed_payments),
             "unverified_bookings": int(unverified_bookings),
-            "active_system_alerts": int(active_alerts),
+            "active_system_alerts": int(active_alerts) if active_alerts is not None else None,
+            "alerts_available": alerts_available,
         },
         "firestore_mirror": firestore_sync.get_status(),
         "last_successful_health_check": now,
