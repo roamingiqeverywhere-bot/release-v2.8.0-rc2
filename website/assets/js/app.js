@@ -1951,6 +1951,14 @@ function appendAiMessage(role,content,source=""){
  const title=document.createElement("span");title.textContent=role==="user"?"You":source==="ai"?"RoamingIQ AI":source==="offline_smart_planner"?"RoamingIQ offline suggestions":"RoamingIQ";
  const body=document.createElement("p");body.textContent=String(content||"");
  row.append(title,body);host.append(row);host.scrollTop=host.scrollHeight;
+ return {row,title,body,host};
+}
+function updateAiMessage(message,content,source="",offerPass=false){
+ if(!message)return;
+ message.title.textContent=source==="ai"?"RoamingIQ AI":source==="offline_smart_planner"?"RoamingIQ offline suggestions":"RoamingIQ";
+ message.body.textContent=content;
+ if(offerPass){const link=document.createElement("a");link.href="#itinerary-plans";link.className="btn btn-sm btn-outline-dark mt-2";link.textContent="View itinerary passes";message.row.append(link);}
+ message.host.scrollTop=message.host.scrollHeight;
 }
 function resetAiChat(){
  riChat.history=[];riChat.token=state.token;riChat.generation++;riChat.busy=false;
@@ -1962,30 +1970,31 @@ async function sendAiChat(e){
  e?.preventDefault();
  const input=$("#riAiInput"),status=$("#riAiStatus"),send=$("#riAiSend");if(!input||!status||!send||riChat.busy)return;
  const message=input.value.trim().slice(0,4000);if(!message)return;
- if(!state.user||!state.token){authOpen();status.textContent="Sign in to continue chatting.";return;}
+ if(!state.user||!state.token){appendAiMessage("assistant","Sign in to continue chatting.");authOpen();status.textContent="Sign in to continue chatting.";return;}
  if(riChat.token!==state.token)resetAiChat();
  const token=state.token,version=++riChat.generation;
  const history=riChat.history.slice(-12);
  riChat.busy=true;send.disabled=true;send.textContent="Thinking…";input.value="";
- appendAiMessage("user",message);status.textContent="Planning your reply…";
+ appendAiMessage("user",message);const pending=appendAiMessage("assistant","Planning your reply…");status.textContent="Planning your reply…";
  try{
   const reply=await api("/ai/chat",{method:"POST",customerSession:true,timeoutMs:65000,body:JSON.stringify({message,history})});
   if(version!==riChat.generation||state.token!==token)return;
   if(typeof reply.reply!=="string"||!reply.reply.trim())throw Error("The assistant returned no reply. Please retry.");
-  appendAiMessage("assistant",reply.reply,reply.source);
+  updateAiMessage(pending,reply.reply,reply.source);
   if(reply.source==="ai"){
    riChat.history=[...history,{role:"user",content:message},{role:"assistant",content:reply.reply.slice(0,4000)}].slice(-12);
    status.textContent="";
   }else{
    // Preserve the request for a later genuine AI response, but never label a rules fallback as live AI.
    status.textContent=reply.source==="ai_disabled"?"AI chat is temporarily disabled.":"Live AI is unavailable; these are offline suggestions, not a live model response.";
+   updateAiMessage(pending,status.textContent+"\n\n"+reply.reply,reply.source);
    input.value=message;
   }
  }catch(err){
   if(version!==riChat.generation||state.token!==token)return;
   input.value=message;
-  if(err.status===402){status.replaceChildren();status.append(document.createTextNode("Open-ended AI chat requires a catalogue-wide pass. "));const link=document.createElement("a");link.href="#itinerary-plans";link.textContent="View passes";status.append(link);}
-  else status.textContent=err.message||"Unable to reach the AI assistant. Please retry.";
+  if(err.status===402){const notice="Your account does not currently have an active catalogue-wide itinerary pass. Please check your subscription before continuing. If you already paid, use Account → Bookings → Check payment. Do not pay again for the same order.";status.textContent=notice;updateAiMessage(pending,notice,"",true);}
+  else {const notice=err.status===401?"Your session has expired. Please sign in again.":err.status===429?"AI usage is currently limited. Please try again later.":err.message||"Unable to reach the AI assistant. Please retry.";status.textContent=notice;updateAiMessage(pending,notice);}
  }finally{
   if(version===riChat.generation&&state.token===token){riChat.busy=false;send.disabled=false;send.textContent="Send ↑";}
  }
