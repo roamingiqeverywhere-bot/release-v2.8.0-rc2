@@ -1210,6 +1210,13 @@ def init_db(force_ddl: bool = False, force_seed: bool = False):
             updated_at REAL NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS support_message_reads (
+            reader_id TEXT NOT NULL,
+            message_id TEXT NOT NULL,
+            read_at DOUBLE PRECISION NOT NULL,
+            PRIMARY KEY (reader_id, message_id)
+        );
+
         CREATE TABLE IF NOT EXISTS support_messages (
             id TEXT PRIMARY KEY,
             thread_id TEXT NOT NULL,

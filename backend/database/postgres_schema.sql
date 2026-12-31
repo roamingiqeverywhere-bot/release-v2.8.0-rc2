@@ -423,6 +423,13 @@ CREATE TABLE IF NOT EXISTS support_threads (
     updated_at DOUBLE PRECISION NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS support_message_reads (
+    reader_id TEXT NOT NULL,
+    message_id TEXT NOT NULL,
+    read_at DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (reader_id, message_id)
+);
+
 CREATE TABLE IF NOT EXISTS support_messages (
     id VARCHAR(64) PRIMARY KEY,
     thread_id VARCHAR(64) NOT NULL REFERENCES support_threads(id) ON DELETE CASCADE,

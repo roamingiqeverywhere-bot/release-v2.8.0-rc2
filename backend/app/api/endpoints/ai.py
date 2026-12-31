@@ -23,6 +23,7 @@ from .payments import has_active_itinerary_subscription, has_destination_itinera
 from ...services.destination_service import destination_service
 from ...services.ai_planner_service import (
     AiChatRequest,
+    catalogue_place_text,
     AiItineraryRequest,
     SaveTripRequest,
     ai_planner_service,
@@ -93,7 +94,7 @@ def _chat_scope(user, uid, requested):
             AND d.status='PUBLISHED' AND d.is_published=1
             AND e.granted_at>? AND e.granted_at<=?
         """, (uid, now-86400, now)).fetchall()
-    key = (requested or "").strip().casefold()
+    key = catalogue_place_text(requested or "")
     matches = [dict(r) for r in rows if not key or key in {str(r[k]).casefold() for k in ("id","slug","name")}]
     if len(matches) != 1:
         raise HTTPException(status_code=402, detail="Choose a destination covered by your active pass.")

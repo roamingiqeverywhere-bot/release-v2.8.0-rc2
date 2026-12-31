@@ -46,3 +46,28 @@ class SalesPrivacy(unittest.TestCase):
         with self.assertRaises(support.HTTPException):
             self.reply(self.admin, "RIQ-SALES/1 {}", False)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM support_messages").fetchone()[0], 1)
+
+    def test_read_receipts_are_per_reader_and_never_include_notes_or_later_replies(self):
+        def count(who):
+            return asyncio.run(support.list_support_threads(None, who))["threads"][0]["unread_count"]
+
+        def read(who, ids):
+            return support.mark_support_read(self.ticket, support.ReadMessages(message_ids=ids), who)
+
+        self.assertEqual(count(self.admin), 1)
+        self.assertEqual(count(self.user), 0)
+        self.reply(self.admin, "staff only")
+        self.reply(self.admin, "public reply", False)
+        self.assertEqual(count(self.user), 1)
+        ids = [m["id"] for m in asyncio.run(support.get_support_thread(self.ticket, self.admin))["messages"]]
+        self.reply(self.admin, "second public reply", False)
+        with self.assertRaises(support.HTTPException):
+            read(dict(self.user,user_id="other"),ids)
+        read(self.user,ids)
+        read(self.user,ids)
+        self.assertEqual(count(self.user), 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM support_message_reads").fetchone()[0],1)
+        self.assertEqual(count(self.admin),1)
+        read(self.admin,ids)
+        self.assertEqual(count(self.admin),0)
+        self.assertEqual(count(dict(self.admin,user_id="second")),1)

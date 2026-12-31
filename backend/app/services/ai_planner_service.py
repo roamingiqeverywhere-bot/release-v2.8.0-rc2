@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import re
 import time
 import urllib.error
@@ -169,6 +170,7 @@ def _load_admin_ai_config() -> Dict[str, Any]:
         "enabled": True, "primary_provider": "openai", "fallback_provider": "gemini",
         "openai_model": getattr(settings, "OPENAI_MODEL", "") or "gpt-6-luna", "gemini_model": "gemini-1.5-flash",
         "temperature": 0.3, "max_output_tokens": 1200,
+        "daily_limit_per_user": getattr(settings, "AI_DAILY_LIMIT_PER_USER", 20),
         "system_instructions": "You are RoamingIQ, an India-first travel assistant. Ground prices and inventory in supplied data. Never claim a booking or payment is confirmed without backend verification."
     }
     try:
@@ -225,7 +227,7 @@ def _call_openai_raw_sync(*, prompt: str, system_instruction: str, history=None,
     choices = data.get("choices") or []
     answer = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
     if not answer:
-        raise RuntimeError("OpenAI returned empty content")
+        raise RuntimeError("output_limit" if choices and choices[0].get("finish_reason") == "length" else "empty_response")
     return answer
 
 def _configured_ai_raw_sync(*, prompt: str, system_instruction: str, history=None, json_mode=False, timeout_seconds=30, config=None, trace=None) -> str:
@@ -238,29 +240,37 @@ def _configured_ai_raw_sync(*, prompt: str, system_instruction: str, history=Non
     for provider in dict.fromkeys(providers):
         if provider not in ("openai","gemini"):
             continue
-        timeout_seconds = int(deadline-time.monotonic())
+        if provider == "gemini" and not (settings.GEMINI_API_KEY or "").strip():
+            continue
+        if provider == "openai" and not (getattr(settings, "OPENAI_API_KEY", "") or "").strip():
+            continue
+        timeout_seconds = math.ceil(deadline - time.monotonic())
         if timeout_seconds < 5:
             break
         if trace is not None:
-            trace.update(provider=provider, model=str(cfg.get(provider+"_model") or "")[:55])
+            if "error_category" not in trace:
+                trace.update(provider=provider, model=str(cfg.get(provider+"_model") or "")[:55])
         try:
             if provider == "openai":
-                return _call_openai_raw_sync(prompt=prompt, system_instruction=system_instruction, history=history, json_mode=json_mode, timeout_seconds=timeout_seconds, config=cfg)
-            if provider == "gemini":
-                if not (settings.GEMINI_API_KEY or "").strip():
-                    raise RuntimeError("GEMINI_UNCONFIGURED")
-                return _call_gemini_raw_sync(
+                answer = _call_openai_raw_sync(prompt=prompt, system_instruction=system_instruction, history=history, json_mode=json_mode, timeout_seconds=timeout_seconds, config=cfg)
+            else:
+                answer = _call_gemini_raw_sync(
                     prompt=prompt, system_instruction=(cfg.get("system_instructions") or system_instruction) + "\\n" + system_instruction,
                     history=history, json_mode=json_mode, timeout_seconds=timeout_seconds,
                     model=cfg.get("gemini_model"), temperature=cfg.get("temperature"),
                     max_output_tokens=cfg.get("max_output_tokens"),
                 )
+            if trace is not None:
+                if "error_category" in trace:
+                    trace["primary_error_category"] = trace.pop("error_category")
+                trace.update(provider=provider, model=str(cfg.get(provider+"_model") or "")[:55])
+            return answer
         except Exception as exc:
             if trace is not None and "error_category" not in trace:
                 category = str(exc)
-                trace["error_category"] = category if category in {"quota","rate_limit","model","authentication","permission","invalid_request","provider_http","OPENAI_UNCONFIGURED"} else ("timeout" if isinstance(exc,TimeoutError) else "provider_error")
+                trace["error_category"] = category if category in {"output_limit","empty_response","quota","rate_limit","model","authentication","permission","invalid_request","provider_http","OPENAI_UNCONFIGURED"} else ("timeout" if isinstance(exc,TimeoutError) else "provider_error")
             failures.append(f"{provider}:{type(exc).__name__}")
-            logger.warning("Configured %s provider failed; trying fallback (%s)", provider, type(exc).__name__)
+            logger.warning("Configured %s provider failed (%s)", provider, type(exc).__name__)
     raise RuntimeError("No configured AI provider succeeded: " + ",".join(failures))
 
 
@@ -636,6 +646,22 @@ def ensure_saved_trips_table(c) -> None:
     )
 
 
+_PLACE_ALIASES = {
+    "बीड": "beed", "पुणे": "pune", "पुण्या": "pune", "पूना": "pune",
+    "मुंबई": "mumbai", "बम्बई": "mumbai", "गोवा": "goa", "गोव्या": "goa",
+    "bombay": "mumbai", "poona": "pune",
+}
+_PLACE_PATTERN = re.compile(
+    r"(?<![\w\u0900-\u097f])(" + "|".join(map(re.escape, _PLACE_ALIASES)) +
+    r")(?:ची|चं|चा|चे|च्या|मध्ये|तून|हून|ला|तील|साठी|त|पासून)?(?![\w\u0900-\u097f])"
+)
+
+
+def catalogue_place_text(text):
+    """Normalize only for lookup. Preserve the original language for the model."""
+    return _PLACE_PATTERN.sub(lambda match: _PLACE_ALIASES[match[1]], text.strip().casefold())
+
+
 class AiPlannerService:
     """Coordinates structured itinerary generation, caching, daily rate limits, chat, and saved trips."""
 
@@ -732,8 +758,8 @@ class AiPlannerService:
                     "SELECT id,name FROM destinations WHERE status='PUBLISHED' AND is_published=1 "
                     "ORDER BY LENGTH(name) DESC, name LIMIT 500"
                 ).fetchall()
-            query = req.message.casefold()
-            focus = (req.destination or "").strip().casefold()
+            query = catalogue_place_text(req.message)
+            focus = catalogue_place_text(req.destination or "")
             matches = [dict(row) for row in rows if str(row["name"] or "").strip()
                        and re.search(r"(?<!\w)" + re.escape(str(row["name"]).casefold()) + r"(?!\w)", query)]
             if not matches and focus:
@@ -744,7 +770,7 @@ class AiPlannerService:
                 for message in reversed(req.history[-12:]):
                     if message.role != "user":
                         continue
-                    previous = message.content.casefold()
+                    previous = catalogue_place_text(message.content)
                     matches = [dict(row) for row in rows if str(row["name"] or "").strip()
                                and re.search(r"(?<!\w)" + re.escape(str(row["name"]).casefold()) + r"(?!\w)", previous)]
                     if matches:

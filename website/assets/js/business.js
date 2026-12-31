@@ -176,7 +176,7 @@ function pipeline(host,threads,open,read){
   }
   find("[data-breakdown]").textContent=Array.from(channels,([key,[count,wins]])=>key+" · "+wins+"/"+count+" converted").join(" | ");
   const matches=all.filter(x=>(view==="All"||view===x.stage||view==="Due"&&x.due||view==="Urgent"&&x.urgent||view==="Sales"&&x.sale||view==="Stopped"&&x.d.stop)&&[x.id,x.subject,x.user_name,x.user_email,x.d.owner,x.d.source,x.d.reference].join(" ").toLowerCase().includes(query)).sort((a,b)=>Number(b.urgent)-Number(a.urgent)||Number(!!b.due)-Number(!!a.due)||String(a.d.due||"").localeCompare(b.d.due||""));
-  find("[data-queue]").innerHTML=matches.map(x=>'<button class="btn w-100 text-start border mt-2" style="overflow-wrap:anywhere" data-ticket="'+esc(x.id)+'"><strong>'+esc(x.user_name)+' · '+esc(x.subject)+'</strong><small class="d-block">'+(x.urgent?"Urgent · ":"")+(x.due?"Due · ":"")+esc([x.stage,x.id,x.status,x.d.owner,x.d.source,x.d.stop?"Stopped":x.d.due].filter(Boolean).join(" · "))+'</small></button>').join("")||'<p class="mt-2">No matching conversations.</p>';
+  find("[data-queue]").innerHTML=matches.map(x=>'<button class="btn w-100 text-start border mt-2" style="overflow-wrap:anywhere" data-ticket="'+esc(x.id)+'"><strong>'+esc(x.user_name)+' · '+esc(x.subject)+'</strong><small class="d-block">'+(x.unread_count>0?Number(x.unread_count)+" unread · ":"")+(x.urgent?"Urgent · ":"")+(x.due?"Due · ":"")+esc([x.stage,x.id,x.status,x.d.owner,x.d.source,x.d.stop?"Stopped":x.d.due].filter(Boolean).join(" · "))+'</small></button>').join("")||'<p class="mt-2">No matching conversations.</p>';
  }
  find("[data-queue]").onclick=e=>{const b=e.target.closest("[data-ticket]");if(b)open(b.dataset.ticket)};
  host.oninput=render;
