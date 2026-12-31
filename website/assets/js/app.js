@@ -1995,14 +1995,15 @@ async function sendAiChat(e){
   const reply=await api("/ai/chat",{method:"POST",customerSession:true,timeoutMs:65000,body:JSON.stringify({message,history,destination:$("#riAiScope")?.value?.trim()||undefined})});
   if(version!==riChat.generation||state.token!==token)return;
   if(typeof reply.reply!=="string"||!reply.reply.trim())throw Error("The assistant returned no reply. Please retry.");
-  updateAiMessage(pending,reply.reply,reply.source);
   if(reply.source==="ai"){
+   updateAiMessage(pending,reply.reply,reply.source);
    riChat.history=[...history,{role:"user",content:message},{role:"assistant",content:reply.reply.slice(0,4000)}].slice(-12);
    status.textContent="";
   }else{
    // Preserve the request for a later genuine AI response, but never label a rules fallback as live AI.
-   status.textContent=reply.source==="ai_disabled"?"AI chat is temporarily disabled.":"Live AI is unavailable; these are offline suggestions, not a live model response.";
-   updateAiMessage(pending,status.textContent+"\n\n"+reply.reply,reply.source);
+   const notice=/मला|करून|माझ|द्य|आहे/.test(message)?"सध्या AI उपलब्ध नाही. तुमचा प्रश्न जतन केला आहे. पुन्हा पाठवा.":/[ऀ-ॿ]/.test(message)?"अभी AI उपलब्ध नहीं है। आपका सवाल नीचे है। फिर से भेजें।":"Live AI is unavailable. Your message is below. Select Send to retry.";
+   status.textContent=notice;
+   updateAiMessage(pending,notice,"");
    input.value=message;
   }
  }catch(err){
@@ -2245,7 +2246,7 @@ async function testAdminAiEngine(e){
   if(token!==state.adminToken)return;
   if(d.source==="ai"&&typeof d.reply==="string"&&d.reply.trim()){
    status.textContent="Live AI response received. Configured primary: "+String(provider||"unknown")+(provider==="openai"?" · "+String(model||"unknown"):"")+(d.provider?" · Served by "+d.provider+" / "+d.model+" · "+d.duration_ms+" ms":". Actual serving provider is not reported by this endpoint.")+"\n\n"+d.reply;
-  }else{status.textContent="Live AI not confirmed. Response source: "+String(d.source||"unknown")+(d.error_category?" · "+d.error_category:"")+".\n\n"+String(d.reply||"No response.");}
+  }else{status.textContent="Live AI not confirmed. Response source: "+String(d.source||"unknown")+(d.error_category?" · "+d.error_category:"")+". Offline results hidden. Retry when the provider is available.";}
  }catch(error){if(token===state.adminToken)status.textContent="AI test failed: "+String(error.message||"Request failed.");}
  finally{button.disabled=false;}
 }
@@ -2259,6 +2260,14 @@ async function loadAdminAiEngine(){
  const titles=["Platform monitoring","AI usage","Public services","System alerts"];
  const reads=await Promise.allSettled(paths.map(path=>api(path,{cache:"no-store",timeoutMs:15000})));
  if(token!==state.adminToken||version!==host.dataset.version)return;
+ // Older summaries counted only Razorpay. Never use those totals for PayPur.
+ const metrics=reads[0].value?.metrics;
+ if(metrics && metrics.alerts_available===undefined){
+  let orders;
+  try{orders=await api("/admin/payments/metrics",{cache:"no-store",timeoutMs:8000});}catch{}
+  if(token!==state.adminToken||version!==host.dataset.version)return;
+  reads[0].value={...reads[0].value,metrics:{...metrics,pending_payments:orders?.pending_payments,failed_payments:orders?.failed_transactions}};
+ }
  const line=(label,value)=>'<div class="d-flex justify-content-between gap-2 py-2 border-bottom"><span>'+esc(label)+'</span><strong class="text-end text-break">'+esc(value??"Unavailable")+'</strong></div>';
  const ms=n=>Number.isFinite(n)?Math.round(n)+" ms":null;
  host.innerHTML=reads.map((r,i)=>{
