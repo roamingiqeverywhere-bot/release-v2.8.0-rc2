@@ -142,3 +142,56 @@ def test_finder_route_must_exist_even_when_disabled():
             deploy.check_directory("https://tag",{})
     with pytest.raises(RuntimeError):
         deploy.check_directory("https://tag",{"website_hotels_enabled":True})
+
+
+def test_openai_probe_is_read_only_and_never_prints_key(capsys):
+    import io
+    with patch.object(deploy.subprocess, "check_output", return_value=b"fixture-secret"), \
+            patch.object(deploy, "urlopen", return_value=io.BytesIO(b'{"id":"gpt-6-luna"}')) as probe:
+        deploy.verify_openai_access("OPENAI_API_KEY", "1", "gpt-6-luna")
+        req = probe.call_args.args[0]
+        assert req.get_method() == "GET"
+        assert req.full_url == "https://api.openai.com/v1/models/gpt-6-luna"
+        assert req.get_header("Authorization") == "Bearer fixture-secret"
+        assert "fixture-secret" not in capsys.readouterr().out
+
+
+def test_openai_reuse_requires_preserve_active(monkeypatch):
+    monkeypatch.setenv("ROAMINGIQ_REUSE_OPENAI_SECRET", "1")
+    monkeypatch.delenv("ROAMINGIQ_PRESERVE_ACTIVE_PAYPUR", raising=False)
+    monkeypatch.delenv("ROAMINGIQ_PAYPUR_VERIFIED_SHA", raising=False)
+    with patch.object(deploy, "describe", return_value=snapshot()), patch.object(deploy, "run") as run:
+        with pytest.raises(RuntimeError, match="OpenAI secret reuse requires preserve-active mode"):
+            deploy.release("0123456789", "/src")
+        run.assert_not_called()
+
+
+def test_openai_secret_binding_preserves_paypur(monkeypatch):
+    from copy import deepcopy
+    monkeypatch.setenv("ROAMINGIQ_REUSE_OPENAI_SECRET", "1")
+    monkeypatch.setenv("ROAMINGIQ_PRESERVE_ACTIVE_PAYPUR", "1")
+    monkeypatch.delenv("ROAMINGIQ_PAYPUR_VERIFIED_SHA", raising=False)
+    before = snapshot()
+    env = before["spec"]["template"]["spec"]["containers"][0]["env"]
+    env.extend([{"name": k, "value": "true"} for k in ("PAYPUR_ENABLED", "PAYPUR_WEB_CHECKOUT_VERIFIED")])
+    env.extend([{"name": k, "valueFrom": {"secretKeyRef": {"name": k, "key": "1"}}} for k in deploy.PAYPUR_KEYS])
+    staged = deepcopy(before)
+    new = deploy.SERVICE + "-verify-0123456789-000000"
+    staged["status"]["latestReadyRevisionName"] = new
+    staged["status"]["traffic"].append({"revisionName":new,"tag":"verify-0123456789-000000","url":"https://tag"})
+    staged["spec"]["template"]["spec"]["containers"][0]["env"].append(
+        {"name":"OPENAI_API_KEY","valueFrom":{"secretKeyRef":{"name":"OPENAI_API_KEY","key":"2"}}})
+    live = deepcopy(staged)
+    live["status"]["traffic"] = [{"revisionName":new,"percent":100}]
+    with patch.object(deploy, "describe", side_effect=[before, staged, staged, live]), \
+            patch.object(deploy, "run") as run, patch.object(deploy, "check"), \
+            patch.object(deploy, "verify_source_bucket"), patch.object(deploy.os, "urandom", return_value=bytes(3)), \
+            patch.object(deploy.subprocess, "run"), \
+            patch.object(deploy, "payment_bindings", return_value={"OPENAI_API_KEY":("OPENAI_API_KEY","2")}), \
+            patch.object(deploy, "verify_openai_access") as verify:
+        deploy.release("0123456789", "/src")
+        verify.assert_called_once_with("OPENAI_API_KEY","2","gpt-6-luna")
+        args = run.call_args_list[0].args
+        assert "--no-traffic" in args
+        assert args[args.index("--update-secrets")+1] == "OPENAI_API_KEY=OPENAI_API_KEY:2"
+        assert "--update-env-vars" not in args
