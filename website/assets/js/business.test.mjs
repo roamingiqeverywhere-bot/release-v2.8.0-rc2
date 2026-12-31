@@ -25,3 +25,15 @@ test("ordinary support stays unchanged and trip details survive",()=>{
  const request=enquiry(Object.entries({kind:"College group",place:"Goa",origin:"Pune",people:20,budget:5000,source:"Instagram",message:""}));
  assert.equal(request.category,"CUSTOM_TRIP");assert.match(request.message,/Travellers: 20/);assert.match(request.message,/Source: Instagram/);
 });
+test("daily operations separate trips from passes and refunds",()=>{
+ const date=new Date(Date.now()+19800000).toISOString().slice(0,10);
+ const summary=globalThis.RiqBusiness.operations([{date,status:"CONFIRMED"},{date,status:"PAID",booking_category:"MEMBERSHIP"},{date,status:"REFUND_PENDING"}]);
+ assert.match(summary,/Starts today 1 .*Refund pending 1/);
+});
+test("AI prompt uses fixed choices and never reads thread or quote fields",async()=>{
+ const fs=await import("node:fs");
+ const source=fs.readFileSync(new URL("./business.js",import.meta.url),"utf8");
+ const fn=source.slice(source.indexOf("function draftAssistant"),source.indexOf("function desk("));
+ assert.match(fn,/details.querySelectorAll\("select"\)/);
+ assert.doesNotMatch(fn,/messages|FormData|customer_name|message_text|\.notes/);
+});
