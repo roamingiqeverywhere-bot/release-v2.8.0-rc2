@@ -708,3 +708,18 @@ test("legacy monitoring uses all orders or shows unavailable without payment acc
  await run();
  assert.match(host.innerHTML,/Pending payments<\/span><strong[^>]*>Unavailable/);
 });
+
+test("support read receipts skip legacy and private messages and stop when the thread changes",async()=>{
+ const code=source.slice(source.indexOf("async function acknowledgeSupport("),source.indexOf("async function openCustomerSupport("));
+ const host={dataset:{ticket:"t"},isConnected:true},calls=[];
+ const run=Function("state","api","toast",code+";return acknowledgeSupport")({token:"customer"},async(path,options)=>{
+  calls.push({path,options});host.dataset.ticket="new";
+ },()=>assert.fail("Unexpected receipt failure"));
+ await run("t",[{id:"legacy"},{id:"private",unread:1,is_internal_note:true}],true,host);
+ assert.equal(calls.length,0);
+ await run("t",Array.from({length:201},(_,i)=>({id:String(i),unread:1})),true,host);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].path,"/support/threads/t/read");
+ assert.equal(calls[0].options.customerSession,true);
+ assert.equal(JSON.parse(calls[0].options.body).message_ids.length,200);
+});

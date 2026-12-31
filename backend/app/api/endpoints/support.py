@@ -117,6 +117,38 @@ def _ensure_support_tables(c) -> None:
     )
 
 
+    c.execute("""CREATE TABLE IF NOT EXISTS support_message_reads (
+        reader_id TEXT NOT NULL, message_id TEXT NOT NULL, read_at DOUBLE PRECISION NOT NULL,
+        PRIMARY KEY (reader_id, message_id))""")
+
+
+class ReadMessages(BaseModel):
+    message_ids: List[str]
+
+
+@router.post("/threads/{thread_id}/read")
+def mark_support_read(thread_id: str, req: ReadMessages, current_user: dict = Depends(get_current_user)):
+    uid = current_user["user_id"]
+    admin = current_user.get("role") in ("ADMIN", "SUPERADMIN")
+    if not 1 <= len(req.message_ids) <= 200 or any(len(i) > 128 for i in req.message_ids):
+        raise HTTPException(status_code=400, detail="Invalid message selection")
+    with connect() as c:
+        _ensure_support_tables(c)
+        thread = c.execute("SELECT user_id FROM support_threads WHERE id=?", (thread_id,)).fetchone()
+        if not thread or (not admin and thread["user_id"] != uid):
+            raise HTTPException(status_code=404, detail="Support thread unavailable")
+        # A concurrent reply must remain unread even if it arrives before this request.
+        slots = ",".join("?" for _ in req.message_ids)
+        inbound = " AND sender_role NOT IN ('ADMIN','SUPERADMIN')" if admin else ""
+        c.execute(f"""INSERT INTO support_message_reads(reader_id,message_id,read_at)
+            SELECT ?,id,? FROM support_messages WHERE thread_id=? AND is_internal_note=0
+            AND sender_id<>?{inbound} AND id IN ({slots})
+            ON CONFLICT(reader_id,message_id) DO NOTHING""",
+            (uid, time.time(), thread_id, uid, *req.message_ids))
+        c.commit()
+    return {"status":"SUCCESS"}
+
+
 @router.get("/threads", dependencies=[Depends(get_current_user)])
 async def list_support_threads(status_filter: Optional[str] = None, current_user: dict = Depends(get_current_user)):
     """List support conversations. Customers & Operators see own; Admins see all. Always returns [] cleanly if none exist."""
@@ -127,19 +159,16 @@ async def list_support_threads(status_filter: Optional[str] = None, current_user
 
     with connect() as c:
         _ensure_support_tables(c)
-        if is_admin:
-            count_join = (
-                "LEFT JOIN (SELECT thread_id, COUNT(*) AS msg_count FROM support_messages GROUP BY thread_id) mc "
-                "ON mc.thread_id = st.id"
-            )
-        else:
-            count_join = (
-                "LEFT JOIN (SELECT thread_id, COUNT(*) AS msg_count FROM support_messages WHERE is_internal_note = 0 GROUP BY thread_id) mc "
-                "ON mc.thread_id = st.id"
-            )
-
-        query = f"SELECT st.*, COALESCE(mc.msg_count, 0) AS msg_count FROM support_threads st {count_join} WHERE 1=1"
-        params = []
+        inbound = " AND sm.sender_role NOT IN ('ADMIN','SUPERADMIN')" if is_admin else ""
+        visible = "" if is_admin else " AND sm.is_internal_note=0"
+        query = f"""SELECT st.*,
+            (SELECT COUNT(*) FROM support_messages sm WHERE sm.thread_id=st.id{visible}) AS msg_count,
+            (SELECT COUNT(*) FROM support_messages sm
+             WHERE sm.thread_id=st.id AND sm.is_internal_note=0 AND sm.sender_id<>?{inbound}
+             AND NOT EXISTS (SELECT 1 FROM support_message_reads r
+                             WHERE r.reader_id=? AND r.message_id=sm.id)) AS unread_count
+            FROM support_threads st WHERE 1=1"""
+        params = [uid, uid]
 
         if not is_admin:
             query += " AND st.user_id = ?"
@@ -184,6 +213,7 @@ async def list_support_threads(status_filter: Optional[str] = None, current_user
                 "category": d.get("category") or "GENERAL",
                 "status": d.get("status") or "OPEN",
                 "assigned_to": d.get("assigned_to") or "RoamingIQ Support Team",
+                "unread_count": int(d.get("unread_count") or 0),
                 "messages_count": int(d.get("msg_count") or 0),
                 "created_at": d.get("created_at"),
                 "updated_at": d.get("updated_at"),
@@ -206,12 +236,17 @@ async def get_support_thread(thread_id: str, current_user: dict = Depends(get_cu
             raise HTTPException(status_code=403, detail="Unauthorized to access this support thread")
 
         # Fetch messages (hide internal notes from customers and operators)
-        msg_query = "SELECT * FROM support_messages WHERE thread_id = ?"
+        _ensure_support_tables(c)
+        inbound = " AND sm.sender_role NOT IN ('ADMIN','SUPERADMIN')" if is_admin else ""
+        msg_query = f"""SELECT sm.*, CASE WHEN sm.is_internal_note=0 AND sm.sender_id<>?{inbound}
+                     AND r.message_id IS NULL THEN 1 ELSE 0 END AS unread
+                     FROM support_messages sm LEFT JOIN support_message_reads r
+                     ON sm.id=r.message_id AND r.reader_id=? WHERE sm.thread_id=?"""
         if not is_admin:
             msg_query += " AND is_internal_note = 0"
         msg_query += " ORDER BY created_at ASC"
 
-        msg_rows = c.execute(msg_query, (thread_id,)).fetchall()
+        msg_rows = c.execute(msg_query, (uid, uid, thread_id)).fetchall()
         thread_dict = dict(th)
         thread_dict["customer_name"] = thread_dict.get("user_name", "")
 
