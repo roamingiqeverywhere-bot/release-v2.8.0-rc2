@@ -62,3 +62,20 @@ test("partner worksheet deducts previous settlements and signals overpayment",()
  assert.throws(()=>partnerShare(1000,"Commission %",110,0));
  assert.throws(()=>partnerShare(1000,"Commission %","",0));
 });
+test("campaign slots produce two customer captions without publishing instructions",()=>{
+ const {campaignText}=globalThis.RiqBusiness;
+ const args=["2027-01-01","Instagram","Goa"];
+ const morning=campaignText(...args,"09:00"),evening=campaignText(...args,"19:00");
+ assert.match(morning,/utm_content=morning/);
+ assert.match(evening,/utm_content=evening/);
+ assert.doesNotMatch(morning+evening,/Reel idea|Caption:|09:00|19:00/);
+ assert.equal(campaignText("","WhatsApp","Goa","09:00"),"");
+});
+test("legacy report does not count unverified or mismatched orders",()=>{
+ const {unmatchedBookings}=globalThis.RiqBusiness;
+ const b={id:"b",user_id:"customer",amount_paid_inr:99,status:"CONFIRMED"};
+ const o={booking_id:"b",user_id:"customer",amount_inr:99,status:"SUCCESS",verified_at:1,currency:"INR"};
+ assert.deepEqual(unmatchedBookings([b],[o]),[]);
+ for(const patch of [{user_id:"other"},{amount_inr:98},{currency:"USD"},{verified_at:null},{status:"CREATED"}])
+  assert.equal(unmatchedBookings([b],[{...o,...patch}]).length,1);
+});

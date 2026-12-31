@@ -723,3 +723,27 @@ test("support read receipts skip legacy and private messages and stop when the t
  assert.equal(calls[0].options.customerSession,true);
  assert.equal(JSON.parse(calls[0].options.body).message_ids.length,200);
 });
+test("a delayed gateway readiness result cannot unhide a payment under review",async()=>{
+ let complete;
+ const ready=new Promise(resolve=>complete=resolve);
+ const status={},pay={hidden:true,dataset:{until:Date.now()+50000},isConnected:true,nextElementSibling:status};
+ const slot={querySelector:s=>s==="[role=status]"?status:pay};
+ const check={dataset:{checkExistingPayment:"original"},addEventListener(){},closest:s=>s==="[data-payment-slot]"?slot:null};
+ const box={querySelectorAll:s=>s==="[data-review-payment]"?[]:s==="[data-resume-payment]"?[pay]:[check]};
+ const {prepareSavedPayments,checkSavedPayment}=Function("loadPaymentReadiness","customerPost",savedCode+";return {prepareSavedPayments,checkSavedPayment}")(()=>ready,async()=>({booking_id:"original",status:"PENDING"}));
+ const loading=prepareSavedPayments(box);
+ await checkSavedPayment(check);
+ complete(true);await loading;
+ assert.equal(pay.hidden,true);
+ assert.equal(pay.dataset.review,"hold");
+ assert.match(status.textContent,/do not pay again/);
+});
+test("payment review reopens an existing case without posting or retrying checkout",async()=>{
+ const calls=[];
+ const review=Function("state","api","openCustomerSupport",savedCode+";return reviewSavedPayment")({token:"test"},async(path,options)=>{
+  calls.push([path,options.customerSession,options.method]);
+  return {threads:[{category:"PAYMENT",subject:"Payment review · REF-A",id:"case1",status:"OPEN"}]};
+ },async id=>calls.push(id));
+ await review({dataset:{reviewPayment:"A",reference:"REF-A"},isConnected:true});
+ assert.deepEqual(calls,[["/support/threads",true,undefined],"case1"]);
+});
