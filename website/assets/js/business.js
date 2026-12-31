@@ -205,23 +205,49 @@ function pipeline(host,threads,open,read){
  render();
  if(!sync.hidden)loadStages(10);
 }
+function campaignText(date,channel,subject,slot){
+ const day=new Date(date+"T00:00Z");
+ if(isNaN(day))return "";
+ const n=day.getUTCMonth()+1,season=n>=6&&n<=9?"monsoon":n>=3&&n<=5?"summer":"winter";
+ const ideas=[
+  "Compare the full trip cost, including local transport and meals, before deciding.",
+  "Set aside a buffer for changes to transport and accommodation.",
+  "Ask whether the room price is per person or per room and which meals are included.",
+  "Travelling solo? Ask about group size, accommodation and the meeting point.",
+  "For a short break, check arrival and return times before paying for a full day of sightseeing.",
+  "Ask your group to pick one shared experience and keep time free for exploring.",
+  "Check cancellation dates and refund terms before committing to a departure."
+ ];
+ const intro=slot==="09:00"?"Planning a "+season+" break? "+ideas[day.getUTCDay()]:"Ready to plan together? Send your starting city, dates, group size and budget per person for a free quote. We’ll check rates and availability.";
+ return subject+" • RoamingIQ\n"+intro+"\nhttps://roamingiq.in/?utm_source="+encodeURIComponent(channel.toLowerCase())+"&utm_campaign="+date+"&utm_content="+(slot==="09:00"?"morning":"evening")+"#trips"+(channel==="Instagram"?"\n#RoamingIQ #IndiaTravel":"");
+}
 function workshop(host,packages,ask){
  if(!host)return;
- host.innerHTML='<details class="admin-card mb-3"><summary class="fw-bold">Package costing & campaign drafts</summary><form class="mt-3">'+costing()+'<button class="btn btn-outline-dark" type="reset">Clear costs</button></form><hr><h6>Marketing calendar · IST</h6><p class="small">Drafts only. Confirm departure dates, rates, rights to photos and availability before posting.</p><div class="row g-2">'+field("Campaign date","day",today(),"date","required")+field("Audience","audience","",kinds)+'<label class="col-sm-6 small fw-semibold">Published trip<select class="form-select" name="trip"><option value="">General enquiry</option></select></label>'+field("Channel","channel","",["Instagram","WhatsApp","YouTube","Email"])+'</div><textarea class="form-control my-2" rows="8" aria-label="Editable campaign drafts"></textarea><button type="button" class="btn btn-brand">Copy drafts</button> <span role="status"></span></details>';
+ host.innerHTML='<details class="admin-card mb-3"><summary class="fw-bold">Package costing & campaign drafts</summary><form class="mt-3">'+costing()+'<button class="btn btn-outline-dark" type="reset">Clear costs</button></form><hr><h6>Marketing calendar · IST</h6><p class="small">Drafts only. Confirm departure dates, rates, rights to photos and availability before posting.</p><div class="row g-2">'+field("Campaign date","day",today(),"date","required")+field("Audience","audience","",kinds)+'<label class="col-sm-6 small fw-semibold">Published trip<select class="form-select" name="trip"><option value="">General enquiry</option></select></label>'+field("Channel","channel","",["Instagram","WhatsApp","YouTube","Email"])+'</div><textarea class="form-control my-2" rows="8" aria-label="Editable campaign drafts"></textarea><button type="button" class="btn btn-brand">Copy caption</button> <button type="button" class="btn btn-outline-dark" data-share-caption>Share caption…</button> <span role="status"></span></details>';
  const form=host.querySelector("form"),get=k=>host.querySelector('[name="'+k+'"]'),out=host.querySelector("textarea"),status=host.querySelector("span");
  calculator(form);
  draftAssistant(host.querySelector("details"),ask,["Instagram reel for a budget trip from Pune","Corporate travel proposal introduction","College group invitation","Travel partner outreach","Solo group trip promotion"]);
  form.onreset=()=>setTimeout(()=>form.dispatchEvent(new Event("input")),0);
  for(const p of packages.filter(p=>p.status==="PUBLISHED"&&p.title))get("trip").add(new Option(p.title,p.title));
+ out.insertAdjacentHTML("beforebegin",group(field("Publishing time (IST)","slot","09:00",["09:00","19:00"])));
+ const edits=new Map();
+ let active="";
+ out.oninput=()=>edits.set(active,out.value);
  function generate(){
   status.textContent="";
-  const date=new Date(get("day").value+"T00:00Z");if(isNaN(date)){out.value="";return}
-  const n=date.getUTCMonth()+1,season=n>=6&&n<=9?"monsoon":n>=3&&n<=5?"summer":"winter";
-  const idea=["packing tips","budget breakdown","stay comparison","a solo travel tip","a weekend route","a local experience","an itinerary"][date.getUTCDay()];
-  const subject=get("trip").value||get("audience").value;
-  out.value=get("day").value+" · "+get("channel").value+" · "+get("audience").value+"\n09:00 • "+subject+"\nPlanning a "+season+" escape? Before you book, compare the full cost of travel, stays and local transport. What would you spend per person?\n\n19:00 • Reel idea — show "+idea+" for "+subject+".\nCaption: "+subject+" on your mind? Share your dates, departure city, group size and budget for a personalised quote. Availability is checked before booking.\nhttps://roamingiq.in/?utm_source="+get("channel").value.toLowerCase()+"&utm_campaign="+get("day").value+"#trips";
+  const date=get("day").value,channel=get("channel").value,subject=get("trip").value||get("audience").value,slot=get("slot").value;
+  active=JSON.stringify([date,channel,subject,slot]);
+  out.value=edits.get(active)??campaignText(date,channel,subject,slot);
  }
- host.querySelectorAll("select,[type=date]").forEach(el=>el.onchange=generate);generate();
+ for(const key of ["day","channel","audience","trip","slot"])get(key).onchange=generate;
+ generate();
+ const share=host.querySelector("[data-share-caption]");
+ share.hidden=typeof navigator.share!=="function";
+ share.onclick=async()=>{
+  if(!out.value.trim())return;
+  try{await navigator.share({text:out.value});status.textContent="Share dialog closed."}
+  catch(e){if(e.name!=="AbortError")status.textContent="Sharing unavailable. Copy the caption instead."}
+ };
  host.querySelector('[type=button]').onclick=async()=>{try{await navigator.clipboard.writeText(out.value);status.textContent="Copied."}catch{out.select();status.textContent="Select Copy on your device."}};
 }
 function candidates(trips,input){
@@ -305,6 +331,11 @@ function renderEvidence(host,data){
   partners.append(panel);
  }
 }
+function unmatchedBookings(bookings,orders){
+ const success=new Set(["SUCCESS","CAPTURED","PAID","VERIFIED","BANK_SETTLED"]);
+ return bookings.filter(b=>["CONFIRMED","COMPLETED","PAID"].includes(b.status)&&Number(b.amount_paid_inr)>0&&!orders.some(o=>
+  o.booking_id===b.id&&b.user_id&&o.user_id===b.user_id&&o.verified_at&&success.has(o.status)&&o.currency==="INR"&&Number(o.amount_inr)===Number(b.amount_paid_inr)));
+}
 async function finance(host,read){
  if(!host)return;
  const card=document.createElement("div");card.className="admin-card mb-3";
@@ -329,9 +360,21 @@ async function finance(host,read){
      const line=document.createElement("p");line.className="small text-break";line.textContent=[x.booking_id,x.gateway,x.status,money(x.amount_inr)].join(" · ");check.append(line);
     }
     if(!pending.length)check.append("No pending orders in this selection.");
+    try{
+     const bookings=await read("/admin/bookings?limit=500");
+     if(!Array.isArray(bookings))throw Error("Bookings unavailable");
+     const missing=unmatchedBookings(bookings,d.transactions);
+     const warning=document.createElement("div");warning.className="mt-3 small";
+     warning.textContent=missing.length+" confirmed, paid or completed bookings lack a verified order match within the latest "+bookings.length+" bookings and "+d.transactions.length+" orders. Check historical and offline payments separately before settlement.";
+     check.append(warning);
+     for(const b of missing){
+      const line=document.createElement("p");line.className="small text-break";line.textContent=[b.reference_number||b.id,b.payment_mode,b.status,money(b.amount_paid_inr)].join(" · ");check.append(line);
+     }
+    }catch{check.append(" Booking comparison unavailable. Check booking access or retry.")}
+
    }catch(e){check.textContent="Payment checks unavailable. "+e.message}
   })
  ]);
 }
-root.RiqBusiness={finance,marginReport,partnerShare,guide,candidates,remember,clear:()=>cache.clear(),operations,intake,enquiry,desk,pipeline,workshop,cost,quote,latest};
+root.RiqBusiness={campaignText,unmatchedBookings,finance,marginReport,partnerShare,guide,candidates,remember,clear:()=>cache.clear(),operations,intake,enquiry,desk,pipeline,workshop,cost,quote,latest};
 })(globalThis);

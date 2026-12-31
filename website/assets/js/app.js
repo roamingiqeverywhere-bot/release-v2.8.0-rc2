@@ -664,14 +664,35 @@ function savedPaymentAction(b){
     !(b.item_id==="plan_daily"&&!b.sub_item_id)&&Number.isSafeInteger(amount)&&amount>0&&Number.isFinite(expires)&&expires>Date.now();
  return '<div class="mt-3" data-payment-slot>'+(eligible?'<button type="button" class="btn btn-brand" data-resume-payment="'+esc(b.id)+'" data-total="'+amount+'" data-until="'+expires+'" hidden>Pay '+money(amount)+' with PayPur</button>':'')+
   '<span class="small d-block" role="status">'+(eligible?'Checking payment availability…':'Reservation unavailable for a new payment.')+'</span>'+
-  '<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-check-existing-payment="'+esc(b.id)+'">Already paid? Check payment</button></div>';
+  '<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-check-existing-payment="'+esc(b.id)+'">Already paid? Check payment</button> <button type="button" class="btn btn-link btn-sm mt-2" data-review-payment="'+esc(b.id)+'" data-reference="'+esc(b.reference_number||b.id)+'">Contact support about this payment</button></div>';
+}
+async function reviewSavedPayment(button){
+ if(button.disabled||!state.token)return;
+ const session=state.token,id=button.dataset.reviewPayment,ref=button.dataset.reference;
+ const subject="Payment review · "+ref;
+ button.disabled=true;
+ try{
+  const data=await api("/support/threads",{customerSession:true,cache:"no-store"});
+  if(!button.isConnected||session!==state.token)return;
+  const ticket=data.threads?.find(t=>t.category==="PAYMENT"&&t.subject===subject&&!["CLOSED","RESOLVED"].includes(t.status));
+  if(ticket){await openCustomerSupport(ticket.id);return}
+  openNewCustomerSupport();
+  const form=$("#customerSupportCreate");
+  form.elements.category.value="PAYMENT";
+  form.elements.subject.value=subject;
+  form.elements.message.value="Please review the original payment for booking "+ref+" ("+id+").\nPayment date and time: \nTransaction reference, if available: ";
+  form.elements.message.before(Object.assign(document.createElement("p"),{className:"small text-muted",textContent:"If your account was debited, do not pay again. Never share a PIN, OTP or card number. Check your message before submitting."}));
+  form.elements.message.focus();
+ }catch(e){toast("Could not check previous requests. Open Messages to retry.","error")}
+ finally{button.disabled=false}
 }
 async function checkSavedPayment(button){
  if(button.disabled)return;
  const slot=button.closest("[data-payment-slot]"),status=slot.querySelector("[role=status]"),pay=slot.querySelector("[data-resume-payment]");
  const cancel=button.closest(".list-group-item")?.querySelector("[data-customer-cancel]");
+ if(pay?.disabled)return;
  button.disabled=true;
- if(pay)pay.disabled=true;
+ if(pay){pay.disabled=true;pay.hidden=true;pay.dataset.review="checking"}
  if(cancel)cancel.disabled=true;
  status.textContent="Checking the original payment with PayPur…";
  try{
@@ -683,6 +704,10 @@ async function checkSavedPayment(button){
    return;
   }
   if(result.status==="NO_ORDER"){
+   if(pay){
+    delete pay.dataset.review;
+    pay.hidden=pay.dataset.ready!=="yes"||Number(pay.dataset.until)<=Date.now();
+   }
    status.textContent="No PayPur order found. If money was deducted, contact support before paying.";
   }else{
    if(pay)pay.hidden=true;
@@ -695,11 +720,15 @@ async function checkSavedPayment(button){
   status.textContent="Could not verify the original payment. Do not pay again if money was deducted.";
  }finally{
   button.disabled=false;
-  if(pay)pay.disabled=false;
+  if(pay){
+   if(pay.dataset.review)pay.dataset.review="hold";
+   pay.disabled=false;
+  }
   if(cancel)cancel.disabled=false;
  }
 }
 async function prepareSavedPayments(box){
+ for(const button of box.querySelectorAll("[data-review-payment]"))button.addEventListener("click",()=>reviewSavedPayment(button));
  const checks=[...box.querySelectorAll("[data-check-existing-payment]")];
  for(const button of checks)button.addEventListener("click",()=>checkSavedPayment(button));
  const buttons=[...box.querySelectorAll("[data-resume-payment]")];
@@ -708,6 +737,8 @@ async function prepareSavedPayments(box){
  for(const button of buttons){
   if(!button.isConnected)continue;
   const expired=Number(button.dataset.until)<=Date.now();
+  button.dataset.ready=ready===true?"yes":"no";
+  if(button.dataset.review)continue;
   button.hidden=expired||ready!==true;
   button.nextElementSibling.textContent=expired?"Reservation expired. Check availability again.":
    ready===true?"Pay before "+new Date(Number(button.dataset.until)).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"})+" IST.":
@@ -715,7 +746,7 @@ async function prepareSavedPayments(box){
  }
 }
 async function resumeSavedPayment(button){
- if(button.disabled||button.hidden)return;
+ if(button.disabled||button.hidden||button.dataset.review)return;
  const status=button.nextElementSibling;
  const cancel=button.closest(".list-group-item")?.querySelector("[data-customer-cancel]");
  button.disabled=true;
