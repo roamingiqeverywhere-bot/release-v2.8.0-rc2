@@ -224,5 +224,114 @@ function workshop(host,packages,ask){
  host.querySelectorAll("select,[type=date]").forEach(el=>el.onchange=generate);generate();
  host.querySelector('[type=button]').onclick=async()=>{try{await navigator.clipboard.writeText(out.value);status.textContent="Copied."}catch{out.select();status.textContent="Select Copy on your device."}};
 }
-root.RiqBusiness={remember,clear:()=>cache.clear(),operations,intake,enquiry,desk,pipeline,workshop,cost,quote,latest};
+function candidates(trips,input){
+ const n=Number(input.people),budget=Number(input.budget),start=input.start,end=input.end,place=input.place.trim().toLowerCase();
+ if(!place||!Number.isInteger(n)||n<1||budget<=0||!start||!end||end<start||start<today())return [];
+ const days=(Date.parse(end)-Date.parse(start))/86400000+1;
+ return trips.flatMap(p=>{
+  const rate=Number(p.discounted_price_inr)>0?Number(p.discounted_price_inr):Number(p.price_inr);
+  if(!p.title||!String(p.destination||"").toLowerCase().includes(place)||!Number.isFinite(rate)||!(rate>0&&rate<=budget)||Number(p.duration_days)!==days)return [];
+  if(n<Number(p.min_group_size||1)||n>Number(p.max_group_size||Infinity))return [];
+  if(input.kind==="Join a group"&&!(p.is_group_booking??(Number(p.max_group_size)>1)))return [];
+  const w=p.booking_window;
+  const windowOk=w?.status==="AVAILABLE"&&w.window_start_date<=start&&w.window_end_date>=end&&Number(w.available_slots)>=n;
+  const fixed=p.departures?.some(x=>x.status==="AVAILABLE"&&x.departure_date===start&&Number(x.available_slots)>=n);
+  return windowOk||fixed?[{title:p.title,rate}]:[];
+ }).sort((a,b)=>a.rate-b.rate).slice(0,3);
+}
+function guide(form,load){
+ const output=document.createElement("div");
+ output.className="alert alert-light border small";output.setAttribute("role","status");
+ form.querySelector("[type=submit]").before(output);
+ let trips=null,failed=false;
+ function update(){
+  const d=Object.fromEntries(new FormData(form));
+  if(!d.place.trim()||!d.start||!d.end||!(d.people>0&&d.budget>0)){
+   output.textContent="Enter dates, destination, travellers and budget for a group estimate.";return;
+  }
+  if(d.start<today()||d.end<d.start){output.textContent="Check both travel dates.";return}
+  const nights=(Date.parse(d.end)-Date.parse(d.start))/86400000;
+  const intro=nights+" nights · "+money(d.people*d.budget)+" group budget for "+d.basis.toLowerCase()+". ";
+  if(!trips){output.textContent=intro+(failed?"Catalogue unavailable. You can still request a quote.":"Checking published trips…");return}
+  const hits=candidates(trips,d);
+  output.textContent=intro+(hits.length?"Possible matches by destination, dates and price — "+hits.map(x=>x.title+" from "+money(x.rate)+" per person").join(" • ")+". Confirm origin, inclusions and availability with our team.":"No exact match in the loaded trips. Request a tailored option or try flexible dates.");
+ }
+ form.addEventListener("input",update);update();
+ load().then(rows=>{trips=rows;update()}).catch(()=>{failed=true;update()});
+}
+function marginReport(metrics,entries){
+ const credits=metrics.total_collections_inr,refunds=metrics.total_refunds_inr;
+ if(![credits,refunds].every(x=>Number.isFinite(x)&&x>=0))throw Error("Ledger totals unavailable.");
+ const inputs=entries.map(x=>x===""||x==null?NaN:Number(x));
+ if(!inputs.every(x=>Number.isFinite(x)&&x>=0))throw Error("Enter each cost, including zero where applicable.");
+ const net=credits-refunds;
+ const result=Math.round((net-inputs.reduce((a,b)=>a+b,0))*100)/100;
+ return {net,result,margin:net>0?100*result/net:null};
+}
+function partnerShare(gross,mode,value,paid){
+ if(value===""||paid===""||![gross,Number(value),Number(paid)].every(x=>Number.isFinite(x)&&x>=0)||!["Commission %","Agreed supplier total (₹)"].includes(mode))throw Error("Enter the agreed rate and amount already settled.");
+ if(mode==="Commission %"&&Number(value)>100)throw Error("Commission cannot exceed 100%.");
+ const total=mode==="Commission %"?Math.round(gross*(100-Number(value)))/100:Number(value);
+ return Math.round((total-paid)*100)/100;
+}
+function renderEvidence(host,data){
+ const records=data.cases;
+ const filters=["All reviews",...new Set(records.map(x=>x.issue))];
+ host.innerHTML='<h6>Booking and pass checks</h6><p class="small">Latest '+records.length+(data.limited?' of more than 500':'')+' matching records. Review exceptions before any manual action. No transfers or pass changes occur here.</p>'+group(field("Check","issue","",filters))+'<div data-evidence class="table-responsive" style="max-height:20rem"></div><div data-partners></div>';
+ const select=host.querySelector("select"),grid=host.querySelector("[data-evidence]");
+ select.onchange=()=>{
+  const list=records.filter(x=>!select.selectedIndex||x.issue===select.value);
+  grid.innerHTML=list.length?'<table class="table table-sm"><thead><tr><th>Booking</th><th>Amount</th><th>Review</th></tr></thead><tbody>'+list.map(x=>'<tr><td>'+esc(x.reference)+'</td><td>'+money(x.amount)+'</td><td>'+esc(x.issue)+'</td></tr>').join("")+'</tbody></table>':'No matching records.';
+ };
+ select.onchange();
+ const groups=new Map();
+ for(const r of records.filter(x=>x.issue==="Review partner terms")){
+  const g=groups.get(r.operator_id)||{title:r.operator,amount:0,refs:[]};
+  g.amount+=r.amount;g.refs.push(r.reference);groups.set(r.operator_id,g);
+ }
+ const partners=host.querySelector("[data-partners]");
+ if(!groups.size){partners.textContent="No completed partner bookings with matching evidence in this selection.";return}
+ partners.innerHTML='<h6 class="mt-3">Partner statement estimates</h6><p class="small">Use agreed terms for the listed references only. Excludes all holds. Worksheet entries are temporary.</p>';
+ for(const g of groups.values()){
+  const panel=document.createElement("details");
+  panel.className="p-3 border rounded mb-2";
+  panel.innerHTML='<summary>'+esc(g.title)+' · '+money(g.amount)+'</summary><p class="small">'+esc(g.refs.join(", "))+'</p><form>'+group(field("Agreement","basis","",["Commission %","Agreed supplier total (₹)"])+field("Agreed value","value","","number","min=0 step=0.01 required")+field("Already settled (₹)","paid","","number","min=0 step=0.01 required"))+'<output></output></form>';
+  const form=panel.querySelector("form");
+  form.onsubmit=e=>e.preventDefault();
+  form.oninput=()=>{
+   const d=Object.fromEntries(new FormData(form)),out=form.querySelector("output");
+   try{const balance=partnerShare(g.amount,d.basis,d.value,d.paid);out.textContent=balance<0?"Check possible overpayment of "+money(-balance):"Estimated outstanding "+money(balance)}catch(e){out.textContent=e.message}
+  };
+  partners.append(panel);
+ }
+}
+async function finance(host,read){
+ if(!host)return;
+ const card=document.createElement("div");card.className="admin-card mb-3";
+ host.replaceChildren(card);
+ card.innerHTML='<h5>Collections and costs</h5><div data-net>Checking ledger totals…</div><hr><div data-check>Checking payment evidence…</div>';
+ const target=card.querySelector("[data-net]"),check=card.querySelector("[data-check]");
+ await Promise.all([
+  read("/admin/payments/metrics").then(m=>{
+   const {net}=marginReport(m,[]);
+   target.innerHTML='<p>All-time credits '+money(m.total_collections_inr)+' · Refunds '+money(m.total_refunds_inr)+' · Net collections <strong>'+money(net)+'</strong></p><p class="small text-muted">Use cumulative costs in rupees for the same period. This temporary worksheet estimates the operating result. Costs are not saved or sent.</p><form>'+group(["Supplier costs","Gateway fees","Marketing","Other operating costs"].map((label,i)=>field(label,"c"+i,"","number","min=0 step=0.01 required")).join(""))+'<output>Enter all costs to calculate.</output></form>';
+   const f=target.querySelector("form"),out=f.querySelector("output");
+   f.onsubmit=e=>e.preventDefault();
+   f.oninput=()=>{try{const r=marginReport(m,[...new FormData(f).values()]);out.textContent="Estimated operating result "+money(r.result)+(r.margin===null?" · Margin unavailable":" · "+r.margin.toFixed(2)+"% margin")}catch(e){out.textContent=e.message}};
+  }).catch(e=>{target.textContent=e.message}),
+  read("/admin/payments/settlement-review").then(d=>renderEvidence(check,d)).catch(async err=>{
+   if(err.status!==404){check.textContent="Evidence review unavailable. "+err.message;return}
+   try{
+    const d=await read("/admin/payments/transactions?limit=250");
+    const pending=d.transactions.filter(x=>!x.verified_at&&["CREATED","INITIATED","PENDING","REVIEW","AUTHORIZED","PENDING_VERIFICATION"].includes(x.status));
+    check.innerHTML='<h6>Orders awaiting verification</h6><p class="small">Latest '+d.transactions.length+' orders. Full ledger, invoice, partner and pass checks require the backend update.</p>';
+    for(const x of pending){
+     const line=document.createElement("p");line.className="small text-break";line.textContent=[x.booking_id,x.gateway,x.status,money(x.amount_inr)].join(" · ");check.append(line);
+    }
+    if(!pending.length)check.append("No pending orders in this selection.");
+   }catch(e){check.textContent="Payment checks unavailable. "+e.message}
+  })
+ ]);
+}
+root.RiqBusiness={finance,marginReport,partnerShare,guide,candidates,remember,clear:()=>cache.clear(),operations,intake,enquiry,desk,pipeline,workshop,cost,quote,latest};
 })(globalThis);
