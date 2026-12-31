@@ -306,6 +306,13 @@ def web_checkout_ready() -> bool:
                 and _get_active_gateway_settings().get("primary_gateway") == "PAYPUR")
 
 
+def reconciliation_ready() -> bool:
+    """Existing payments remain recoverable even when new checkout is paused."""
+    return bool(settings.is_production_environment()
+                and settings.PAYPUR_API_KEY and settings.PAYPUR_SIGNING_SECRET
+                and _effective_paypur_config()["paypur_base_url"] == "https://upi.paypur.in")
+
+
 async def web_checkout_status():
     ready = await asyncio.to_thread(web_checkout_ready)
     return {"gateway": "PAYPUR", "mode": "ACTIVE" if ready else "STANDBY_DISABLED",
@@ -1515,6 +1522,8 @@ def reconcile_pending_paypur_transactions_once() -> List[Dict[str, Any]]:
     if not api_key:
         return []
     base_url = _effective_paypur_config()["paypur_base_url"]
+    if settings.is_production_environment() and base_url != "https://upi.paypur.in":
+        return []
     settled_results: List[Dict[str, Any]] = []
 
     with connect() as c:
@@ -1574,7 +1583,8 @@ async def run_paypur_background_reconciliation():
     while True:
         try:
             await asyncio.sleep(60)
-            await asyncio.to_thread(reconcile_pending_paypur_transactions_once)
+            if await asyncio.to_thread(reconciliation_ready):
+                await asyncio.to_thread(reconcile_pending_paypur_transactions_once)
         except asyncio.CancelledError:
             break
         except Exception as exc:
